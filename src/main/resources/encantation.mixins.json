@@ -5,6 +5,7 @@
   "plugin": "com.encantation.mixin.EncantationMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "EntityMixin",
     "ItemStackMixin",
     "LivingEntityMixin",
     "compat.ModestMealsShieldBlockingMixin"
@@ -13,7 +14,9 @@
     "client.LocalPlayerMixin",
     "client.ItemInHandRendererMixin",
     "client.HumanoidModelMixin",
-    "client.ItemInHandLayerMixin"
+    "client.ItemInHandLayerMixin",
+    "client.LivingEntityRendererMixin",
+    "client.PlayerRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

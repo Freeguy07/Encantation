@@ -1,6 +1,8 @@
 package com.encantation.mixin.client;
 
+import com.encantation.client.render.WetTintBufferSource;
 import com.encantation.combat.SwordBlockingHelper;
+import com.encantation.wetness.WetnessHelper;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -11,6 +13,8 @@ import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -74,5 +78,29 @@ public abstract class ItemInHandRendererMixin {
         } else {
             original.call(instance, poseStack, arm, equippedProgress);
         }
+    }
+
+    @WrapOperation(
+            method = "renderArmWithItem",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/ItemInHandRenderer;renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"
+            )
+    )
+    private void encantation$darkenWetFirstPersonHeldItem(
+            ItemInHandRenderer instance,
+            LivingEntity entity,
+            ItemStack itemStack,
+            ItemDisplayContext displayContext,
+            boolean leftHand,
+            PoseStack poseStack,
+            MultiBufferSource bufferSource,
+            int combinedLight,
+            Operation<Void> original
+    ) {
+        MultiBufferSource effectiveBuffer = WetnessHelper.shouldDarkenModel(entity)
+                ? new WetTintBufferSource(bufferSource, WetnessHelper.WET_MODEL_SHADE)
+                : bufferSource;
+        original.call(instance, entity, itemStack, displayContext, leftHand, poseStack, effectiveBuffer, combinedLight);
     }
 }

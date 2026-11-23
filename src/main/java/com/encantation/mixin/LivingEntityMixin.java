@@ -2,7 +2,10 @@ package com.encantation.mixin;
 
 import com.encantation.combat.SwordBlockingHelper;
 import com.encantation.config.EncantationConfig;
+import com.encantation.wetness.WetnessHelper;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.world.entity.LivingEntity;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
@@ -26,5 +29,20 @@ public abstract class LivingEntityMixin {
             return 0;
         }
         return originalDelay;
+    }
+
+    @ModifyExpressionValue(
+            method = "aiStep",
+            at = @At(
+                    value = "FIELD",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;isInPowderSnow:Z",
+                    opcode = Opcodes.GETFIELD
+            )
+    )
+    private boolean encantation$freezeWhenWetInColdBiome(boolean original) {
+        if (original) {
+            return true;
+        }
+        return WetnessHelper.isFreezingFromWetness((LivingEntity) (Object) this);
     }
 }

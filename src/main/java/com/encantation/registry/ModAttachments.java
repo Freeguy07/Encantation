@@ -1,0 +1,53 @@
+package com.encantation.registry;
+
+import com.encantation.Encantation;
+import com.mojang.serialization.Codec;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
+
+import java.util.function.Supplier;
+
+public final class ModAttachments {
+    public static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES =
+            DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, Encantation.MODID);
+
+    public static final Supplier<AttachmentType<Integer>> WET_TICKS = ATTACHMENT_TYPES.register(
+            "wet_ticks",
+            () -> AttachmentType.builder(() -> 0)
+                    .serialize(Codec.INT, ticks -> ticks > 0)
+                    .build()
+    );
+
+    public static final Supplier<AttachmentType<Boolean>> IS_WET = ATTACHMENT_TYPES.register(
+            "is_wet",
+            () -> AttachmentType.builder(() -> false)
+                    .sync(ByteBufCodecs.BOOL)
+                    .build()
+    );
+
+    public static final Supplier<AttachmentType<Integer>> EXTINGUISH_GRACE_TICK = ATTACHMENT_TYPES.register(
+            "extinguish_grace_tick",
+            () -> AttachmentType.builder(() -> Integer.MIN_VALUE)
+                    .build()
+    );
+
+    public static final Supplier<AttachmentType<DryingCache>> DRYING_CACHE = ATTACHMENT_TYPES.register(
+            "drying_cache",
+            () -> AttachmentType.builder(DryingCache::new)
+                    .build()
+    );
+
+    private ModAttachments() {
+    }
+
+    public static final class DryingCache {
+        public ResourceKey<Level> lastDimension = null;
+        public int lastCheckTick = Integer.MIN_VALUE;
+        public long lastBlockPos = Long.MIN_VALUE;
+        public boolean nearDrying = false;
+    }
+}
