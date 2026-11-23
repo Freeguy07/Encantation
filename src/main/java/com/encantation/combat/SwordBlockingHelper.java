@@ -1,8 +1,6 @@
 package com.encantation.combat;
 
-import com.encantation.Encantation;
 import com.encantation.tag.ModTags;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
@@ -12,9 +10,6 @@ import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-import net.minecraft.world.entity.ai.attributes.AttributeModifier;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.BlockItem;
@@ -35,16 +30,11 @@ import net.neoforged.neoforge.event.EventHooks;
 public final class SwordBlockingHelper {
     public static final int SWORD_BLOCK_DURATION = 72000;
     public static final float DAMAGE_MULTIPLIER = 0.5F;
-    public static final double SLOWDOWN_AMOUNT = -0.25D;
-
-    public static final ResourceLocation SWORD_BLOCKING_SLOWDOWN_ID =
-            ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "sword_blocking_slowdown");
-
-    public static final AttributeModifier SWORD_BLOCKING_SLOWDOWN = new AttributeModifier(
-            SWORD_BLOCKING_SLOWDOWN_ID,
-            SLOWDOWN_AMOUNT,
-            AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
-    );
+    /**
+     * Vanilla shield/item-use multiplies movement impulse by 0.20F (80% slowdown).
+     * 0.35F yields a 65% slowdown — 15% less slowdown than blocking with a shield.
+     */
+    public static final float SWORD_BLOCK_IMPULSE_MULTIPLIER = 0.35F;
 
     private SwordBlockingHelper() {
     }
@@ -53,10 +43,23 @@ public final class SwordBlockingHelper {
         return !stack.isEmpty() && stack.is(ModTags.Items.SWORD_CAN_BLOCK);
     }
 
+    public static boolean isBlockingItem(ItemStack stack) {
+        return !stack.isEmpty()
+                && (canSwordBlock(stack)
+                || stack.canPerformAction(ItemAbilities.SHIELD_BLOCK)
+                || stack.getUseAnimation() == UseAnim.BLOCK);
+    }
+
     public static boolean isSwordBlocking(LivingEntity entity) {
         return entity.isUsingItem()
                 && entity.getUseItemRemainingTicks() > 0
                 && canSwordBlock(entity.getUseItem());
+    }
+
+    public static boolean isBlocking(LivingEntity entity) {
+        return entity.isUsingItem()
+                && entity.getUseItemRemainingTicks() > 0
+                && isBlockingItem(entity.getUseItem());
     }
 
     public static boolean isBlockingArm(LivingEntity entity, HumanoidArm arm) {
@@ -133,26 +136,12 @@ public final class SwordBlockingHelper {
 
         if (blockingSword.isEmpty()) {
             player.setItemSlot(slot, ItemStack.EMPTY);
-            updateSlowdownModifier(player);
         }
     }
 
-    public static void updateSlowdownModifier(Player player) {
-        AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed == null) {
-            return;
-        }
-
-        boolean blocking = isSwordBlocking(player);
-        if (blocking) {
-            if (!speed.hasModifier(SWORD_BLOCKING_SLOWDOWN_ID)) {
-                speed.addTransientModifier(SWORD_BLOCKING_SLOWDOWN);
-            }
-            if (player.isSprinting()) {
-                player.setSprinting(false);
-            }
-        } else if (speed.hasModifier(SWORD_BLOCKING_SLOWDOWN_ID)) {
-            speed.removeModifier(SWORD_BLOCKING_SLOWDOWN_ID);
+    public static void stopSprintingIfBlocking(Player player) {
+        if (isBlocking(player) && player.isSprinting()) {
+            player.setSprinting(false);
         }
     }
 }

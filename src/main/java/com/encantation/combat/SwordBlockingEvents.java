@@ -10,6 +10,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
@@ -37,14 +38,23 @@ public final class SwordBlockingEvents {
         }
 
         player.startUsingItem(hand);
-        SwordBlockingHelper.updateSlowdownModifier(player);
+        SwordBlockingHelper.stopSprintingIfBlocking(player);
         event.setCancellationResult(InteractionResult.CONSUME);
         event.setCanceled(true);
     }
 
+    @SubscribeEvent
+    public static void onUseItemStart(LivingEntityUseItemEvent.Start event) {
+        if (event.getEntity() instanceof Player player
+                && player.isSprinting()
+                && SwordBlockingHelper.isBlockingItem(event.getItem())) {
+            player.setSprinting(false);
+        }
+    }
+
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onPlayerTickPost(PlayerTickEvent.Post event) {
-        SwordBlockingHelper.updateSlowdownModifier(event.getEntity());
+        SwordBlockingHelper.stopSprintingIfBlocking(event.getEntity());
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)
