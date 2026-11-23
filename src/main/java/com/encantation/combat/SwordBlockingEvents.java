@@ -1,0 +1,66 @@
+package com.encantation.combat;
+
+import com.encantation.Encantation;
+import com.encantation.compat.ModestMealsCompat;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+
+@EventBusSubscriber(modid = Encantation.MODID)
+public final class SwordBlockingEvents {
+    private SwordBlockingEvents() {
+    }
+
+    @SubscribeEvent
+    public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
+        Player player = event.getEntity();
+        InteractionHand hand = event.getHand();
+        ItemStack stack = event.getItemStack();
+
+        if (player.isSpectator()
+                || player.isUsingItem()
+                || !SwordBlockingHelper.canSwordBlock(stack)
+                || !ModestMealsCompat.canStartSwordBlocking(player)) {
+            return;
+        }
+
+        if (hand == InteractionHand.MAIN_HAND
+                && SwordBlockingHelper.shouldYieldToOffhand(player, player.getOffhandItem())) {
+            return;
+        }
+
+        player.startUsingItem(hand);
+        SwordBlockingHelper.updateSlowdownModifier(player);
+        event.setCancellationResult(InteractionResult.CONSUME);
+        event.setCanceled(true);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void onPlayerTickPost(PlayerTickEvent.Post event) {
+        SwordBlockingHelper.updateSlowdownModifier(event.getEntity());
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void onLivingDamagePre(LivingDamageEvent.Pre event) {
+        if (!(event.getEntity() instanceof Player player)) {
+            return;
+        }
+        float damageBeforeBlock = event.getNewDamage();
+        if (damageBeforeBlock <= 0.0F || !SwordBlockingHelper.isSwordBlocking(player)) {
+            return;
+        }
+        if (SwordBlockingHelper.isBlockablePhysicalDamage(event.getSource())) {
+            float reducedDamage = damageBeforeBlock * SwordBlockingHelper.DAMAGE_MULTIPLIER;
+            float blockedDamage = damageBeforeBlock - reducedDamage;
+            event.setNewDamage(reducedDamage);
+            SwordBlockingHelper.hurtBlockingSword(player, blockedDamage);
+        }
+    }
+}

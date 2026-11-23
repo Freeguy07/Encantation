@@ -1,0 +1,20 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.encantation.mixin",
+  "plugin": "com.encantation.mixin.EncantationMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ItemStackMixin",
+    "compat.ModestMealsShieldBlockingMixin"
+  ],
+  "client": [
+    "client.LocalPlayerMixin",
+    "client.ItemInHandRendererMixin",
+    "client.HumanoidModelMixin",
+    "client.ItemInHandLayerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

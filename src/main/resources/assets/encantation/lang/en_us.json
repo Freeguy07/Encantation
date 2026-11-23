@@ -1,0 +1,11 @@
+{
+  "encantation.configuration.title": "Encantation Configs",
+  "encantation.configuration.section.encantation.common.toml": "Encantation Configs",
+  "encantation.configuration.section.encantation.common.toml.title": "Encantation Configs",
+  "encantation.configuration.compatibility": "Compatibility",
+  "encantation.configuration.compatibility.tooltip": "Compatibility settings for other mods.",
+  "encantation.configuration.modest_meals": "Modest Meals",
+  "encantation.configuration.modest_meals.tooltip": "Compatibility settings for Modest Meals.",
+  "encantation.configuration.stamina_consumed_on_sword_blocking": "Stamina Consumed on Sword Blocking",
+  "encantation.configuration.stamina_consumed_on_sword_blocking.tooltip": "If true, blocking with a sword consumes stamina, mirroring Modest Meals' shield blocking stamina consumption."
+}
