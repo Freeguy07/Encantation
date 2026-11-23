@@ -19,6 +19,11 @@ public final class ModTags {
                 ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "sword_can_block")
         );
 
+        public static final TagKey<Item> WATERPROOF = TagKey.create(
+                Registries.ITEM,
+                ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "waterproof")
+        );
+
         private Items() {
         }
     }

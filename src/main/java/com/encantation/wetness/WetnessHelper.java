@@ -10,6 +10,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.player.Player;
@@ -45,6 +46,14 @@ public final class WetnessHelper {
             return false;
         }
         return entity.getType().is(ModTags.EntityTypes.WETABLE);
+    }
+
+    public static boolean isWaterproof(LivingEntity entity) {
+        return entity.getItemBySlot(EquipmentSlot.HEAD).is(ModTags.Items.WATERPROOF)
+                || entity.getItemBySlot(EquipmentSlot.CHEST).is(ModTags.Items.WATERPROOF)
+                || entity.getItemBySlot(EquipmentSlot.LEGS).is(ModTags.Items.WATERPROOF)
+                || entity.getItemBySlot(EquipmentSlot.FEET).is(ModTags.Items.WATERPROOF)
+                || entity.getItemBySlot(EquipmentSlot.BODY).is(ModTags.Items.WATERPROOF);
     }
 
     public static boolean isWet(LivingEntity entity) {
@@ -210,9 +219,11 @@ public final class WetnessHelper {
 
         int wetTicks = getWetTicks(entity);
         boolean checkTick = entity.tickCount % WET_CHECK_INTERVAL_TICKS == 0;
-        boolean inWetLiquid = (wetTicks > 0 || checkTick) && isInWetLiquid(entity);
+        boolean waterproof = (wetTicks > 0 || checkTick) && isWaterproof(entity);
+        boolean inWetLiquid = !waterproof && (wetTicks > 0 || checkTick) && isInWetLiquid(entity);
 
         if (checkTick
+                && !waterproof
                 && (inWetLiquid || isInRain(entity))
                 && entity.getRandom().nextFloat() < WET_CHANCE) {
             setWetTicks(entity, WET_DURATION_TICKS);
@@ -300,12 +311,17 @@ public final class WetnessHelper {
         return entity.getData(ModAttachments.EXTINGUISH_GRACE_TICK) == entity.tickCount;
     }
 
+    public static boolean isInColdBiome(LivingEntity entity) {
+        BlockPos pos = entity.blockPosition();
+        var biome = entity.level().getBiome(pos);
+        return biome.is(Tags.Biomes.IS_COLD) || biome.value().coldEnoughToSnow(pos);
+    }
+
     public static boolean isFreezingFromWetness(LivingEntity entity) {
         if (!isWet(entity) || !entity.canFreeze()) {
             return false;
         }
-        BlockPos pos = entity.blockPosition();
-        if (!entity.level().getBiome(pos).value().coldEnoughToSnow(pos)) {
+        if (!isInColdBiome(entity)) {
             return false;
         }
         return !isNearActiveDryingBlock(entity);

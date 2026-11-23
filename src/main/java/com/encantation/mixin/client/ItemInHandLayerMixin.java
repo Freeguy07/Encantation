@@ -35,10 +35,12 @@ public abstract class ItemInHandLayerMixin {
     ) {
         if (SwordBlockingHelper.isBlockingArm(livingEntity, arm)) {
             int side = arm == HumanoidArm.RIGHT ? 1 : -1;
-            poseStack.translate((float) side * -0.05F, 0.1F, 0.0F);
+            // Pivot around the handheld sword grip inside the hand so the hilt stays seated in the fist.
+            poseStack.translate(0.0F, -0.083F, 0.09F);
             poseStack.mulPose(Axis.ZP.rotationDegrees((float) side * 50.0F));
             poseStack.mulPose(Axis.XP.rotationDegrees(10.0F));
             poseStack.mulPose(Axis.YP.rotationDegrees((float) side * 60.0F));
+            poseStack.translate(0.0F, 0.083F, -0.09F);
         }
     }
 }
