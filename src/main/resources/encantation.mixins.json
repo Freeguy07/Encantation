@@ -8,6 +8,11 @@
     "EntityMixin",
     "ItemStackMixin",
     "LivingEntityMixin",
+    "ServerLevelMixin",
+    "SignBlockEntityMixin",
+    "SignBlockMixin",
+    "SignItemMixin",
+    "WeatherCommandMixin",
     "compat.ModestMealsShieldBlockingMixin"
   ],
   "client": [

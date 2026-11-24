@@ -2,8 +2,10 @@ package com.encantation.registry;
 
 import com.encantation.Encantation;
 import com.mojang.serialization.Codec;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -41,6 +43,12 @@ public final class ModAttachments {
                     .build()
     );
 
+    public static final Supplier<AttachmentType<PendingSignEdit>> PENDING_SIGN_EDIT = ATTACHMENT_TYPES.register(
+            "pending_sign_edit",
+            () -> AttachmentType.builder(PendingSignEdit::new)
+                    .build()
+    );
+
     private ModAttachments() {
     }
 
@@ -49,5 +57,18 @@ public final class ModAttachments {
         public int lastCheckTick = Integer.MIN_VALUE;
         public long lastBlockPos = Long.MIN_VALUE;
         public boolean nearDrying = false;
+    }
+
+    public static final class PendingSignEdit {
+        public ResourceKey<Level> dimension = null;
+        public BlockPos pos = null;
+        public boolean frontText = true;
+        public InteractionHand hand = null;
+
+        public void clear() {
+            this.dimension = null;
+            this.pos = null;
+            this.hand = null;
+        }
     }
 }

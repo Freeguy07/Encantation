@@ -11,6 +11,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public record SyncConfigPayload(
         boolean removeShieldBlockDelay,
+        boolean requireCoalToEditSigns,
         boolean modestMealsStaminaOnSwordBlocking
 ) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<SyncConfigPayload> TYPE =
@@ -20,6 +21,8 @@ public record SyncConfigPayload(
             ByteBufCodecs.BOOL,
             SyncConfigPayload::removeShieldBlockDelay,
             ByteBufCodecs.BOOL,
+            SyncConfigPayload::requireCoalToEditSigns,
+            ByteBufCodecs.BOOL,
             SyncConfigPayload::modestMealsStaminaOnSwordBlocking,
             SyncConfigPayload::new
     );
@@ -27,6 +30,7 @@ public record SyncConfigPayload(
     public static SyncConfigPayload fromLocalConfig() {
         return new SyncConfigPayload(
                 EncantationConfig.getLocalRemoveShieldBlockDelayEnabled(),
+                EncantationConfig.getLocalRequireCoalToEditSignsEnabled(),
                 EncantationConfig.getLocalModestMealsSwordBlockingStaminaEnabled()
         );
     }
@@ -34,6 +38,7 @@ public record SyncConfigPayload(
     public static void handleClient(SyncConfigPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> EncantationConfig.applyServerSync(
                 payload.removeShieldBlockDelay(),
+                payload.requireCoalToEditSigns(),
                 payload.modestMealsStaminaOnSwordBlocking()
         ));
     }
