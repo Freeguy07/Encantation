@@ -1,0 +1,152 @@
+package com.encantation.weather;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class CloudNoiseGeneratorTest {
+    @Test
+    void zeroAndMaxCoverageHoldForAllNoiseTypes() {
+        for (CloudNoiseType type : CloudNoiseType.values()) {
+            CloudNoiseSettings empty = CloudNoiseSettings.DEFAULT.withType(type).withCoverage(CloudNoiseSettings.MIN_COVERAGE);
+            CloudNoiseSettings full = CloudNoiseSettings.DEFAULT.withType(type).withCoverage(CloudNoiseSettings.MAX_COVERAGE);
+
+            for (int z = -10; z <= 10; z++) {
+                for (int x = -10; x <= 10; x++) {
+                    assertFalse(CloudNoiseGenerator.isCloudOccupied(empty, x, z, 0.0D),
+                            "Coverage 0.0 should always be empty for " + type);
+                    assertTrue(CloudNoiseGenerator.isCloudOccupied(full, x, z, 0.0D),
+                            "Coverage 2.0 should always be occupied for " + type);
+                }
+            }
+        }
+    }
+
+    @Test
+    void midCoverageProducesBalancedPartialSkyForAllNoiseTypes() {
+        for (CloudNoiseType type : CloudNoiseType.values()) {
+            CloudNoiseSettings settings = CloudNoiseSettings.DEFAULT.withType(type).withCoverage(0.5D);
+            int occupied = 0;
+            int total = 0;
+            for (int z = -32; z < 32; z++) {
+                for (int x = -32; x < 32; x++) {
+                    double val = CloudNoiseGenerator.sampleNormalized(settings, x, z, 0.0D);
+                    assertTrue(val >= 0.0D && val <= 1.0D, "Sample out of [0, 1] for " + type + ": " + val);
+                    if (CloudNoiseGenerator.isCloudOccupied(settings, x, z, 0.0D)) {
+                        occupied++;
+                    }
+                    total++;
+                }
+            }
+            double ratio = (double) occupied / (double) total;
+            assertTrue(ratio > 0.15D && ratio < 0.85D,
+                    "Expected balanced partial cloud coverage for " + type + ", got ratio=" + ratio);
+        }
+    }
+
+    @Test
+    void weatherCoverageProgressionIsMonotonicFromClearToThunder() {
+        double[] levels = {0.1D, 0.4D, 0.5D, 0.9D, 1.0D, 1.5D, 2.0D};
+        for (CloudNoiseType type : CloudNoiseType.values()) {
+            int previousCount = -1;
+            for (double coverage : levels) {
+                CloudNoiseSettings settings = CloudNoiseSettings.DEFAULT.withType(type).withCoverage(coverage);
+                int occupied = 0;
+                for (int z = -24; z < 24; z++) {
+                    for (int x = -24; x < 24; x++) {
+                        if (CloudNoiseGenerator.isCloudOccupied(settings, x, z, 0.0D)) {
+                            occupied++;
+                        }
+                    }
+                }
+                assertTrue(occupied >= previousCount,
+                        "Expected non-decreasing cloud count for " + type + " at coverage=" + coverage
+                                + " (prev=" + previousCount + ", curr=" + occupied + ")");
+                previousCount = occupied;
+            }
+            assertEquals(48 * 48, previousCount, "Coverage 2.0 must fill the entire sky for " + type);
+        }
+    }
+
+    @Test
+    void noiseIsDeterministicAndChangesWithSeed() {
+        CloudNoiseSettings seedA = CloudNoiseSettings.DEFAULT.withSeed(42L);
+        CloudNoiseSettings seedB = CloudNoiseSettings.DEFAULT.withSeed(99999L);
+
+        int differences = 0;
+        for (int z = -16; z < 16; z++) {
+            for (int x = -16; x < 16; x++) {
+                double a1 = CloudNoiseGenerator.sampleNormalized(seedA, x, z, 0.0D);
+                double a2 = CloudNoiseGenerator.sampleNormalized(seedA, x, z, 0.0D);
+                assertEquals(a1, a2, 1.0E-12D, "Same seed must be deterministic");
+                if (CloudNoiseGenerator.isCloudOccupied(seedA, x, z, 0.0D)
+                        != CloudNoiseGenerator.isCloudOccupied(seedB, x, z, 0.0D)) {
+                    differences++;
+                }
+            }
+        }
+        assertTrue(differences > 100, "Different seeds should produce distinct cloud patterns");
+    }
+
+    @Test
+    void fillOccupancyGridMatchesPointSampling() {
+        int radius = 8;
+        int span = radius * 2 + 3;
+        boolean[] grid = new boolean[span * span];
+        CloudNoiseSettings settings = CloudNoiseSettings.Preset.STORM_FRONT.settingsPreservingSeed(1234L);
+
+        int centerX = 135;
+        int centerZ = -412;
+        double timeSlice = 0.75D;
+        CloudNoiseGenerator.fillOccupancyGrid(settings, centerX, centerZ, radius, timeSlice, grid);
+
+        for (int lz = 0; lz < span; lz++) {
+            int gz = centerZ - radius - 1 + lz;
+            for (int lx = 0; lx < span; lx++) {
+                int gx = centerX - radius - 1 + lx;
+                boolean expected = CloudNoiseGenerator.isCloudOccupied(settings, gx, gz, timeSlice);
+                assertEquals(expected, grid[lz * span + lx],
+                        "Batch grid mismatch at (" + gx + ", " + gz + ")");
+            }
+        }
+    }
+
+    @Test
+    void timeSliceMorphsCloudPattern() {
+        CloudNoiseSettings settings = CloudNoiseSettings.DEFAULT.withMorphSpeed(1.0D);
+        int changed = 0;
+        for (int z = -20; z < 20; z++) {
+            for (int x = -20; x < 20; x++) {
+                if (CloudNoiseGenerator.isCloudOccupied(settings, x, z, 0.0D)
+                        != CloudNoiseGenerator.isCloudOccupied(settings, x, z, 1.2D)) {
+                    changed++;
+                }
+            }
+        }
+        assertTrue(changed > 100, "Advancing timeSlice should evolve cloud shapes");
+    }
+
+    @Test
+    void vanillaPresetMimicsVanillaCloudsTextureCharacteristics() {
+        CloudNoiseSettings vanilla = CloudNoiseSettings.Preset.VANILLA.settingsPreservingSeed(0L);
+        assertEquals(CloudNoiseSettings.Preset.VANILLA, CloudNoiseSettings.Preset.byName("vanilla"));
+        assertEquals(CloudNoiseSettings.Preset.VANILLA, CloudNoiseSettings.Preset.match(vanilla));
+        assertEquals(CloudNoiseSettings.Preset.VANILLA, CloudNoiseSettings.Preset.match(vanilla.withSeed(98765L)));
+
+        int size = 128;
+        int occupied = 0;
+        for (int z = 0; z < size; z++) {
+            for (int x = 0; x < size; x++) {
+                if (CloudNoiseGenerator.isCloudOccupied(vanilla, x, z, 0.0D)) {
+                    occupied++;
+                }
+            }
+        }
+        double ratio = (double) occupied / (double) (size * size);
+        // Vanilla clouds.png is ~20.4% occupied
+        assertTrue(ratio > 0.14D && ratio < 0.28D,
+                "Expected vanilla preset occupancy near ~20%, got " + ratio);
+    }
+}
