@@ -2,6 +2,7 @@ package com.encantation.combat;
 
 import com.encantation.tag.ModTags;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.stats.Stats;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -11,6 +12,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BoneMealItem;
@@ -32,9 +34,9 @@ public final class SwordBlockingHelper {
     public static final float DAMAGE_MULTIPLIER = 0.5F;
     /**
      * Vanilla shield/item-use multiplies movement impulse by 0.20F (80% slowdown).
-     * 0.35F yields a 65% slowdown — 15% less slowdown than blocking with a shield.
+     * 0.70F yields a 30% slowdown while sword blocking.
      */
-    public static final float SWORD_BLOCK_IMPULSE_MULTIPLIER = 0.35F;
+    public static final float SWORD_BLOCK_IMPULSE_MULTIPLIER = 0.70F;
 
     private SwordBlockingHelper() {
     }
@@ -54,6 +56,10 @@ public final class SwordBlockingHelper {
         return entity.isUsingItem()
                 && entity.getUseItemRemainingTicks() > 0
                 && canSwordBlock(entity.getUseItem());
+    }
+
+    public static boolean isShieldBlocking(LivingEntity entity) {
+        return entity.isBlocking();
     }
 
     public static boolean isBlocking(LivingEntity entity) {
@@ -97,6 +103,10 @@ public final class SwordBlockingHelper {
         return offhand.getUseDuration(player) > 0 || offhand.getUseAnimation() != UseAnim.NONE;
     }
 
+    public static boolean isPiercingArrow(DamageSource source) {
+        return source.getDirectEntity() instanceof AbstractArrow arrow && arrow.getPierceLevel() > 0;
+    }
+
     public static boolean isBlockablePhysicalDamage(DamageSource source) {
         if (source.is(DamageTypeTags.BYPASSES_SHIELD)
                 || source.is(DamageTypeTags.IS_FIRE)
@@ -117,24 +127,31 @@ public final class SwordBlockingHelper {
                 || source.is(DamageTypes.SPIT);
     }
 
-    public static void hurtBlockingSword(Player player, float blockedDamage) {
+    public static void hurtBlockingItem(Player player, float blockedDamage) {
         int durabilityDamage = Mth.ceil(blockedDamage);
         if (durabilityDamage <= 0 || !(player.level() instanceof ServerLevel serverLevel)) {
             return;
         }
 
         InteractionHand hand = player.getUsedItemHand();
-        ItemStack blockingSword = player.getUseItem();
-        ItemStack originalSword = blockingSword.copy();
+        ItemStack blockingItem = player.getUseItem();
+        if (blockingItem.isEmpty()) {
+            return;
+        }
+        ItemStack originalItem = blockingItem.copy();
         EquipmentSlot slot = LivingEntity.getSlotForHand(hand);
 
-        blockingSword.hurtAndBreak(durabilityDamage, serverLevel, player, item -> {
+        if (originalItem.canPerformAction(ItemAbilities.SHIELD_BLOCK)) {
+            player.awardStat(Stats.ITEM_USED.get(originalItem.getItem()));
+        }
+
+        blockingItem.hurtAndBreak(durabilityDamage, serverLevel, player, item -> {
             player.onEquippedItemBroken(item, slot);
-            EventHooks.onPlayerDestroyItem(player, originalSword, hand);
+            EventHooks.onPlayerDestroyItem(player, originalItem, hand);
             player.stopUsingItem();
         });
 
-        if (blockingSword.isEmpty()) {
+        if (blockingItem.isEmpty()) {
             player.setItemSlot(slot, ItemStack.EMPTY);
         }
     }

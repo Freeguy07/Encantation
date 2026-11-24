@@ -63,14 +63,27 @@ public final class SwordBlockingEvents {
             return;
         }
         float damageBeforeBlock = event.getNewDamage();
-        if (damageBeforeBlock <= 0.0F || !SwordBlockingHelper.isSwordBlocking(player)) {
+        if (damageBeforeBlock <= 0.0F) {
             return;
         }
-        if (SwordBlockingHelper.isBlockablePhysicalDamage(event.getSource())) {
+
+        var source = event.getSource();
+        if (!SwordBlockingHelper.isBlockablePhysicalDamage(source)) {
+            return;
+        }
+
+        boolean swordBlock = SwordBlockingHelper.isSwordBlocking(player);
+        boolean shieldSideOrBackBlock = !swordBlock
+                && SwordBlockingHelper.isShieldBlocking(player)
+                && event.getContainer().getBlockedDamage() <= 0.0F
+                && !player.isDamageSourceBlocked(source)
+                && !SwordBlockingHelper.isPiercingArrow(source);
+
+        if (swordBlock || shieldSideOrBackBlock) {
             float reducedDamage = damageBeforeBlock * SwordBlockingHelper.DAMAGE_MULTIPLIER;
             float blockedDamage = damageBeforeBlock - reducedDamage;
             event.setNewDamage(reducedDamage);
-            SwordBlockingHelper.hurtBlockingSword(player, blockedDamage);
+            SwordBlockingHelper.hurtBlockingItem(player, blockedDamage);
         }
     }
 }
