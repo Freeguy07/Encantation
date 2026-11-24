@@ -17,6 +17,9 @@ public final class ModParticles {
     public static final DeferredHolder<ParticleType<?>, SimpleParticleType> WET_DROPLET_LAND =
             PARTICLE_TYPES.register("wet_droplet_land", () -> new SimpleParticleType(false));
 
+    public static final DeferredHolder<ParticleType<?>, SimpleParticleType> RAIN_SPLASH =
+            PARTICLE_TYPES.register("rain_splash", () -> new SimpleParticleType(false));
+
     private ModParticles() {
     }
 }

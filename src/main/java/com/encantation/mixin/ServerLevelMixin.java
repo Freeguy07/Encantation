@@ -1,12 +1,15 @@
 package com.encantation.mixin;
 
-import com.encantation.config.EncantationConfig;
 import com.encantation.weather.DailyWeatherManager;
+import com.encantation.weather.HighAltitudeWeatherHelper;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.storage.ServerLevelData;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -33,13 +36,21 @@ public abstract class ServerLevelMixin {
             GameRules.Key<GameRules.BooleanValue> key,
             Operation<Boolean> original
     ) {
+        if (key != GameRules.RULE_WEATHER_CYCLE) {
+            return original.call(gameRules, key);
+        }
         boolean weatherCycleEnabled = original.call(gameRules, key);
-        if (!EncantationConfig.getLocalDailyWeatherCycleEnabled()) {
+        ServerLevel self = (ServerLevel) (Object) this;
+        if (!DailyWeatherManager.isActiveFor(self)) {
+            if (self.dimension() == Level.OVERWORLD) {
+                DailyWeatherManager.syncCloudCoverageState(self);
+            }
             return weatherCycleEnabled;
         }
-        ServerLevel self = (ServerLevel) (Object) this;
-        if (weatherCycleEnabled && self.dimension() == Level.OVERWORLD) {
+        if (weatherCycleEnabled) {
             DailyWeatherManager.tickWeather(self, this.serverLevelData);
+        } else {
+            DailyWeatherManager.syncCloudCoverageState(self);
         }
         return false;
     }
@@ -52,7 +63,7 @@ public abstract class ServerLevelMixin {
             )
     )
     private void encantation$preventSleepWeatherReset(ServerLevel instance, Operation<Void> original) {
-        if (EncantationConfig.getLocalDailyWeatherCycleEnabled() && instance.dimension() == Level.OVERWORLD) {
+        if (DailyWeatherManager.isActiveFor(instance)) {
             return;
         }
         original.call(instance);
@@ -67,8 +78,49 @@ public abstract class ServerLevelMixin {
             CallbackInfo ci
     ) {
         ServerLevel self = (ServerLevel) (Object) this;
-        if (EncantationConfig.getLocalDailyWeatherCycleEnabled() && self.dimension() == Level.OVERWORLD) {
+        if (DailyWeatherManager.isActiveFor(self)) {
             DailyWeatherManager.onExternalWeatherChange(self, clearTime, weatherTime, isRaining, isThundering);
+        } else if (self.dimension() == Level.OVERWORLD) {
+            DailyWeatherManager.onExternalWeatherStreakUpdate(self, isRaining, isThundering);
         }
+    }
+
+    @WrapOperation(
+            method = "tickPrecipitation",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/level/biome/Biome;shouldSnow(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;)Z"
+            )
+    )
+    private boolean encantation$allowSnowAboveClouds(
+            Biome biome,
+            LevelReader levelReader,
+            BlockPos pos,
+            Operation<Boolean> original
+    ) {
+        if (original.call(biome, levelReader, pos)) {
+            return true;
+        }
+        return HighAltitudeWeatherHelper.canSnowAboveClouds((ServerLevel) (Object) this, biome, pos);
+    }
+
+    @WrapOperation(
+            method = "tickPrecipitation",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/level/biome/Biome;getPrecipitationAt(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/biome/Biome$Precipitation;"
+            )
+    )
+    private Biome.Precipitation encantation$resolveHighAltitudePrecipitation(
+            Biome biome,
+            BlockPos pos,
+            Operation<Biome.Precipitation> original
+    ) {
+        Biome.Precipitation basePrecipitation = original.call(biome, pos);
+        ServerLevel self = (ServerLevel) (Object) this;
+        if (!HighAltitudeWeatherHelper.isEnabled(self)) {
+            return basePrecipitation;
+        }
+        return HighAltitudeWeatherHelper.resolvePrecipitation(self, pos, basePrecipitation);
     }
 }

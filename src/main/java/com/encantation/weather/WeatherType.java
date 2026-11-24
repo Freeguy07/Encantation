@@ -1,22 +1,20 @@
 package com.encantation.weather;
 
-import net.minecraft.ChatFormatting;
+import com.encantation.Encantation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
 public enum WeatherType {
-    CLEAR(0, "encantation.weather.type.clear", ChatFormatting.YELLOW),
-    RAIN(1, "encantation.weather.type.rain", ChatFormatting.AQUA),
-    THUNDER(2, "encantation.weather.type.thunder", ChatFormatting.LIGHT_PURPLE);
+    CLEAR(0, "encantation.weather.type.clear"),
+    RAIN(1, "encantation.weather.type.rain"),
+    THUNDER(2, "encantation.weather.type.thunder");
 
     private final int id;
     private final String translationKey;
-    private final ChatFormatting color;
 
-    WeatherType(int id, String translationKey, ChatFormatting color) {
+    WeatherType(int id, String translationKey) {
         this.id = id;
         this.translationKey = translationKey;
-        this.color = color;
     }
 
     public int id() {
@@ -32,14 +30,18 @@ public enum WeatherType {
     }
 
     public MutableComponent displayName() {
-        return Component.translatable(this.translationKey).withStyle(this.color);
+        return Component.translatable(this.translationKey);
     }
 
     public static WeatherType byId(int id) {
         return switch (id) {
+            case 0 -> CLEAR;
             case 1 -> RAIN;
             case 2 -> THUNDER;
-            default -> CLEAR;
+            default -> {
+                Encantation.LOGGER.warn("Unknown weather type id '{}', falling back to CLEAR", id);
+                yield CLEAR;
+            }
         };
     }
 

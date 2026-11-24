@@ -1,32 +1,129 @@
 package com.encantation;
 
+import com.encantation.client.gui.CloudNoiseScreen;
+import com.encantation.client.gui.EncantationConfigSectionScreen;
+import com.encantation.client.particle.BiomeRainSplashParticle;
 import com.encantation.client.particle.WetDropletParticle;
+import com.encantation.client.render.BiomeRainTextureManager;
+import com.encantation.client.render.CloudNoiseManager;
+import com.encantation.client.render.GradientCloudRenderer;
 import com.encantation.config.EncantationConfig;
+import com.encantation.network.SyncWeatherCloudPayload;
 import com.encantation.registry.ModParticles;
+import com.encantation.weather.HighAltitudeWeatherHelper;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
+import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
+import org.lwjgl.glfw.GLFW;
+
+import java.io.IOException;
 
 @Mod(value = Encantation.MODID, dist = Dist.CLIENT)
 public class EncantationClient {
+    public static final KeyMapping OPEN_CLOUD_NOISE_KEY = new KeyMapping(
+            "key.encantation.cloud_noise_editor",
+            GLFW.GLFW_KEY_K,
+            "key.categories.encantation"
+    );
+
     public EncantationClient(IEventBus modEventBus, ModContainer container) {
-        container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+        container.registerExtensionPoint(
+                IConfigScreenFactory.class,
+                (modContainer, parent) -> new ConfigurationScreen(
+                        modContainer,
+                        parent,
+                        EncantationConfigSectionScreen::new
+                )
+        );
         modEventBus.addListener(EncantationClient::onRegisterParticleProviders);
+        modEventBus.addListener(EncantationClient::onRegisterClientReloadListeners);
+        modEventBus.addListener(EncantationClient::onRegisterShaders);
+        modEventBus.addListener(EncantationClient::onRegisterKeyMappings);
+        modEventBus.addListener(EncantationClient::onConfigLoading);
+        modEventBus.addListener(EncantationClient::onConfigReloading);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onClientLoggingOut);
+        NeoForge.EVENT_BUS.addListener(EncantationClient::onClientTick);
+        SyncWeatherCloudPayload.setClientHandler(CloudNoiseManager::setSyncedWeather);
+        HighAltitudeWeatherHelper.setClientCloudHeightResolver(level ->
+                level instanceof ClientLevel clientLevel ? clientLevel.effects().getCloudHeight() : null
+        );
     }
 
     private static void onRegisterParticleProviders(RegisterParticleProvidersEvent event) {
         event.registerSpriteSet(ModParticles.WET_DROPLET_FALL.get(), WetDropletParticle.FallProvider::new);
         event.registerSpriteSet(ModParticles.WET_DROPLET_LAND.get(), WetDropletParticle.LandProvider::new);
+        event.registerSpriteSet(ModParticles.RAIN_SPLASH.get(), BiomeRainSplashParticle.Provider::new);
+    }
+
+    private static void onRegisterClientReloadListeners(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener(BiomeRainTextureManager.INSTANCE);
+        event.registerReloadListener(GradientCloudRenderer.INSTANCE);
+    }
+
+    private static void onRegisterShaders(RegisterShadersEvent event) {
+        try {
+            event.registerShader(
+                    new ShaderInstance(
+                            event.getResourceProvider(),
+                            GradientCloudRenderer.SHADER_LOCATION,
+                            DefaultVertexFormat.POSITION_COLOR
+                    ),
+                    GradientCloudRenderer::setShader
+            );
+        } catch (IOException ex) {
+            Encantation.LOGGER.error("Failed to register gradient_clouds shader; falling back to vanilla clouds.", ex);
+            GradientCloudRenderer.setShader(null);
+        }
+    }
+
+    private static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
+        event.register(OPEN_CLOUD_NOISE_KEY);
+    }
+
+    private static void onConfigLoading(ModConfigEvent.Loading event) {
+        if (event.getConfig().getSpec() == EncantationConfig.SPEC) {
+            CloudNoiseManager.reloadFromConfig();
+        }
+    }
+
+    private static void onConfigReloading(ModConfigEvent.Reloading event) {
+        if (event.getConfig().getSpec() == EncantationConfig.SPEC) {
+            CloudNoiseManager.reloadFromConfig();
+        }
+    }
+
+    private static void onClientTick(ClientTickEvent.Post event) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return;
+        }
+        while (OPEN_CLOUD_NOISE_KEY.consumeClick()) {
+            if (minecraft.screen == null) {
+                minecraft.setScreen(new CloudNoiseScreen());
+            } else if (minecraft.screen instanceof CloudNoiseScreen) {
+                minecraft.screen.onClose();
+            }
+        }
     }
 
     private static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         EncantationConfig.clearServerSync();
+        CloudNoiseManager.clearSyncedWeather();
     }
 }

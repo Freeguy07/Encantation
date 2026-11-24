@@ -7,6 +7,7 @@
   "mixins": [
     "EntityMixin",
     "ItemStackMixin",
+    "LevelMixin",
     "LivingEntityMixin",
     "ServerLevelMixin",
     "SignBlockEntityMixin",
@@ -20,6 +21,7 @@
     "client.ItemInHandRendererMixin",
     "client.HumanoidModelMixin",
     "client.ItemInHandLayerMixin",
+    "client.LevelRendererMixin",
     "client.LivingEntityRendererMixin",
     "client.PlayerRendererMixin"
   ],

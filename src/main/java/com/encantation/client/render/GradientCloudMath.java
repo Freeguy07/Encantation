@@ -1,0 +1,180 @@
+package com.encantation.client.render;
+
+import net.minecraft.util.Mth;
+
+/**
+ * Pure math helpers and constants for volumetric gradient clouds, matching
+ * Lezzlebit's Gradient Clouds shader curves and face shading.
+ */
+public final class GradientCloudMath {
+    public static final float CLOUD_CELL_SIZE = 12.0F;
+    public static final float CLOUD_THICKNESS = 20.0F;
+    public static final float VANILLA_CLOUD_THICKNESS = 4.0F;
+    public static final int CLOUD_GRID_RADIUS = 48;
+    public static final int MIN_CLOUD_GRID_RADIUS = 4;
+    public static final int MAX_CLOUD_GRID_RADIUS = 172;
+    public static final float CLOUD_FADE_START_MULTIPLIER = 2.0F;
+    public static final float CLOUD_RENDER_DISTANCE_MULTIPLIER = 2.5F;
+    public static final float CLOUD_FAR_CLIP_SAFE_MULTIPLIER = 3.5F;
+    public static final float CLOUD_MESH_RADIUS_BLOCKS = CLOUD_GRID_RADIUS * CLOUD_CELL_SIZE;
+    public static final float CLOUD_FADE_START_BLOCKS = 192.0F;
+    public static final float CLOUD_FACE_ALPHA = 0.95F;
+    public static final float VANILLA_CLOUD_FACE_ALPHA = 0.8F;
+    public static final float GRADIENT_FOG_BLEND = 0.5F;
+    public static final float VANILLA_FOG_BLEND = 0.0F;
+    public static final int CLOUD_OCCUPANCY_ALPHA_THRESHOLD = 26;
+
+    // Vanilla directional shading
+    public static final float VANILLA_SHADE_TOP = 1.0F;
+    public static final float VANILLA_SHADE_WEST_EAST = 0.9F;
+    public static final float VANILLA_SHADE_NORTH_SOUTH = 0.8F;
+    public static final float VANILLA_SHADE_BOTTOM = 0.7F;
+
+    // Softened directional shading: 0.5 * vanillaFaceShade + 0.5
+    public static final float SHADE_TOP = softenFaceShade(VANILLA_SHADE_TOP);
+    public static final float SHADE_WEST_EAST = softenFaceShade(VANILLA_SHADE_WEST_EAST);
+    public static final float SHADE_NORTH_SOUTH = softenFaceShade(VANILLA_SHADE_NORTH_SOUTH);
+    public static final float SHADE_BOTTOM = softenFaceShade(VANILLA_SHADE_BOTTOM);
+
+    public static final float CLOUD_DRIFT_SPEED = 0.03F;
+    public static final float HIGH_CLOUD_SPEED_MULTIPLIER = 1.5F;
+    public static final float HIGH_CLOUD_ALPHA_MULTIPLIER = 0.55F;
+    public static final double HIGH_CLOUD_COVERAGE_MULTIPLIER = 0.5D;
+    public static final long HIGH_CLOUD_SEED_SALT = 0x5A3C9E1B7F2D4A85L;
+    public static final int HIGH_CLOUD_TEXTURE_CELL_OFFSET = 64;
+
+    private GradientCloudMath() {
+    }
+
+    public static float softenFaceShade(float vanillaShade) {
+        return vanillaShade * 0.5F + 0.5F;
+    }
+
+    /**
+     * Wraps a signed cloud grid coordinate into {@code [0, size)}.
+     */
+    public static int wrapCellCoord(int coord, int size) {
+        return Math.floorMod(coord, size);
+    }
+
+    /**
+     * Computes horizontal cloud drift in world blocks for a layer with the given speed multiplier.
+     */
+    public static double cloudDriftBlocks(int ticks, float partialTick, float speedMultiplier) {
+        return (double) (((float) ticks + partialTick) * CLOUD_DRIFT_SPEED * speedMultiplier);
+    }
+
+    /**
+     * Derives a deterministic distinct seed for the high-altitude cloud layer from the primary layer's seed.
+     */
+    public static long highCloudSeed(long baseSeed) {
+        return baseSeed ^ HIGH_CLOUD_SEED_SALT;
+    }
+
+    /**
+     * Computes the high-altitude cloud layer's coverage as half of the base cloud layer's coverage.
+     */
+    public static double highCloudCoverage(double baseCoverage) {
+        if (!Double.isFinite(baseCoverage) || baseCoverage <= 0.0D) {
+            return 0.0D;
+        }
+        return baseCoverage * HIGH_CLOUD_COVERAGE_MULTIPLIER;
+    }
+
+    /**
+     * Returns whether the high-altitude cloud layer should be rendered above the primary cloud layer.
+     */
+    public static boolean shouldRenderHighLayer(float primaryCloudHeight, float highCloudHeight) {
+        return !Float.isNaN(primaryCloudHeight)
+                && !Float.isNaN(highCloudHeight)
+                && highCloudHeight > primaryCloudHeight + 1.0F;
+    }
+
+    /**
+     * Returns {@code true} when the high-altitude cloud layer is farther from the camera than the primary layer
+     * and should therefore be drawn first for clean back-to-front translucent blending.
+     */
+    public static boolean drawHighLayerFirst(double camY, float primaryCloudHeight, float highCloudHeight) {
+        double midpointY = ((double) primaryCloudHeight + (double) highCloudHeight) * 0.5D;
+        return camY < midpointY;
+    }
+
+    /**
+     * Computes the camera-relative vertical alpha fade multiplier in {@code [0, 1]}
+     * matching the fragment shader's gradient curve.
+     */
+    public static float verticalFadeAlpha(float cloudLocalY, float playerRelY, float cloudThickness) {
+        float fadeDirection = Mth.clamp((playerRelY + 5.0F) / 10.0F, 0.0F, 1.0F);
+        float fadeIntensity = Mth.clamp(Math.abs(playerRelY / 40.0F), 0.0F, 1.0F);
+
+        float topFadeHeight = Mth.clamp(cloudLocalY / Math.max(cloudThickness, 0.001F), 0.0F, 1.0F);
+        float bottomFadeHeight = 1.0F - topFadeHeight;
+        float fadeHeight = Mth.lerp(fadeDirection, topFadeHeight, bottomFadeHeight);
+        return Mth.lerp(fadeIntensity, 1.0F, fadeHeight);
+    }
+
+    /**
+     * Computes the horizon distance fade multiplier in {@code [0, 1]}.
+     */
+    public static float distanceFadeAlpha(float distance, float fadeStart, float fadeEnd) {
+        float range = Math.max(fadeEnd - fadeStart, 1.0F);
+        return 1.0F - Mth.clamp((distance - fadeStart) / range, 0.0F, 1.0F);
+    }
+
+    /**
+     * Computes the maximum horizontal cloud render distance in blocks ({@code 2.5x} render distance,
+     * keeping clouds solid to {@code 2x} and fading smoothly across the outer {@code 0.5x}).
+     */
+    public static float cloudDistanceBlocks(int renderDistanceChunks) {
+        return cloudDistanceBlocks(renderDistanceChunks, renderDistanceChunks);
+    }
+
+    /**
+     * Computes the maximum horizontal cloud render distance using the client's configured render distance,
+     * clamped safely inside Minecraft's far clip plane ({@code 4x} effective render distance).
+     */
+    public static float cloudDistanceBlocks(int clientRenderDistanceChunks, int effectiveRenderDistanceChunks) {
+        int clampedClient = Math.max(clientRenderDistanceChunks, 2);
+        int clampedEffective = Math.max(effectiveRenderDistanceChunks, 2);
+        float targetDistance = clampedClient * 16.0F * CLOUD_RENDER_DISTANCE_MULTIPLIER;
+        float farClipSafeDistance = clampedEffective * 16.0F * CLOUD_FAR_CLIP_SAFE_MULTIPLIER;
+        float maxMeshDistance = MAX_CLOUD_GRID_RADIUS * CLOUD_CELL_SIZE;
+        return Math.min(Math.min(targetDistance, farClipSafeDistance), maxMeshDistance);
+    }
+
+    /**
+     * Computes the distance in blocks where clouds begin smoothly fading toward the horizon
+     * ({@code 2x} render distance, fading out smoothly to {@code 2.5x}).
+     */
+    public static float cloudFadeStartBlocks(int renderDistanceChunks) {
+        return cloudFadeStartBlocks(renderDistanceChunks, renderDistanceChunks);
+    }
+
+    /**
+     * Computes the fade-start distance using the client's configured render distance while always
+     * preserving a smooth fade band before {@link #cloudDistanceBlocks(int, int)}.
+     */
+    public static float cloudFadeStartBlocks(int clientRenderDistanceChunks, int effectiveRenderDistanceChunks) {
+        int clampedClient = Math.max(clientRenderDistanceChunks, 2);
+        float targetFadeStart = clampedClient * 16.0F * CLOUD_FADE_START_MULTIPLIER;
+        float fadeEnd = cloudDistanceBlocks(clientRenderDistanceChunks, effectiveRenderDistanceChunks);
+        float maxFadeStart = fadeEnd * (CLOUD_FADE_START_MULTIPLIER / CLOUD_RENDER_DISTANCE_MULTIPLIER);
+        return Math.min(targetFadeStart, maxFadeStart);
+    }
+
+    /**
+     * Computes the cloud cell grid radius needed to cover {@link #cloudDistanceBlocks(int)} without edge clipping.
+     */
+    public static int cloudGridRadiusForRenderDistance(int renderDistanceChunks) {
+        return cloudGridRadiusForRenderDistance(renderDistanceChunks, renderDistanceChunks);
+    }
+
+    /**
+     * Computes the cloud cell grid radius needed to cover {@link #cloudDistanceBlocks(int, int)} without edge clipping.
+     */
+    public static int cloudGridRadiusForRenderDistance(int clientRenderDistanceChunks, int effectiveRenderDistanceChunks) {
+        float maxDistance = cloudDistanceBlocks(clientRenderDistanceChunks, effectiveRenderDistanceChunks);
+        int requiredRadius = Mth.ceil(maxDistance / CLOUD_CELL_SIZE);
+        return Mth.clamp(requiredRadius, MIN_CLOUD_GRID_RADIUS, MAX_CLOUD_GRID_RADIUS);
+    }
+}
