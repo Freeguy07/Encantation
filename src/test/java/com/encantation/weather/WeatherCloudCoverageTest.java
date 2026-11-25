@@ -7,55 +7,92 @@ import java.util.NavigableMap;
 import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WeatherCloudCoverageTest {
     private static final double EPS = 1.0E-9D;
 
     @Test
-    void clearDaysDecreaseByPointOneToFloorOfPointOne() {
+    void sunnyDaysHaveZeroCloudCoverageAcrossConsecutiveDays() {
+        assertEquals(0.0D, WeatherCloudCoverage.coverageFor(WeatherType.SUNNY), EPS);
+        assertEquals(0.0D, WeatherCloudCoverage.coverageFor(WeatherType.SUNNY, 1), EPS);
+        assertEquals(0.0D, WeatherCloudCoverage.coverageFor(WeatherType.SUNNY, 5), EPS);
+        assertEquals(0.0D, WeatherCloudCoverage.coverageFor(WeatherType.SUNNY, 100), EPS);
+    }
+
+    @Test
+    void clearDaysKeepConstantBaseCoverageAcrossConsecutiveDays() {
+        assertEquals(0.25D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR), EPS);
         assertEquals(0.25D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, 1), EPS);
-        assertEquals(0.15D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, 2), EPS);
-        assertEquals(0.1D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, 3), EPS);
-        assertEquals(0.1D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, 4), EPS);
-        assertEquals(0.1D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, 5), EPS);
-        assertEquals(0.1D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, 100), EPS);
+        assertEquals(0.25D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, 2), EPS);
+        assertEquals(0.25D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, 3), EPS);
+        assertEquals(0.25D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, 5), EPS);
+        assertEquals(0.25D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, 100), EPS);
     }
 
     @Test
-    void rainyDaysIncreaseByPointOneToCapOfPointNine() {
+    void cloudyDaysMatchRainCloudCoverageWithoutRain() {
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.CLOUDY), EPS);
+        assertEquals(WeatherCloudCoverage.coverageFor(WeatherType.RAIN), WeatherCloudCoverage.coverageFor(WeatherType.CLOUDY), EPS);
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.CLOUDY, 1), EPS);
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.CLOUDY, 4), EPS);
+        assertFalse(WeatherType.CLOUDY.isRaining());
+        assertFalse(WeatherType.CLOUDY.isThundering());
+        assertFalse(WeatherType.SUNNY.isRaining());
+        assertFalse(WeatherType.SUNNY.isThundering());
+    }
+
+    @Test
+    void rainyDaysKeepConstantBaseCoverageAcrossConsecutiveDays() {
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN), EPS);
         assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 1), EPS);
-        assertEquals(0.6D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 2), EPS);
-        assertEquals(0.7D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 3), EPS);
-        assertEquals(0.8D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 4), EPS);
-        assertEquals(0.9D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 5), EPS);
-        assertEquals(0.9D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 6), EPS);
-        assertEquals(0.9D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 50), EPS);
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 2), EPS);
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 3), EPS);
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 5), EPS);
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 50), EPS);
     }
 
     @Test
-    void thunderyDaysIncreaseByPointFiveToCapOfTwo() {
+    void thunderyDaysKeepConstantBaseCoverageAcrossConsecutiveDays() {
+        assertEquals(1.0D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER), EPS);
         assertEquals(1.0D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, 1), EPS);
-        assertEquals(1.5D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, 2), EPS);
-        assertEquals(2.0D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, 3), EPS);
-        assertEquals(2.0D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, 4), EPS);
-        assertEquals(2.0D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, 20), EPS);
+        assertEquals(1.0D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, 2), EPS);
+        assertEquals(1.0D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, 3), EPS);
+        assertEquals(1.0D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, 20), EPS);
     }
 
     @Test
-    void extremeStreakValuesClampSafelyWithoutOverflow() {
+    void extremeStreakValuesReturnConstantPerWeatherCoverageWithoutOverflow() {
+        assertEquals(0.0D, WeatherCloudCoverage.coverageFor(WeatherType.SUNNY, 0), EPS);
         assertEquals(0.25D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, 0), EPS);
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.CLOUDY, -3), EPS);
         assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, -5), EPS);
         assertEquals(1.0D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, Integer.MIN_VALUE), EPS);
-        assertEquals(0.1D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, Integer.MAX_VALUE), EPS);
-        assertEquals(0.9D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, Integer.MAX_VALUE), EPS);
-        assertEquals(2.0D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, Integer.MAX_VALUE), EPS);
+        assertEquals(0.0D, WeatherCloudCoverage.coverageFor(WeatherType.SUNNY, Integer.MAX_VALUE), EPS);
+        assertEquals(0.25D, WeatherCloudCoverage.coverageFor(WeatherType.CLEAR, Integer.MAX_VALUE), EPS);
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.CLOUDY, Integer.MAX_VALUE), EPS);
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(WeatherType.RAIN, Integer.MAX_VALUE), EPS);
+        assertEquals(1.0D, WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, Integer.MAX_VALUE), EPS);
+        assertEquals(0.25D, WeatherCloudCoverage.coverageFor(null), EPS);
+    }
+
+    @Test
+    void cloudBroadcastDoesNotRepeatWhenSameWeatherContinuesAcrossDays() {
+        DailyWeatherSavedData data = new DailyWeatherSavedData();
+        assertTrue(data.needsCloudBroadcast(WeatherType.RAIN, 1));
+        data.markCloudBroadcast(WeatherType.RAIN, 1);
+
+        assertFalse(data.needsCloudBroadcast(WeatherType.RAIN, 2));
+        assertFalse(data.needsCloudBroadcast(WeatherType.RAIN, 5));
+        assertTrue(data.needsCloudBroadcast(WeatherType.CLEAR, 1));
     }
 
     @Test
     void streakUpdatesAcrossConsecutiveDaysAndMidDayOverrides() {
         DailyWeatherSavedData data = new DailyWeatherSavedData();
 
-        // Day 0: initial Clear -> streak 1 (0.25)
+        // Day 0: initial Clear -> streak 1
         DailyWeatherManager.updateWeatherStreak(data, 0L, 1000L, WeatherType.CLEAR, null);
         assertEquals(WeatherType.CLEAR, data.getStreakWeather());
         assertEquals(1, data.getStreakDays());
@@ -65,30 +102,33 @@ class WeatherCloudCoverageTest {
         DailyWeatherManager.updateWeatherStreak(data, 0L, 12000L, WeatherType.CLEAR, null);
         assertEquals(1, data.getStreakDays());
 
-        // Day 1: consecutive Clear -> streak 2 (0.15)
+        // Day 1: consecutive Clear -> streak 2 (coverage stays 0.25)
         DailyWeatherManager.updateWeatherStreak(data, 1L, 25000L, WeatherType.CLEAR, null);
         assertEquals(WeatherType.CLEAR, data.getStreakWeather());
         assertEquals(2, data.getStreakDays());
+        assertEquals(0.25D, WeatherCloudCoverage.coverageFor(data.getStreakWeather(), data.getStreakDays()), EPS);
 
         // Day 1 mid-day switch to Rain (e.g., /weather rain) -> streak resets to 1 (0.5)
         DailyWeatherManager.updateWeatherStreak(data, 1L, 26000L, WeatherType.RAIN, null);
         assertEquals(WeatherType.RAIN, data.getStreakWeather());
         assertEquals(1, data.getStreakDays());
 
-        // Day 2: consecutive Rain -> streak 2 (0.6)
+        // Day 2: consecutive Rain -> streak 2 (coverage stays 0.5)
         DailyWeatherManager.updateWeatherStreak(data, 2L, 48000L, WeatherType.RAIN, null);
         assertEquals(WeatherType.RAIN, data.getStreakWeather());
         assertEquals(2, data.getStreakDays());
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(data.getStreakWeather(), data.getStreakDays()), EPS);
 
         // Day 3: Thunder -> streak resets to 1 (1.0)
         DailyWeatherManager.updateWeatherStreak(data, 3L, 72000L, WeatherType.THUNDER, null);
         assertEquals(WeatherType.THUNDER, data.getStreakWeather());
         assertEquals(1, data.getStreakDays());
 
-        // Day 4: consecutive Thunder -> streak 2 (1.5)
+        // Day 4: consecutive Thunder -> streak 2 (coverage stays 1.0)
         DailyWeatherManager.updateWeatherStreak(data, 4L, 96000L, WeatherType.THUNDER, null);
         assertEquals(WeatherType.THUNDER, data.getStreakWeather());
         assertEquals(2, data.getStreakDays());
+        assertEquals(1.0D, WeatherCloudCoverage.coverageFor(data.getStreakWeather(), data.getStreakDays()), EPS);
 
         // Backward time jump (/time set 0) -> resets to streak 1
         DailyWeatherManager.updateWeatherStreak(data, 0L, 0L, WeatherType.CLEAR, null);
@@ -113,7 +153,7 @@ class WeatherCloudCoverageTest {
         assertEquals(WeatherType.RAIN, data.getStreakWeather());
         assertEquals(3, data.getStreakDays());
         assertEquals(3L, data.getLastStreakDay());
-        assertEquals(0.7D, WeatherCloudCoverage.coverageFor(data.getStreakWeather(), data.getStreakDays()), EPS);
+        assertEquals(0.5D, WeatherCloudCoverage.coverageFor(data.getStreakWeather(), data.getStreakDays()), EPS);
     }
 
     @Test

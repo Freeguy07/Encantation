@@ -209,6 +209,9 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
 
         ResourceKey<Level> dimension = level.dimension();
         boolean fancy = cloudsType == CloudStatus.FANCY;
+        boolean weatherCloudless = !useNoiseClouds
+                && CloudNoiseManager.isWeatherCoverageEnabled()
+                && CloudNoiseManager.getEffectiveCoverage(level) <= CloudNoiseSettings.MIN_COVERAGE;
 
         this.primaryLayer.update(
                 dimension,
@@ -216,6 +219,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 fancy,
                 useGradientStyle,
                 useNoiseClouds,
+                weatherCloudless,
                 textureGrid,
                 noiseSettings,
                 noiseVersion,
@@ -240,6 +244,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                     fancy,
                     useGradientStyle,
                     useNoiseClouds,
+                    weatherCloudless,
                     textureGrid,
                     noiseSettings,
                     noiseVersion,
@@ -548,6 +553,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         private CloudStatus prevCloudsType;
         private boolean prevGradientStyle;
         private boolean prevNoiseMode;
+        private boolean prevWeatherCloudless;
         private long prevNoiseVersion = Long.MIN_VALUE;
         private long prevMorphStep = Long.MIN_VALUE;
         private double prevEffectiveCoverage = Double.NaN;
@@ -610,6 +616,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             this.hasValidOccupancy = false;
             this.prevDimension = null;
             this.prevEffectiveCoverage = Double.NaN;
+            this.prevWeatherCloudless = false;
             this.cellAnimator.reset();
             this.meshDirty = true;
         }
@@ -620,6 +627,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 boolean fancy,
                 boolean useGradientStyle,
                 boolean useNoiseClouds,
+                boolean weatherCloudless,
                 @Nullable CloudPattern textureGrid,
                 @Nullable CloudNoiseSettings noiseSettings,
                 long noiseVersion,
@@ -661,6 +669,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                     && (Double.isNaN(this.prevEffectiveCoverage)
                     || Math.abs(effectiveCoverage - this.prevEffectiveCoverage) > 1.0E-5D);
             boolean patternSourceChanged = useNoiseClouds != this.prevNoiseMode
+                    || weatherCloudless != this.prevWeatherCloudless
                     || (useNoiseClouds && (noiseVersion != this.prevNoiseVersion || morphStep != this.prevMorphStep || coverageChanged));
             boolean targetNeedsSample = this.meshDirty || dimensionChanged || radiusChanged || cellChanged || patternSourceChanged;
             boolean styleChanged = this.meshDirty
@@ -711,6 +720,9 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                                 this.targetOccupancy
                         );
                     }
+                    this.hasValidOccupancy = true;
+                } else if (weatherCloudless) {
+                    java.util.Arrays.fill(this.targetOccupancy, 0, this.activeOccupancySpan * this.activeOccupancySpan, false);
                     this.hasValidOccupancy = true;
                 } else if (textureGrid != null) {
                     if (canShiftIncrementally) {
@@ -779,6 +791,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 this.prevCloudsType = cloudsType;
                 this.prevGradientStyle = useGradientStyle;
                 this.prevNoiseMode = useNoiseClouds;
+                this.prevWeatherCloudless = weatherCloudless;
                 this.prevNoiseVersion = noiseVersion;
                 this.prevMorphStep = morphStep;
                 this.prevEffectiveCoverage = effectiveCoverage;

@@ -77,6 +77,9 @@ public abstract class ServerLevelMixin {
             boolean isThundering,
             CallbackInfo ci
     ) {
+        if (DailyWeatherManager.isSuppressingExternalWeatherHook()) {
+            return;
+        }
         ServerLevel self = (ServerLevel) (Object) this;
         if (DailyWeatherManager.isActiveFor(self)) {
             DailyWeatherManager.onExternalWeatherChange(self, clearTime, weatherTime, isRaining, isThundering);

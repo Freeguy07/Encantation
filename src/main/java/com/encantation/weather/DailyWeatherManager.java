@@ -33,8 +33,14 @@ public final class DailyWeatherManager {
     public static final long TICKS_PER_DAY = 24000L;
     private static final long MAX_WARMUP_STEPS = 16L;
     private static final long MAX_STREAK_WALK_DAYS = 64L;
+    private static final ThreadLocal<Boolean> SUPPRESS_EXTERNAL_WEATHER_HOOK =
+            ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private DailyWeatherManager() {
+    }
+
+    public static boolean isSuppressingExternalWeatherHook() {
+        return Boolean.TRUE.equals(SUPPRESS_EXTERNAL_WEATHER_HOOK.get());
     }
 
     public static boolean isActiveFor(ServerLevel level) {
@@ -59,6 +65,8 @@ public final class DailyWeatherManager {
     public static WeatherScheduler.Weights currentWeights() {
         return new WeatherScheduler.Weights(
                 EncantationConfig.getLocalWeatherClearWeight(),
+                EncantationConfig.getLocalWeatherSunnyWeight(),
+                EncantationConfig.getLocalWeatherCloudyWeight(),
                 EncantationConfig.getLocalWeatherRainWeight(),
                 EncantationConfig.getLocalWeatherThunderWeight(),
                 EncantationConfig.getLocalRainAfterRainWeightMultiplier(),
@@ -111,8 +119,7 @@ public final class DailyWeatherManager {
             activeUntilDayTime = dayTime + getRemainingDayTicks(dayTime);
         }
 
-        WeatherType levelWeather = WeatherType.fromFlags(levelData.isRaining(), levelData.isThundering());
-        if (data.needsWeatherApply(activeWeather, activeUntilDayTime, levelWeather)) {
+        if (data.needsWeatherApply(activeWeather, activeUntilDayTime, levelData.isRaining(), levelData.isThundering())) {
             int remainingTicks = (int) Math.min(Integer.MAX_VALUE, Math.max(1L, activeUntilDayTime - dayTime));
             applyWeather(levelData, activeWeather, remainingTicks);
             data.markWeatherApplied(activeWeather, activeUntilDayTime);
@@ -152,12 +159,62 @@ public final class DailyWeatherManager {
         }
 
         WeatherType weather = WeatherType.fromFlags(isRaining, isThundering);
-        int rawDuration = weather == WeatherType.CLEAR ? clearTime : weatherTime;
+        int rawDuration = !weather.isRaining() ? clearTime : weatherTime;
         int duration = rawDuration > 0 ? rawDuration : getRemainingDayTicks(dayTime);
         long untilDayTime = dayTime + duration;
         data.setOverride(weather, untilDayTime);
 
         updateWeatherStreak(data, currentDay, dayTime, weather, prePruneSchedule);
+        broadcastWeatherCloudIfChanged(overworld, data);
+    }
+
+    /**
+     * Applies an explicit custom weather type (such as {@link WeatherType#SUNNY} or {@link WeatherType#CLOUDY})
+     * from {@code /weather sunny|cloudy}, syncing both vanilla rain/thunder flags and the daily override/cloud state.
+     */
+    public static void setCustomWeatherOverride(ServerLevel overworld, WeatherType weather, int durationTicks) {
+        if (overworld.dimension() != Level.OVERWORLD) {
+            return;
+        }
+        long dayTime = overworld.getDayTime();
+        int duration = durationTicks > 0 ? durationTicks : getRemainingDayTicks(dayTime);
+        SUPPRESS_EXTERNAL_WEATHER_HOOK.set(Boolean.TRUE);
+        try {
+            if (!weather.isRaining()) {
+                overworld.setWeatherParameters(duration, 0, false, false);
+            } else {
+                overworld.setWeatherParameters(0, duration, true, weather.isThundering());
+            }
+        } finally {
+            SUPPRESS_EXTERNAL_WEATHER_HOOK.set(Boolean.FALSE);
+        }
+
+        long currentDay = getDayIndex(dayTime);
+        DailyWeatherSavedData data = DailyWeatherSavedData.get(overworld);
+        if (isActiveFor(overworld)) {
+            int forecastDays = EncantationConfig.getLocalWeatherForecastDays();
+            NavigableMap<Long, WeatherType> prePruneSchedule =
+                    (data.getLastStreakDay() != Long.MIN_VALUE && currentDay > data.getLastStreakDay())
+                            ? data.copySchedule()
+                            : null;
+            if (data.needsScheduleSync(currentDay, forecastDays)) {
+                ensureSchedule(
+                        data,
+                        currentDay,
+                        forecastDays,
+                        () -> getCurrentLevelWeather(overworld),
+                        overworld.getRandom(),
+                        currentWeights()
+                );
+                data.markScheduleSynced(currentDay, forecastDays);
+            }
+            long untilDayTime = dayTime + duration;
+            data.setOverride(weather, untilDayTime);
+            data.markWeatherApplied(weather, untilDayTime);
+            updateWeatherStreak(data, currentDay, dayTime, weather, prePruneSchedule);
+        } else {
+            updateWeatherStreak(data, currentDay, dayTime, weather, null);
+        }
         broadcastWeatherCloudIfChanged(overworld, data);
     }
 
@@ -172,8 +229,9 @@ public final class DailyWeatherManager {
         long dayTime = overworld.getDayTime();
         long currentDay = getDayIndex(dayTime);
         DailyWeatherSavedData data = DailyWeatherSavedData.get(overworld);
-        WeatherType currentWeather = getCurrentLevelWeather(overworld);
-        updateWeatherStreak(data, currentDay, dayTime, currentWeather, null);
+        WeatherType levelWeather = getCurrentLevelWeather(overworld);
+        WeatherType activeWeather = resolveDryVariant(levelWeather, data.getStreakWeather());
+        updateWeatherStreak(data, currentDay, dayTime, activeWeather, null);
         broadcastWeatherCloudIfChanged(overworld, data);
     }
 
@@ -204,6 +262,13 @@ public final class DailyWeatherManager {
         WeatherType weather = data.getStreakWeather() != null ? data.getStreakWeather() : activeWeather;
         int streakDays = Math.max(1, data.getStreakDays());
         return SyncWeatherCloudPayload.of(weather, streakDays);
+    }
+
+    static WeatherType resolveDryVariant(WeatherType levelWeather, @Nullable WeatherType storedWeather) {
+        if (levelWeather == WeatherType.CLEAR && storedWeather != null && !storedWeather.isRaining()) {
+            return storedWeather;
+        }
+        return levelWeather;
     }
 
     static void updateWeatherStreak(
@@ -357,7 +422,8 @@ public final class DailyWeatherManager {
         WeatherType actualToday;
         boolean todayOverridden;
         if (!weatherCycleEnabled) {
-            actualToday = currentLevelWeather;
+            WeatherType dryCandidate = activeOverride != null ? activeOverride : data.getStreakWeather();
+            actualToday = resolveDryVariant(currentLevelWeather, dryCandidate);
             todayOverridden = activeOverride != null && activeOverride != scheduledToday;
         } else if (activeOverride != null) {
             actualToday = activeOverride;
@@ -557,7 +623,7 @@ public final class DailyWeatherManager {
 
     private static void applyWeather(ServerLevelData levelData, WeatherType weather, int remainingTicks) {
         int ticks = Math.max(1, remainingTicks);
-        if (weather == WeatherType.CLEAR) {
+        if (!weather.isRaining()) {
             levelData.setClearWeatherTime(ticks);
             levelData.setRainTime(0);
             levelData.setThunderTime(0);

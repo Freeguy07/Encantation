@@ -17,17 +17,27 @@ class CloudNoiseManagerTest {
 
             CloudNoiseManager.setSyncedWeather(WeatherType.RAIN, 3, Double.NaN);
             assertEquals(
-                    WeatherCloudCoverage.coverageFor(WeatherType.RAIN, 3),
+                    WeatherCloudCoverage.coverageFor(WeatherType.RAIN),
                     CloudNoiseManager.getEffectiveCoverage(null),
                     EPS
             );
 
+            long versionAfterRain = CloudNoiseManager.getVersion();
+            CloudNoiseManager.setSyncedWeather(WeatherType.RAIN, 4, WeatherCloudCoverage.coverageFor(WeatherType.RAIN));
+            assertEquals(versionAfterRain, CloudNoiseManager.getVersion());
+
             CloudNoiseManager.setSyncedWeather(WeatherType.THUNDER, 2, Double.POSITIVE_INFINITY);
             assertEquals(
-                    WeatherCloudCoverage.coverageFor(WeatherType.THUNDER, 2),
+                    WeatherCloudCoverage.coverageFor(WeatherType.THUNDER),
                     CloudNoiseManager.getEffectiveCoverage(null),
                     EPS
             );
+
+            CloudNoiseManager.setSyncedWeather(WeatherType.SUNNY, 1, Double.NaN);
+            assertEquals(0.0D, CloudNoiseManager.getEffectiveCoverage(null), EPS);
+
+            CloudNoiseManager.setSyncedWeather(WeatherType.CLOUDY, 1, Double.NaN);
+            assertEquals(0.5D, CloudNoiseManager.getEffectiveCoverage(null), EPS);
 
             CloudNoiseManager.setSyncedWeather(WeatherType.CLEAR, 1, 99.0D);
             assertEquals(2.0D, CloudNoiseManager.getEffectiveCoverage(null), EPS);

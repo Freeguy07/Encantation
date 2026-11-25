@@ -2,8 +2,10 @@ package com.encantation.weather;
 
 import com.encantation.Encantation;
 import com.encantation.config.EncantationConfig;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.TimeArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
@@ -13,6 +15,8 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 @EventBusSubscriber(modid = Encantation.MODID)
 public final class WeatherForecastCommand {
+    private static final int DEFAULT_DURATION = -1;
+
     private WeatherForecastCommand() {
     }
 
@@ -23,7 +27,57 @@ public final class WeatherForecastCommand {
                         .then(Commands.literal("forecast")
                                 .requires(WeatherForecastCommand::hasForecastPermission)
                                 .executes(context -> execute(context.getSource())))
+                        .then(Commands.literal("sunny")
+                                .requires(source -> source.hasPermission(2))
+                                .executes(context -> executeSetCustomWeather(
+                                        context.getSource(),
+                                        WeatherType.SUNNY,
+                                        DEFAULT_DURATION,
+                                        "encantation.command.weather.set.sunny"
+                                ))
+                                .then(Commands.argument("duration", TimeArgument.time(1))
+                                        .executes(context -> executeSetCustomWeather(
+                                                context.getSource(),
+                                                WeatherType.SUNNY,
+                                                IntegerArgumentType.getInteger(context, "duration"),
+                                                "encantation.command.weather.set.sunny"
+                                        ))))
+                        .then(Commands.literal("cloudy")
+                                .requires(source -> source.hasPermission(2))
+                                .executes(context -> executeSetCustomWeather(
+                                        context.getSource(),
+                                        WeatherType.CLOUDY,
+                                        DEFAULT_DURATION,
+                                        "encantation.command.weather.set.cloudy"
+                                ))
+                                .then(Commands.argument("duration", TimeArgument.time(1))
+                                        .executes(context -> executeSetCustomWeather(
+                                                context.getSource(),
+                                                WeatherType.CLOUDY,
+                                                IntegerArgumentType.getInteger(context, "duration"),
+                                                "encantation.command.weather.set.cloudy"
+                                        ))))
         );
+    }
+
+    private static int executeSetCustomWeather(
+            CommandSourceStack source,
+            WeatherType weather,
+            int requestedDuration,
+            String feedbackKey
+    ) {
+        ServerLevel overworld = source.getServer().overworld();
+        int duration;
+        if (requestedDuration != DEFAULT_DURATION) {
+            duration = requestedDuration;
+        } else if (EncantationConfig.getLocalDailyWeatherCycleEnabled()) {
+            duration = DailyWeatherManager.getRemainingDayTicks(overworld.getDayTime());
+        } else {
+            duration = ServerLevel.RAIN_DELAY.sample(overworld.getRandom());
+        }
+        DailyWeatherManager.setCustomWeatherOverride(overworld, weather, duration);
+        source.sendSuccess(() -> Component.translatable(feedbackKey), true);
+        return duration;
     }
 
     public static boolean hasForecastPermission(CommandSourceStack source) {

@@ -11,6 +11,8 @@ public final class EncantationConfig {
     public static final ModConfigSpec.BooleanValue CONSUME_COAL_ON_SIGN_EDIT;
     public static final ModConfigSpec.BooleanValue ENABLE_DAILY_WEATHER_CYCLE;
     public static final ModConfigSpec.IntValue WEATHER_CLEAR_WEIGHT;
+    public static final ModConfigSpec.IntValue WEATHER_SUNNY_WEIGHT;
+    public static final ModConfigSpec.IntValue WEATHER_CLOUDY_WEIGHT;
     public static final ModConfigSpec.IntValue WEATHER_RAIN_WEIGHT;
     public static final ModConfigSpec.IntValue WEATHER_THUNDER_WEIGHT;
     public static final ModConfigSpec.DoubleValue RAIN_AFTER_RAIN_WEIGHT_MULTIPLIER;
@@ -41,6 +43,8 @@ public final class EncantationConfig {
 
     private static final boolean DEFAULT_ENABLE_DAILY_WEATHER_CYCLE = true;
     private static final int DEFAULT_WEATHER_CLEAR_WEIGHT = 65;
+    private static final int DEFAULT_WEATHER_SUNNY_WEIGHT = 30;
+    private static final int DEFAULT_WEATHER_CLOUDY_WEIGHT = 15;
     private static final int DEFAULT_WEATHER_RAIN_WEIGHT = 25;
     private static final int DEFAULT_WEATHER_THUNDER_WEIGHT = 10;
     private static final double DEFAULT_RAIN_AFTER_RAIN_WEIGHT_MULTIPLIER = 0.7D;
@@ -95,6 +99,14 @@ public final class EncantationConfig {
                 .comment("Relative weight for Clear weather (weights do not need to sum to 100).")
                 .defineInRange("clear_weight", DEFAULT_WEATHER_CLEAR_WEIGHT, 0, 10000);
 
+        WEATHER_SUNNY_WEIGHT = builder
+                .comment("Relative weight for Sunny weather (cloudless sky, no rain; weights do not need to sum to 100).")
+                .defineInRange("sunny_weight", DEFAULT_WEATHER_SUNNY_WEIGHT, 0, 10000);
+
+        WEATHER_CLOUDY_WEIGHT = builder
+                .comment("Relative weight for Cloudy weather (rain-level cloud coverage without rain; weights do not need to sum to 100).")
+                .defineInRange("cloudy_weight", DEFAULT_WEATHER_CLOUDY_WEIGHT, 0, 10000);
+
         WEATHER_RAIN_WEIGHT = builder
                 .comment("Relative weight for Rain weather (weights do not need to sum to 100).")
                 .defineInRange("rain_weight", DEFAULT_WEATHER_RAIN_WEIGHT, 0, 10000);
@@ -136,7 +148,7 @@ public final class EncantationConfig {
                 .define("noise_clouds", DEFAULT_NOISE_CLOUDS);
 
         WEATHER_CLOUD_COVERAGE = builder
-                .comment("If true, dynamically adjusts cloud coverage based on current Overworld weather and consecutive-day streaks (Clear 0.25 -> 0.1, Rain 0.5 -> 0.9, Thunder 1.0 -> 2.0).")
+                .comment("If true, dynamically adjusts cloud coverage based on current Overworld weather (Sunny 0.0, Clear 0.25, Cloudy 0.5, Rain 0.5, Thunder 1.0).")
                 .define("weather_cloud_coverage", DEFAULT_WEATHER_CLOUD_COVERAGE);
 
         builder.comment("Procedural blocky cloud noise settings (opens the live Cloud Noise Editor in-game)").push("cloud_noise");
@@ -267,6 +279,14 @@ public final class EncantationConfig {
 
     public static int getLocalWeatherClearWeight() {
         return SPEC.isLoaded() ? WEATHER_CLEAR_WEIGHT.get() : DEFAULT_WEATHER_CLEAR_WEIGHT;
+    }
+
+    public static int getLocalWeatherSunnyWeight() {
+        return SPEC.isLoaded() ? WEATHER_SUNNY_WEIGHT.get() : DEFAULT_WEATHER_SUNNY_WEIGHT;
+    }
+
+    public static int getLocalWeatherCloudyWeight() {
+        return SPEC.isLoaded() ? WEATHER_CLOUDY_WEIGHT.get() : DEFAULT_WEATHER_CLOUDY_WEIGHT;
     }
 
     public static int getLocalWeatherRainWeight() {

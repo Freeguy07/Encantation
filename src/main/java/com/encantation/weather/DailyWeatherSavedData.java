@@ -222,11 +222,12 @@ public final class DailyWeatherSavedData extends SavedData {
     public boolean needsWeatherApply(
             WeatherType activeWeather,
             long activeUntilDayTime,
-            WeatherType currentLevelWeather
+            boolean levelIsRaining,
+            boolean levelIsThundering
     ) {
         return this.lastAppliedWeather != activeWeather
                 || this.lastAppliedUntilDayTime != activeUntilDayTime
-                || currentLevelWeather != activeWeather;
+                || !activeWeather.matchesLevelFlags(levelIsRaining, levelIsThundering);
     }
 
     public void markWeatherApplied(WeatherType activeWeather, long activeUntilDayTime) {
@@ -258,7 +259,7 @@ public final class DailyWeatherSavedData extends SavedData {
     }
 
     public boolean needsCloudBroadcast(WeatherType weather, int streakDays) {
-        return this.lastBroadcastWeather != weather || this.lastBroadcastStreakDays != streakDays;
+        return this.lastBroadcastWeather != weather;
     }
 
     public void markCloudBroadcast(WeatherType weather, int streakDays) {

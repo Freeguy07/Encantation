@@ -165,9 +165,11 @@ class DailyWeatherManagerTest {
         DailyWeatherSavedData original = new DailyWeatherSavedData();
         original.setLastProcessedDay(7L);
         original.putScheduledWeather(7L, WeatherType.CLEAR);
-        original.putScheduledWeather(8L, WeatherType.RAIN);
-        original.putScheduledWeather(9L, WeatherType.THUNDER);
-        original.setOverride(WeatherType.RAIN, 200_000L);
+        original.putScheduledWeather(8L, WeatherType.SUNNY);
+        original.putScheduledWeather(9L, WeatherType.CLOUDY);
+        original.putScheduledWeather(10L, WeatherType.RAIN);
+        original.putScheduledWeather(11L, WeatherType.THUNDER);
+        original.setOverride(WeatherType.CLOUDY, 200_000L);
 
         CompoundTag tag = original.save(new CompoundTag(), null);
         assertTrue(tag.getBoolean("Initialized"));
@@ -175,9 +177,11 @@ class DailyWeatherManagerTest {
         DailyWeatherSavedData loaded = DailyWeatherSavedData.load(tag, null);
         assertEquals(7L, loaded.getLastProcessedDay());
         assertEquals(WeatherType.CLEAR, loaded.getScheduledWeather(7L));
-        assertEquals(WeatherType.RAIN, loaded.getScheduledWeather(8L));
-        assertEquals(WeatherType.THUNDER, loaded.getScheduledWeather(9L));
-        assertEquals(WeatherType.RAIN, loaded.getOverrideWeather());
+        assertEquals(WeatherType.SUNNY, loaded.getScheduledWeather(8L));
+        assertEquals(WeatherType.CLOUDY, loaded.getScheduledWeather(9L));
+        assertEquals(WeatherType.RAIN, loaded.getScheduledWeather(10L));
+        assertEquals(WeatherType.THUNDER, loaded.getScheduledWeather(11L));
+        assertEquals(WeatherType.CLOUDY, loaded.getOverrideWeather());
         assertEquals(200_000L, loaded.getOverrideUntilDayTime());
 
         // Legacy uninitialized tag with stray schedule entries loads as empty
@@ -197,23 +201,68 @@ class DailyWeatherManagerTest {
         assertTrue(data.needsScheduleSync(1L, 7));
         assertTrue(data.needsScheduleSync(0L, 10));
 
-        assertTrue(data.needsWeatherApply(WeatherType.CLEAR, 24000L, WeatherType.CLEAR));
+        assertTrue(data.needsWeatherApply(WeatherType.CLEAR, 24000L, false, false));
         data.markWeatherApplied(WeatherType.CLEAR, 24000L);
-        assertFalse(data.needsWeatherApply(WeatherType.CLEAR, 24000L, WeatherType.CLEAR));
-        assertTrue(data.needsWeatherApply(WeatherType.RAIN, 24000L, WeatherType.RAIN));
-        assertTrue(data.needsWeatherApply(WeatherType.CLEAR, 48000L, WeatherType.CLEAR));
-        assertTrue(data.needsWeatherApply(WeatherType.CLEAR, 24000L, WeatherType.RAIN));
+        assertFalse(data.needsWeatherApply(WeatherType.CLEAR, 24000L, false, false));
+        assertTrue(data.needsWeatherApply(WeatherType.RAIN, 24000L, true, false));
+        assertTrue(data.needsWeatherApply(WeatherType.CLEAR, 48000L, false, false));
+        assertTrue(data.needsWeatherApply(WeatherType.CLEAR, 24000L, true, false));
+
+        // Dry weather variants (SUNNY, CLOUDY) match (false, false) and do not re-apply every tick
+        data.markWeatherApplied(WeatherType.SUNNY, 24000L);
+        assertFalse(data.needsWeatherApply(WeatherType.SUNNY, 24000L, false, false));
+        assertTrue(data.needsWeatherApply(WeatherType.SUNNY, 24000L, true, false));
+
+        data.markWeatherApplied(WeatherType.CLOUDY, 24000L);
+        assertFalse(data.needsWeatherApply(WeatherType.CLOUDY, 24000L, false, false));
+        assertTrue(data.needsWeatherApply(WeatherType.CLOUDY, 24000L, true, true));
 
         data.setOverride(WeatherType.RAIN, 30000L);
-        assertTrue(data.needsWeatherApply(WeatherType.CLEAR, 24000L, WeatherType.CLEAR));
+        assertTrue(data.needsWeatherApply(WeatherType.CLEAR, 24000L, false, false));
     }
 
     @Test
-    void weatherTypeByIdFallsBackToClearOnUnknownId() {
+    void pausedWeatherCyclePreservesSunnyAndCloudyDryVariants() {
+        assertEquals(WeatherType.SUNNY, DailyWeatherManager.resolveDryVariant(WeatherType.CLEAR, WeatherType.SUNNY));
+        assertEquals(WeatherType.CLOUDY, DailyWeatherManager.resolveDryVariant(WeatherType.CLEAR, WeatherType.CLOUDY));
+        assertEquals(WeatherType.CLEAR, DailyWeatherManager.resolveDryVariant(WeatherType.CLEAR, WeatherType.RAIN));
+        assertEquals(WeatherType.RAIN, DailyWeatherManager.resolveDryVariant(WeatherType.RAIN, WeatherType.SUNNY));
+
+        DailyWeatherSavedData data = new DailyWeatherSavedData();
+        data.putScheduledWeather(1L, WeatherType.SUNNY);
+        data.setLastProcessedDay(1L);
+        data.setStreakState(WeatherType.SUNNY, 1, 1L);
+        data.setDirty(false);
+
+        DailyWeatherManager.ForecastSnapshot snapshot = DailyWeatherManager.buildReadOnlyForecast(
+                data,
+                DailyWeatherManager.TICKS_PER_DAY + 200L,
+                3,
+                false,
+                WeatherType.CLEAR,
+                DEFAULT_WEIGHTS,
+                777L
+        );
+
+        assertEquals(WeatherType.SUNNY, snapshot.actualToday());
+        assertFalse(data.isDirty());
+    }
+
+    @Test
+    void weatherTypeByIdAndFlagMatchingCoverAllFiveTypes() {
         assertEquals(WeatherType.CLEAR, WeatherType.byId(0));
         assertEquals(WeatherType.RAIN, WeatherType.byId(1));
         assertEquals(WeatherType.THUNDER, WeatherType.byId(2));
+        assertEquals(WeatherType.SUNNY, WeatherType.byId(3));
+        assertEquals(WeatherType.CLOUDY, WeatherType.byId(4));
         assertEquals(WeatherType.CLEAR, WeatherType.byId(99));
         assertEquals(WeatherType.CLEAR, WeatherType.byId(-1));
+
+        assertTrue(WeatherType.SUNNY.matchesLevelFlags(false, false));
+        assertFalse(WeatherType.SUNNY.matchesLevelFlags(true, false));
+        assertTrue(WeatherType.CLOUDY.matchesLevelFlags(false, false));
+        assertFalse(WeatherType.CLOUDY.matchesLevelFlags(true, false));
+        assertTrue(WeatherType.RAIN.matchesLevelFlags(true, false));
+        assertTrue(WeatherType.THUNDER.matchesLevelFlags(true, true));
     }
 }

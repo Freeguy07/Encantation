@@ -76,7 +76,7 @@ public final class CloudNoiseManager {
         }
         if (level != null) {
             WeatherType fallbackWeather = WeatherType.fromFlags(level.isRaining(), level.isThundering());
-            return WeatherCloudCoverage.coverageFor(fallbackWeather, 1);
+            return WeatherCloudCoverage.coverageFor(fallbackWeather);
         }
         return liveSettings.coverage();
     }
@@ -131,10 +131,9 @@ public final class CloudNoiseManager {
         int safeDays = Math.max(1, streakDays);
         double safeCoverage = Double.isFinite(coverage)
                 ? Mth.clamp(coverage, CloudNoiseSettings.MIN_COVERAGE, CloudNoiseSettings.MAX_COVERAGE)
-                : WeatherCloudCoverage.coverageFor(safeWeather, safeDays);
+                : WeatherCloudCoverage.coverageFor(safeWeather);
         boolean changed = !hasServerWeatherSync
                 || syncedWeather != safeWeather
-                || syncedStreakDays != safeDays
                 || Math.abs(syncedWeatherCoverage - safeCoverage) > 1.0E-6D;
         syncedWeather = safeWeather;
         syncedStreakDays = safeDays;
