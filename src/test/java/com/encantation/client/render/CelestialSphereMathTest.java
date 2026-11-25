@@ -22,10 +22,10 @@ class CelestialSphereMathTest {
     private static final float EPS = 1.0e-4F;
 
     @Test
-    void skyConfigDefaultsToRealCelestialStarsAtMidNorthernLatitude() {
+    void skyConfigDefaultsToRealCelestialStarsAtKharkivCoordinates() {
         assertTrue(EncantationConfig.getLocalRealCelestialStarsEnabled());
-        assertEquals(40.0D, EncantationConfig.getLocalObserverLatitude(), 1.0e-6D);
-        assertEquals(0.0D, EncantationConfig.getLocalObserverLongitude(), 1.0e-6D);
+        assertEquals(49.9935D, EncantationConfig.getLocalObserverLatitude(), 1.0e-6D);
+        assertEquals(36.2304D, EncantationConfig.getLocalObserverLongitude(), 1.0e-6D);
     }
 
     @Test
@@ -338,13 +338,13 @@ class CelestialSphereMathTest {
 
     @Test
     void clampingAndKelvinBoundsHandleNonFiniteAndExtremeInputs() {
-        assertEquals(40.0D, CelestialSphereMath.clampLatitude(Double.NaN), 1.0e-6D);
-        assertEquals(40.0D, CelestialSphereMath.clampLatitude(Double.POSITIVE_INFINITY), 1.0e-6D);
+        assertEquals(49.9935D, CelestialSphereMath.clampLatitude(Double.NaN), 1.0e-6D);
+        assertEquals(49.9935D, CelestialSphereMath.clampLatitude(Double.POSITIVE_INFINITY), 1.0e-6D);
         assertEquals(-90.0D, CelestialSphereMath.clampLatitude(-150.0D), 1.0e-6D);
         assertEquals(90.0D, CelestialSphereMath.clampLatitude(150.0D), 1.0e-6D);
 
-        assertEquals(0.0D, CelestialSphereMath.clampLongitude(Double.NaN), 1.0e-6D);
-        assertEquals(0.0D, CelestialSphereMath.clampLongitude(Double.NEGATIVE_INFINITY), 1.0e-6D);
+        assertEquals(36.2304D, CelestialSphereMath.clampLongitude(Double.NaN), 1.0e-6D);
+        assertEquals(36.2304D, CelestialSphereMath.clampLongitude(Double.NEGATIVE_INFINITY), 1.0e-6D);
         assertEquals(-180.0D, CelestialSphereMath.clampLongitude(-250.0D), 1.0e-6D);
         assertEquals(180.0D, CelestialSphereMath.clampLongitude(250.0D), 1.0e-6D);
 

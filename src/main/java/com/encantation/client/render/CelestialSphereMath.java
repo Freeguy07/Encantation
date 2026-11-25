@@ -244,16 +244,19 @@ public final class CelestialSphereMath {
         return Math.toRadians(wrappedDeg);
     }
 
+    public static final double DEFAULT_LATITUDE = 49.9935D;
+    public static final double DEFAULT_LONGITUDE = 36.2304D;
+
     public static double clampLatitude(double latitudeDeg) {
         if (!Double.isFinite(latitudeDeg)) {
-            return 40.0D;
+            return DEFAULT_LATITUDE;
         }
         return Mth.clamp(latitudeDeg, -90.0D, 90.0D);
     }
 
     public static double clampLongitude(double longitudeDeg) {
         if (!Double.isFinite(longitudeDeg)) {
-            return 0.0D;
+            return DEFAULT_LONGITUDE;
         }
         return Mth.clamp(longitudeDeg, -180.0D, 180.0D);
     }

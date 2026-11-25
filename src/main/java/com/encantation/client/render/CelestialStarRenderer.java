@@ -54,8 +54,8 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
 
     private static volatile boolean configLoaded;
     private static volatile boolean cachedStarsEnabled = true;
-    private static volatile double cachedObserverLatitude = 40.0D;
-    private static volatile double cachedObserverLongitude = 0.0D;
+    private static volatile double cachedObserverLatitude = 49.9935D;
+    private static volatile double cachedObserverLongitude = 36.2304D;
 
     private volatile boolean meshDirty = true;
     private volatile boolean loadFailed;
