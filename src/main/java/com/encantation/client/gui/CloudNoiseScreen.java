@@ -28,12 +28,35 @@ public final class CloudNoiseScreen extends Screen {
     private static final int CONTENT_WIDTH = PANEL_WIDTH - INNER_PADDING * 2;
     private static final int HALF_WIDTH = (CONTENT_WIDTH - 4) / 2;
 
+    private static final int FULL_LAYOUT_HEIGHT = 234;
+
     @Nullable
     private final Screen parent;
+    private boolean loadedInitialState;
+    private boolean initialNoiseEnabled;
+    private boolean initialGradientEnabled;
+    private boolean initialWeatherCoverageEnabled;
+    private CloudNoiseSettings initialSettings = CloudNoiseSettings.DEFAULT;
+
+    private Button noiseButton;
+    private Button gradientButton;
     private Button weatherButton;
+    private Button typeButton;
     private Button presetButton;
+    private Button seedButton;
+    private LiveSlider coverageSlider;
+    private LiveSlider scaleSlider;
+    private LiveSlider octavesSlider;
+    private LiveSlider persistenceSlider;
+    private LiveSlider lacunaritySlider;
+    private LiveSlider stretchXSlider;
+    private LiveSlider stretchZSlider;
+    private LiveSlider warpSlider;
+    private LiveSlider morphSlider;
+
     private boolean draggingCamera = false;
     private int panelBottom = 240;
+    private int titleYOffset = 6;
 
     public CloudNoiseScreen() {
         this(null);
@@ -51,10 +74,17 @@ public final class CloudNoiseScreen extends Screen {
 
     @Override
     protected void init() {
-        if (EncantationConfig.SPEC.isLoaded()) {
-            CloudNoiseManager.reloadFromConfig();
-        } else {
-            CloudNoiseManager.ensureLoadedFromConfig();
+        if (!this.loadedInitialState) {
+            if (EncantationConfig.SPEC.isLoaded()) {
+                CloudNoiseManager.reloadFromConfig();
+            } else {
+                CloudNoiseManager.ensureLoadedFromConfig();
+            }
+            this.initialNoiseEnabled = CloudNoiseManager.isNoiseCloudsEnabled();
+            this.initialGradientEnabled = CloudNoiseManager.isGradientCloudsEnabled();
+            this.initialWeatherCoverageEnabled = CloudNoiseManager.isWeatherCoverageEnabled();
+            this.initialSettings = CloudNoiseManager.getSettings();
+            this.loadedInitialState = true;
         }
         rebuildControls();
     }
@@ -69,49 +99,77 @@ public final class CloudNoiseScreen extends Screen {
         CloudNoiseSettings effectiveSettings = CloudNoiseManager.getEffectiveSettings(
                 this.minecraft != null ? this.minecraft.level : null
         );
+
+        int availableHeight = Math.max(120, this.height - PANEL_MARGIN * 2);
+        int headerHeight;
+        int bottomPad;
+        int buttonH;
+        int sliderH;
+        int rowGap;
+        int sectionGap;
+        if (availableHeight >= FULL_LAYOUT_HEIGHT) {
+            headerHeight = 20;
+            this.titleYOffset = 6;
+            bottomPad = INNER_PADDING;
+            buttonH = 18;
+            sliderH = 16;
+            rowGap = 2;
+            sectionGap = 3;
+        } else {
+            boolean veryCompact = availableHeight < 185;
+            headerHeight = veryCompact ? 14 : 18;
+            this.titleYOffset = veryCompact ? 3 : 5;
+            bottomPad = veryCompact ? 4 : 6;
+            rowGap = availableHeight < 210 ? 1 : 2;
+            sectionGap = rowGap;
+            int rowsBudget = Math.max(110, availableHeight - headerHeight - bottomPad - 10 * rowGap);
+            sliderH = Mth.clamp(rowsBudget / 11, 10, 16);
+            buttonH = Mth.clamp((rowsBudget - 7 * sliderH) / 4, 10, 18);
+        }
+
         int left = PANEL_MARGIN + INNER_PADDING;
         int rightHalfX = left + HALF_WIDTH + 4;
-        int y = PANEL_MARGIN + 20;
+        int y = PANEL_MARGIN + headerHeight;
 
         // Row 1: Noise, Gradient & Weather Coverage toggles (66 + 4 + 66 + 4 + 68 = 208)
         boolean noiseOn = CloudNoiseManager.isNoiseCloudsEnabled();
         boolean gradientOn = CloudNoiseManager.isGradientCloudsEnabled();
         boolean weatherOn = CloudNoiseManager.isWeatherCoverageEnabled();
-        this.addRenderableWidget(Button.builder(
+        this.noiseButton = this.addRenderableWidget(Button.builder(
                         Component.translatable("encantation.gui.cloud_noise.toggle_noise", onOff(noiseOn)),
                         button -> {
                             CloudNoiseManager.setLiveNoiseEnabled(!CloudNoiseManager.isNoiseCloudsEnabled());
-                            rebuildControls();
+                            syncControlStates();
                         })
-                .bounds(left, y, 66, 18)
+                .bounds(left, y, 66, buttonH)
                 .build());
-        this.addRenderableWidget(Button.builder(
+        this.gradientButton = this.addRenderableWidget(Button.builder(
                         Component.translatable("encantation.gui.cloud_noise.toggle_gradient_short", onOff(gradientOn)),
                         button -> {
                             CloudNoiseManager.setLiveGradientEnabled(!CloudNoiseManager.isGradientCloudsEnabled());
-                            rebuildControls();
+                            syncControlStates();
                         })
-                .bounds(left + 70, y, 66, 18)
+                .bounds(left + 70, y, 66, buttonH)
                 .build());
         this.weatherButton = this.addRenderableWidget(Button.builder(
                         Component.translatable("encantation.gui.cloud_noise.toggle_weather", onOff(weatherOn)),
                         button -> {
                             CloudNoiseManager.setLiveWeatherCoverageEnabled(!CloudNoiseManager.isWeatherCoverageEnabled());
-                            rebuildControls();
+                            syncControlStates();
                         })
-                .bounds(left + 140, y, 68, 18)
+                .bounds(left + 140, y, 68, buttonH)
                 .build());
-        y += 20;
+        y += buttonH + rowGap;
 
         // Row 2: Noise Type & Preset cycler
         CloudNoiseType currentType = settings.type();
-        this.addRenderableWidget(Button.builder(
+        this.typeButton = this.addRenderableWidget(Button.builder(
                         Component.translatable("encantation.gui.cloud_noise.type", currentType.displayName()),
                         button -> {
                             CloudNoiseManager.setType(CloudNoiseManager.getSettings().type().next(), false);
-                            rebuildControls();
+                            syncControlStates();
                         })
-                .bounds(left, y, HALF_WIDTH, 18)
+                .bounds(left, y, HALF_WIDTH, buttonH)
                 .build());
 
         this.presetButton = this.addRenderableWidget(Button.builder(
@@ -124,123 +182,192 @@ public final class CloudNoiseScreen extends Screen {
                             CloudNoiseSettings.Preset next = matched != null ? matched.next() : CloudNoiseSettings.Preset.VANILLA;
                             CloudNoiseManager.setLiveWeatherCoverageEnabled(false);
                             CloudNoiseManager.setLiveSettings(next.settingsPreservingSeed(current.seed()));
-                            rebuildControls();
+                            syncControlStates();
                         })
-                .bounds(rightHalfX, y, HALF_WIDTH, 18)
+                .bounds(rightHalfX, y, HALF_WIDTH, buttonH)
                 .build());
-        y += 21;
+        y += buttonH + sectionGap;
 
         // Row 3: Coverage (0.00 - 2.00; dragging automatically switches Weather Coverage OFF for manual preview)
-        this.addRenderableWidget(new LiveSlider(
-                left, y, CONTENT_WIDTH, 16,
+        this.coverageSlider = this.addRenderableWidget(new LiveSlider(
+                left, y, CONTENT_WIDTH, sliderH,
                 CloudNoiseSettings.MIN_COVERAGE, CloudNoiseSettings.MAX_COVERAGE, effectiveCoverage,
                 v -> Component.translatable("encantation.gui.cloud_noise.coverage", String.format(Locale.ROOT, "%.2f", v)),
                 this::applyCoverageSliderChange
         ));
-        y += 18;
+        y += sliderH + rowGap;
 
         // Row 4: Scale
-        this.addRenderableWidget(new LiveSlider(
-                left, y, CONTENT_WIDTH, 16,
+        this.scaleSlider = this.addRenderableWidget(new LiveSlider(
+                left, y, CONTENT_WIDTH, sliderH,
                 CloudNoiseSettings.MIN_SCALE, CloudNoiseSettings.MAX_SCALE, settings.scale(),
                 v -> Component.translatable("encantation.gui.cloud_noise.scale", String.format(Locale.ROOT, "%.1f", v)),
                 v -> applySliderChange(CloudNoiseManager.getSettings().withScale(v))
         ));
-        y += 18;
+        y += sliderH + rowGap;
 
         // Row 5: Octaves (integer)
-        this.addRenderableWidget(new LiveSlider(
-                left, y, CONTENT_WIDTH, 16,
+        this.octavesSlider = this.addRenderableWidget(new LiveSlider(
+                left, y, CONTENT_WIDTH, sliderH,
                 CloudNoiseSettings.MIN_OCTAVES, CloudNoiseSettings.MAX_OCTAVES, settings.octaves(),
                 v -> Component.translatable("encantation.gui.cloud_noise.octaves", (int) Math.round(v)),
                 v -> applySliderChange(CloudNoiseManager.getSettings().withOctaves((int) Math.round(v)))
         ));
-        y += 18;
+        y += sliderH + rowGap;
 
         // Row 6: Persistence
-        this.addRenderableWidget(new LiveSlider(
-                left, y, CONTENT_WIDTH, 16,
+        this.persistenceSlider = this.addRenderableWidget(new LiveSlider(
+                left, y, CONTENT_WIDTH, sliderH,
                 CloudNoiseSettings.MIN_PERSISTENCE, CloudNoiseSettings.MAX_PERSISTENCE, settings.persistence(),
                 v -> Component.translatable("encantation.gui.cloud_noise.persistence", String.format(Locale.ROOT, "%.2f", v)),
                 v -> applySliderChange(CloudNoiseManager.getSettings().withPersistence(v))
         ));
-        y += 18;
+        y += sliderH + rowGap;
 
         // Row 7: Lacunarity
-        this.addRenderableWidget(new LiveSlider(
-                left, y, CONTENT_WIDTH, 16,
+        this.lacunaritySlider = this.addRenderableWidget(new LiveSlider(
+                left, y, CONTENT_WIDTH, sliderH,
                 CloudNoiseSettings.MIN_LACUNARITY, CloudNoiseSettings.MAX_LACUNARITY, settings.lacunarity(),
                 v -> Component.translatable("encantation.gui.cloud_noise.lacunarity", String.format(Locale.ROOT, "%.2f", v)),
                 v -> applySliderChange(CloudNoiseManager.getSettings().withLacunarity(v))
         ));
-        y += 18;
+        y += sliderH + rowGap;
 
         // Row 8: Stretch X & Stretch Z
-        this.addRenderableWidget(new LiveSlider(
-                left, y, HALF_WIDTH, 16,
+        this.stretchXSlider = this.addRenderableWidget(new LiveSlider(
+                left, y, HALF_WIDTH, sliderH,
                 CloudNoiseSettings.MIN_STRETCH, CloudNoiseSettings.MAX_STRETCH, settings.stretchX(),
                 v -> Component.translatable("encantation.gui.cloud_noise.stretch_x", String.format(Locale.ROOT, "%.2f", v)),
                 v -> applySliderChange(CloudNoiseManager.getSettings().withStretchX(v))
         ));
-        this.addRenderableWidget(new LiveSlider(
-                rightHalfX, y, HALF_WIDTH, 16,
+        this.stretchZSlider = this.addRenderableWidget(new LiveSlider(
+                rightHalfX, y, HALF_WIDTH, sliderH,
                 CloudNoiseSettings.MIN_STRETCH, CloudNoiseSettings.MAX_STRETCH, settings.stretchZ(),
                 v -> Component.translatable("encantation.gui.cloud_noise.stretch_z", String.format(Locale.ROOT, "%.2f", v)),
                 v -> applySliderChange(CloudNoiseManager.getSettings().withStretchZ(v))
         ));
-        y += 18;
+        y += sliderH + rowGap;
 
         // Row 9: Warp & Morph Speed
-        this.addRenderableWidget(new LiveSlider(
-                left, y, HALF_WIDTH, 16,
+        this.warpSlider = this.addRenderableWidget(new LiveSlider(
+                left, y, HALF_WIDTH, sliderH,
                 CloudNoiseSettings.MIN_WARP, CloudNoiseSettings.MAX_WARP, settings.warp(),
                 v -> Component.translatable("encantation.gui.cloud_noise.warp", String.format(Locale.ROOT, "%.2f", v)),
                 v -> applySliderChange(CloudNoiseManager.getSettings().withWarp(v))
         ));
-        this.addRenderableWidget(new LiveSlider(
-                rightHalfX, y, HALF_WIDTH, 16,
+        this.morphSlider = this.addRenderableWidget(new LiveSlider(
+                rightHalfX, y, HALF_WIDTH, sliderH,
                 CloudNoiseSettings.MIN_MORPH_SPEED, CloudNoiseSettings.MAX_MORPH_SPEED, settings.morphSpeed(),
                 v -> Component.translatable("encantation.gui.cloud_noise.morph", String.format(Locale.ROOT, "%.2f", v)),
                 v -> applySliderChange(CloudNoiseManager.getSettings().withMorphSpeed(v))
         ));
-        y += 19;
+        y += sliderH + sectionGap;
 
         // Row 10: Seed & Randomize
         int seedDisplayWidth = CONTENT_WIDTH - 64;
-        this.addRenderableWidget(Button.builder(
+        this.seedButton = this.addRenderableWidget(Button.builder(
                         Component.translatable("encantation.gui.cloud_noise.seed", settings.seed()),
                         button -> {
                             CloudNoiseManager.setLiveSettings(CloudNoiseManager.getSettings().withSeed(CloudNoiseManager.getSettings().seed() + 1L));
-                            rebuildControls();
+                            syncControlStates();
                         })
-                .bounds(left, y, seedDisplayWidth, 18)
+                .bounds(left, y, seedDisplayWidth, buttonH)
                 .build());
         this.addRenderableWidget(Button.builder(
                         Component.translatable("encantation.gui.cloud_noise.random"),
                         button -> {
                             CloudNoiseManager.randomizeSeed(false);
-                            rebuildControls();
+                            syncControlStates();
                         })
-                .bounds(left + seedDisplayWidth + 4, y, 60, 18)
+                .bounds(left + seedDisplayWidth + 4, y, 60, buttonH)
                 .build());
-        y += 20;
+        y += buttonH + rowGap;
 
         // Row 11: Reset & Done
         this.addRenderableWidget(Button.builder(
                         Component.translatable("encantation.gui.cloud_noise.reset"),
                         button -> {
                             CloudNoiseManager.resetToDefaults(false);
-                            rebuildControls();
+                            syncControlStates();
                         })
-                .bounds(left, y, HALF_WIDTH, 18)
+                .bounds(left, y, HALF_WIDTH, buttonH)
                 .build());
         this.addRenderableWidget(Button.builder(
                         Component.translatable("gui.done"),
                         button -> this.onClose())
-                .bounds(rightHalfX, y, HALF_WIDTH, 18)
+                .bounds(rightHalfX, y, HALF_WIDTH, buttonH)
                 .build());
 
-        this.panelBottom = y + 18 + INNER_PADDING;
+        this.panelBottom = y + buttonH + bottomPad;
+    }
+
+    private void syncControlStates() {
+        CloudNoiseSettings settings = CloudNoiseManager.getSettings();
+        double effectiveCoverage = CloudNoiseManager.getEffectiveCoverage(
+                this.minecraft != null ? this.minecraft.level : null
+        );
+        CloudNoiseSettings effectiveSettings = CloudNoiseManager.getEffectiveSettings(
+                this.minecraft != null ? this.minecraft.level : null
+        );
+
+        if (this.noiseButton != null) {
+            this.noiseButton.setMessage(Component.translatable(
+                    "encantation.gui.cloud_noise.toggle_noise",
+                    onOff(CloudNoiseManager.isNoiseCloudsEnabled())
+            ));
+        }
+        if (this.gradientButton != null) {
+            this.gradientButton.setMessage(Component.translatable(
+                    "encantation.gui.cloud_noise.toggle_gradient_short",
+                    onOff(CloudNoiseManager.isGradientCloudsEnabled())
+            ));
+        }
+        if (this.weatherButton != null) {
+            this.weatherButton.setMessage(Component.translatable(
+                    "encantation.gui.cloud_noise.toggle_weather",
+                    onOff(CloudNoiseManager.isWeatherCoverageEnabled())
+            ));
+        }
+        if (this.typeButton != null) {
+            this.typeButton.setMessage(Component.translatable(
+                    "encantation.gui.cloud_noise.type",
+                    settings.type().displayName()
+            ));
+        }
+        if (this.presetButton != null) {
+            this.presetButton.setMessage(presetButtonLabel(effectiveSettings));
+        }
+        if (this.seedButton != null) {
+            this.seedButton.setMessage(Component.translatable("encantation.gui.cloud_noise.seed", settings.seed()));
+        }
+
+        if (this.coverageSlider != null) {
+            this.coverageSlider.setDisplayValue(effectiveCoverage);
+        }
+        if (this.scaleSlider != null) {
+            this.scaleSlider.setDisplayValue(settings.scale());
+        }
+        if (this.octavesSlider != null) {
+            this.octavesSlider.setDisplayValue(settings.octaves());
+        }
+        if (this.persistenceSlider != null) {
+            this.persistenceSlider.setDisplayValue(settings.persistence());
+        }
+        if (this.lacunaritySlider != null) {
+            this.lacunaritySlider.setDisplayValue(settings.lacunarity());
+        }
+        if (this.stretchXSlider != null) {
+            this.stretchXSlider.setDisplayValue(settings.stretchX());
+        }
+        if (this.stretchZSlider != null) {
+            this.stretchZSlider.setDisplayValue(settings.stretchZ());
+        }
+        if (this.warpSlider != null) {
+            this.warpSlider.setDisplayValue(settings.warp());
+        }
+        if (this.morphSlider != null) {
+            this.morphSlider.setDisplayValue(settings.morphSpeed());
+        }
     }
 
     @Override
@@ -264,7 +391,7 @@ public final class CloudNoiseScreen extends Screen {
         guiGraphics.fill(x0, y0, x1, y1, 0xA810141C);
         guiGraphics.renderOutline(x0, y0, PANEL_WIDTH, y1 - y0, 0x70FFFFFF);
 
-        guiGraphics.drawCenteredString(this.font, this.title, x0 + PANEL_WIDTH / 2, y0 + 6, 0xFFFFFF);
+        guiGraphics.drawCenteredString(this.font, this.title, x0 + PANEL_WIDTH / 2, y0 + this.titleYOffset, 0xFFFFFF);
 
         super.render(guiGraphics, mouseX, mouseY, partialTick);
 
@@ -285,7 +412,12 @@ public final class CloudNoiseScreen extends Screen {
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
-        if (mouseX > PANEL_MARGIN + PANEL_WIDTH
+        int x0 = PANEL_MARGIN;
+        int y0 = PANEL_MARGIN;
+        int x1 = PANEL_MARGIN + PANEL_WIDTH;
+        int y1 = Math.min(this.height - PANEL_MARGIN, this.panelBottom);
+        boolean outsidePanel = mouseX < x0 || mouseX > x1 || mouseY < y0 || mouseY > y1;
+        if (outsidePanel
                 && this.minecraft != null
                 && this.minecraft.level != null
                 && this.minecraft.player != null) {
@@ -326,12 +458,23 @@ public final class CloudNoiseScreen extends Screen {
 
     @Override
     public void onClose() {
-        CloudNoiseManager.saveToConfig();
+        if (hasUnsavedChanges()) {
+            CloudNoiseManager.saveToConfig();
+        }
         if (this.minecraft != null) {
             this.minecraft.setScreen(this.parent);
         } else {
             super.onClose();
         }
+    }
+
+    private boolean hasUnsavedChanges() {
+        return this.loadedInitialState && (
+                CloudNoiseManager.isNoiseCloudsEnabled() != this.initialNoiseEnabled
+                || CloudNoiseManager.isGradientCloudsEnabled() != this.initialGradientEnabled
+                || CloudNoiseManager.isWeatherCoverageEnabled() != this.initialWeatherCoverageEnabled
+                || !CloudNoiseManager.getSettings().equals(this.initialSettings)
+        );
     }
 
     private void applyCoverageSliderChange(double value) {
@@ -391,6 +534,11 @@ public final class CloudNoiseScreen extends Screen {
             this.max = max;
             this.labelFactory = labelFactory;
             this.onChange = onChange;
+            updateMessage();
+        }
+
+        private void setDisplayValue(double val) {
+            this.value = normalize(val, this.min, this.max);
             updateMessage();
         }
 

@@ -192,4 +192,46 @@ class CloudCellAnimatorTest {
             }
         }
     }
+
+    @Test
+    void renderableAnimatingBoundsTrackInteriorCellsAndIgnoreBorderOnlyCells() {
+        int radius = 4;
+        int span = radius * 2 + 3;
+        int offset = radius + 1;
+        CloudCellAnimator animator = new CloudCellAnimator(radius);
+
+        boolean[] empty = new boolean[span * span];
+        animator.syncTarget(0, 0, empty, false);
+        assertFalse(animator.hasRenderableAnimatingCells());
+
+        // Animate only a neighbor-border cell outside [-radius, radius]: dx = -radius - 1, dz = 0
+        boolean[] borderOnly = new boolean[span * span];
+        borderOnly[offset * span] = true;
+        animator.syncTarget(0, 0, borderOnly, false);
+        assertTrue(animator.hasAnimatingCells());
+        assertFalse(animator.hasRenderableAnimatingCells());
+
+        // Animate two interior cells: (-2, 1) [dist=3] and (3, -2) [dist=5]
+        boolean[] twoInterior = new boolean[span * span];
+        twoInterior[(1 + offset) * span + (-2 + offset)] = true;
+        twoInterior[(-2 + offset) * span + (3 + offset)] = true;
+        animator.syncTarget(0, 0, twoInterior, false);
+
+        assertTrue(animator.hasRenderableAnimatingCells());
+        assertEquals(-2, animator.getRenderMinDx());
+        assertEquals(3, animator.getRenderMaxDx());
+        assertEquals(-2, animator.getRenderMinDz());
+        assertEquals(1, animator.getRenderMaxDz());
+        assertEquals(3, animator.getRenderMinDist());
+        assertEquals(5, animator.getRenderMaxDist());
+
+        // Stepping partway keeps bounds valid; completing animation clears bounds
+        assertTrue(animator.step(0.1F));
+        assertTrue(animator.hasRenderableAnimatingCells());
+        for (int i = 0; i < 60; i++) {
+            animator.step(0.05F);
+        }
+        assertFalse(animator.hasAnimatingCells());
+        assertFalse(animator.hasRenderableAnimatingCells());
+    }
 }

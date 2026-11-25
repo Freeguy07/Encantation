@@ -95,13 +95,15 @@ public final class DailyWeatherManager {
 
         WeatherType activeWeather;
         long activeUntilDayTime;
+        WeatherType preClearOverride = data.getOverrideWeather();
+        long preClearOverrideUntil = data.getOverrideUntilDayTime();
 
         WeatherType activeOverride = getActiveOverride(data, dayTime);
         if (activeOverride != null) {
             activeWeather = activeOverride;
-            activeUntilDayTime = data.getOverrideUntilDayTime();
+            activeUntilDayTime = preClearOverrideUntil;
         } else {
-            if (data.getOverrideWeather() != null) {
+            if (preClearOverride != null) {
                 data.clearOverride();
             }
             WeatherType scheduled = data.getScheduledWeather(currentDay);
@@ -116,7 +118,7 @@ public final class DailyWeatherManager {
             data.markWeatherApplied(activeWeather, activeUntilDayTime);
         }
 
-        updateWeatherStreak(data, currentDay, dayTime, activeWeather, prePruneSchedule);
+        updateWeatherStreak(data, currentDay, dayTime, activeWeather, prePruneSchedule, preClearOverride, preClearOverrideUntil);
         broadcastWeatherCloudIfChanged(overworld, data);
     }
 
@@ -211,6 +213,26 @@ public final class DailyWeatherManager {
             WeatherType activeWeather,
             @Nullable NavigableMap<Long, WeatherType> prePruneSchedule
     ) {
+        updateWeatherStreak(
+                data,
+                currentDay,
+                dayTime,
+                activeWeather,
+                prePruneSchedule,
+                data.getOverrideWeather(),
+                data.getOverrideUntilDayTime()
+        );
+    }
+
+    static void updateWeatherStreak(
+            DailyWeatherSavedData data,
+            long currentDay,
+            long dayTime,
+            WeatherType activeWeather,
+            @Nullable NavigableMap<Long, WeatherType> prePruneSchedule,
+            @Nullable WeatherType overrideWeather,
+            long overrideUntilDayTime
+    ) {
         WeatherType prevWeather = data.getStreakWeather();
         int prevStreak = data.getStreakDays();
         long lastDay = data.getLastStreakDay();
@@ -239,7 +261,7 @@ public final class DailyWeatherManager {
         for (long day = startDay; day <= currentDay; day++) {
             WeatherType dayWeather = (day == currentDay)
                     ? activeWeather
-                    : resolveSkippedDayWeather(data, day, prePruneSchedule, activeWeather);
+                    : resolveSkippedDayWeather(data, day, prePruneSchedule, overrideWeather, overrideUntilDayTime, activeWeather);
             if (dayWeather == weather) {
                 streak++;
             } else {
@@ -255,11 +277,12 @@ public final class DailyWeatherManager {
             DailyWeatherSavedData data,
             long day,
             @Nullable NavigableMap<Long, WeatherType> prePruneSchedule,
+            @Nullable WeatherType overrideWeather,
+            long overrideUntilDayTime,
             WeatherType fallback
     ) {
-        WeatherType override = data.getOverrideWeather();
-        if (override != null && (day * TICKS_PER_DAY) < data.getOverrideUntilDayTime()) {
-            return override;
+        if (overrideWeather != null && (day * TICKS_PER_DAY) < overrideUntilDayTime) {
+            return overrideWeather;
         }
         if (prePruneSchedule != null) {
             WeatherType scheduled = prePruneSchedule.get(day);

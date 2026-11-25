@@ -14,20 +14,31 @@ public final class CloudCellAnimator {
     public static final float MIN_SPEED_MULTIPLIER = 0.75F;
     public static final float MAX_SPEED_MULTIPLIER = 1.30F;
 
+    private final int radius;
     private final int span;
     private final int offset;
-    private final float[] progress;
-    private final float[] scratchProgress;
+    private float[] progress;
+    private float[] scratchProgress;
     private final boolean[] target;
     private final boolean[] steady;
+    private final int[] activeIndices;
 
     private boolean initialized;
     private int centerCellX;
     private int centerCellZ;
-    private boolean hasAnimatingCells;
+    private int activeCount;
     private boolean steadySetChanged;
 
+    // Tight bounds (in centered cell offsets dx, dz in [-radius, radius]) of renderable animating cells
+    private int renderMinDx = Integer.MAX_VALUE;
+    private int renderMaxDx = Integer.MIN_VALUE;
+    private int renderMinDz = Integer.MAX_VALUE;
+    private int renderMaxDz = Integer.MIN_VALUE;
+    private int renderMinDist = Integer.MAX_VALUE;
+    private int renderMaxDist = Integer.MIN_VALUE;
+
     public CloudCellAnimator(int radius) {
+        this.radius = radius;
         this.span = radius * 2 + 3;
         this.offset = radius + 1;
         int size = this.span * this.span;
@@ -35,11 +46,13 @@ public final class CloudCellAnimator {
         this.scratchProgress = new float[size];
         this.target = new boolean[size];
         this.steady = new boolean[size];
+        this.activeIndices = new int[size];
     }
 
     public void reset() {
         this.initialized = false;
-        this.hasAnimatingCells = false;
+        this.activeCount = 0;
+        clearRenderBounds();
         this.steadySetChanged = true;
     }
 
@@ -67,7 +80,8 @@ public final class CloudCellAnimator {
             this.centerCellX = cellX;
             this.centerCellZ = cellZ;
             this.initialized = true;
-            this.hasAnimatingCells = false;
+            this.activeCount = 0;
+            clearRenderBounds();
             this.steadySetChanged = true;
             return;
         }
@@ -88,78 +102,100 @@ public final class CloudCellAnimator {
                     }
                 }
             }
-            System.arraycopy(this.scratchProgress, 0, this.progress, 0, len);
+            // O(1) swap avoids copying the entire progress array on every cell shift
+            float[] tmp = this.progress;
+            this.progress = this.scratchProgress;
+            this.scratchProgress = tmp;
             this.centerCellX = cellX;
             this.centerCellZ = cellZ;
             this.steadySetChanged = true;
         }
 
-        boolean anyAnimating = false;
-        for (int i = 0; i < len; i++) {
-            boolean occ = newTarget[i];
-            this.target[i] = occ;
-            float p = this.progress[i];
-            boolean nowSteady = occ && p >= 1.0F;
-            if (this.steady[i] != nowSteady) {
-                this.steady[i] = nowSteady;
-                this.steadySetChanged = true;
-            }
-            float goal = occ ? 1.0F : 0.0F;
-            if (p != goal) {
-                anyAnimating = true;
-            }
-        }
-        this.hasAnimatingCells = anyAnimating;
-    }
-
-    /**
-     * Advances all active cell animations by {@code dtSeconds}.
-     *
-     * @return {@code true} if any cell's animation progress changed.
-     */
-    public boolean step(float dtSeconds) {
-        if (!this.hasAnimatingCells || dtSeconds <= 0.0F) {
-            return false;
-        }
-
-        float baseStep = dtSeconds / BASE_ANIMATION_DURATION_SECONDS;
-        boolean anyChanged = false;
-        boolean stillAnimating = false;
-
+        clearRenderBounds();
+        int count = 0;
         for (int lz = 0; lz < this.span; lz++) {
-            int gz = this.centerCellZ + (lz - this.offset);
             int rowStart = lz * this.span;
+            int dz = lz - this.offset;
+            boolean zRenderable = dz >= -this.radius && dz <= this.radius;
             for (int lx = 0; lx < this.span; lx++) {
                 int idx = rowStart + lx;
-                boolean occ = this.target[idx];
-                float goal = occ ? 1.0F : 0.0F;
+                boolean occ = newTarget[idx];
+                this.target[idx] = occ;
                 float p = this.progress[idx];
-                if (p == goal) {
-                    continue;
-                }
-
-                int gx = this.centerCellX + (lx - this.offset);
-                float delta = baseStep * cellSpeedMultiplier(gx, gz);
-                if (p < goal) {
-                    p = Math.min(1.0F, p + delta);
-                } else {
-                    p = Math.max(0.0F, p - delta);
-                }
-                this.progress[idx] = p;
-                anyChanged = true;
-
                 boolean nowSteady = occ && p >= 1.0F;
                 if (this.steady[idx] != nowSteady) {
                     this.steady[idx] = nowSteady;
                     this.steadySetChanged = true;
                 }
+                float goal = occ ? 1.0F : 0.0F;
                 if (p != goal) {
-                    stillAnimating = true;
+                    this.activeIndices[count++] = idx;
+                    if (zRenderable) {
+                        int dx = lx - this.offset;
+                        if (dx >= -this.radius && dx <= this.radius) {
+                            expandRenderBounds(dx, dz);
+                        }
+                    }
+                }
+            }
+        }
+        this.activeCount = count;
+    }
+
+    /**
+     * Advances all active cell animations by {@code dtSeconds} in O(activeCells).
+     *
+     * @return {@code true} if any cell's animation progress changed.
+     */
+    public boolean step(float dtSeconds) {
+        if (this.activeCount == 0 || dtSeconds <= 0.0F) {
+            return false;
+        }
+
+        float baseStep = dtSeconds / BASE_ANIMATION_DURATION_SECONDS;
+        boolean anyChanged = false;
+        int write = 0;
+        clearRenderBounds();
+
+        for (int i = 0; i < this.activeCount; i++) {
+            int idx = this.activeIndices[i];
+            boolean occ = this.target[idx];
+            float goal = occ ? 1.0F : 0.0F;
+            float p = this.progress[idx];
+            if (p == goal) {
+                continue;
+            }
+
+            int lz = idx / this.span;
+            int lx = idx - lz * this.span;
+            int dx = lx - this.offset;
+            int dz = lz - this.offset;
+            int gx = this.centerCellX + dx;
+            int gz = this.centerCellZ + dz;
+
+            float delta = baseStep * cellSpeedMultiplier(gx, gz);
+            if (p < goal) {
+                p = Math.min(1.0F, p + delta);
+            } else {
+                p = Math.max(0.0F, p - delta);
+            }
+            this.progress[idx] = p;
+            anyChanged = true;
+
+            boolean nowSteady = occ && p >= 1.0F;
+            if (this.steady[idx] != nowSteady) {
+                this.steady[idx] = nowSteady;
+                this.steadySetChanged = true;
+            }
+            if (p != goal) {
+                this.activeIndices[write++] = idx;
+                if (dx >= -this.radius && dx <= this.radius && dz >= -this.radius && dz <= this.radius) {
+                    expandRenderBounds(dx, dz);
                 }
             }
         }
 
-        this.hasAnimatingCells = stillAnimating;
+        this.activeCount = write;
         return anyChanged;
     }
 
@@ -176,13 +212,72 @@ public final class CloudCellAnimator {
     }
 
     public boolean hasAnimatingCells() {
-        return this.hasAnimatingCells;
+        return this.activeCount > 0;
+    }
+
+    public boolean hasRenderableAnimatingCells() {
+        return this.renderMinDx <= this.renderMaxDx;
+    }
+
+    public int getRenderMinDx() {
+        return this.renderMinDx;
+    }
+
+    public int getRenderMaxDx() {
+        return this.renderMaxDx;
+    }
+
+    public int getRenderMinDz() {
+        return this.renderMinDz;
+    }
+
+    public int getRenderMaxDz() {
+        return this.renderMaxDz;
+    }
+
+    public int getRenderMinDist() {
+        return this.renderMinDist;
+    }
+
+    public int getRenderMaxDist() {
+        return this.renderMaxDist;
     }
 
     public boolean consumeSteadySetChanged() {
         boolean changed = this.steadySetChanged;
         this.steadySetChanged = false;
         return changed;
+    }
+
+    private void clearRenderBounds() {
+        this.renderMinDx = Integer.MAX_VALUE;
+        this.renderMaxDx = Integer.MIN_VALUE;
+        this.renderMinDz = Integer.MAX_VALUE;
+        this.renderMaxDz = Integer.MIN_VALUE;
+        this.renderMinDist = Integer.MAX_VALUE;
+        this.renderMaxDist = Integer.MIN_VALUE;
+    }
+
+    private void expandRenderBounds(int dx, int dz) {
+        if (dx < this.renderMinDx) {
+            this.renderMinDx = dx;
+        }
+        if (dx > this.renderMaxDx) {
+            this.renderMaxDx = dx;
+        }
+        if (dz < this.renderMinDz) {
+            this.renderMinDz = dz;
+        }
+        if (dz > this.renderMaxDz) {
+            this.renderMaxDz = dz;
+        }
+        int dist = Math.abs(dx) + Math.abs(dz);
+        if (dist < this.renderMinDist) {
+            this.renderMinDist = dist;
+        }
+        if (dist > this.renderMaxDist) {
+            this.renderMaxDist = dist;
+        }
     }
 
     public static float easeSmoothstep(float progress) {

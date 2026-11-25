@@ -149,4 +149,62 @@ class CloudNoiseGeneratorTest {
         assertTrue(ratio > 0.14D && ratio < 0.28D,
                 "Expected vanilla preset occupancy near ~20%, got " + ratio);
     }
+
+    @Test
+    void shiftOccupancyGridMatchesFullFillAcrossAllDirections() {
+        int radius = 8;
+        int span = radius * 2 + 3;
+        CloudNoiseSettings[] configs = {
+                CloudNoiseSettings.DEFAULT.withSeed(4242L),
+                CloudNoiseSettings.Preset.STORM_FRONT.settingsPreservingSeed(9876L)
+        };
+        int[][] deltas = {
+                {0, 0},
+                {1, 0},
+                {-1, 0},
+                {0, 1},
+                {0, -1},
+                {3, -2},
+                {-4, 5},
+                {span, 0},
+                {0, -span - 2}
+        };
+
+        for (CloudNoiseSettings settings : configs) {
+            int centerX = 25;
+            int centerZ = -60;
+            double timeSlice = 0.35D;
+
+            boolean[] grid = new boolean[span * span];
+            boolean[] scratch = new boolean[span * span];
+            boolean[] expected = new boolean[span * span];
+            CloudNoiseGenerator.fillOccupancyGrid(settings, centerX, centerZ, radius, timeSlice, grid);
+
+            for (int[] delta : deltas) {
+                int nextX = centerX + delta[0];
+                int nextZ = centerZ + delta[1];
+                boolean[] shifted = CloudNoiseGenerator.shiftOccupancyGrid(
+                        settings, centerX, centerZ, nextX, nextZ, radius, timeSlice, grid, scratch
+                );
+                if (shifted != grid) {
+                    scratch = grid;
+                    grid = shifted;
+                }
+                CloudNoiseGenerator.fillOccupancyGrid(settings, nextX, nextZ, radius, timeSlice, expected);
+
+                for (int i = 0; i < expected.length; i++) {
+                    assertEquals(expected[i], grid[i],
+                            "Shift mismatch for delta=(" + delta[0] + "," + delta[1] + ") at idx=" + i);
+                }
+                centerX = nextX;
+                centerZ = nextZ;
+            }
+        }
+    }
+
+    @Test
+    void unknownNoiseTypeNameFallsBackToDefaultType() {
+        assertEquals(CloudNoiseSettings.DEFAULT_TYPE, CloudNoiseType.byName("nonexistent_type"));
+        assertEquals(CloudNoiseSettings.DEFAULT_TYPE, CloudNoiseType.byName(null));
+    }
 }

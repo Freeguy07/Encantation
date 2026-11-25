@@ -20,6 +20,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -53,12 +54,15 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
 
     @Nullable
     private static ShaderInstance shaderInstance;
+    @Nullable
+    private static ShaderUniforms shaderUniforms;
 
     private volatile boolean patternDirty = true;
     @Nullable
     private CloudPattern pattern;
 
     private long lastFrameNanos;
+    private final float[] sunColorScratch = new float[3];
     private final CloudLayer primaryLayer = new CloudLayer(1.0F, 1.0F, false, 0, 0);
     private final CloudLayer highLayer = new CloudLayer(
             GradientCloudMath.HIGH_CLOUD_SPEED_MULTIPLIER,
@@ -73,6 +77,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
 
     public static void setShader(@Nullable ShaderInstance shader) {
         shaderInstance = shader;
+        shaderUniforms = shader != null ? new ShaderUniforms(shader) : null;
     }
 
     @Nullable
@@ -150,7 +155,8 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             boolean useNoiseClouds
     ) {
         ShaderInstance shader = shaderInstance;
-        if (shader == null) {
+        ShaderUniforms uniforms = shaderUniforms;
+        if (shader == null || uniforms == null) {
             return false;
         }
 
@@ -163,8 +169,8 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         CloudStatus cloudsType = minecraft.options.getCloudsType();
         if (cloudsType == CloudStatus.OFF) {
             this.lastFrameNanos = 0L;
-            this.primaryLayer.resetAnimation();
-            this.highLayer.resetAnimation();
+            this.primaryLayer.onHidden();
+            this.highLayer.onHidden();
             return true;
         }
 
@@ -201,14 +207,12 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         float cloudFadeStart = GradientCloudMath.cloudFadeStartBlocks(clientRenderDistanceChunks, effectiveRenderDistanceChunks);
         int desiredGridRadius = GradientCloudMath.cloudGridRadiusForRenderDistance(clientRenderDistanceChunks, effectiveRenderDistanceChunks);
 
-        Vec3 cloudColor = level.getCloudColor(partialTick);
         ResourceKey<Level> dimension = level.dimension();
         boolean fancy = cloudsType == CloudStatus.FANCY;
 
         this.primaryLayer.update(
                 dimension,
                 cloudsType,
-                cloudColor,
                 fancy,
                 useGradientStyle,
                 useNoiseClouds,
@@ -233,7 +237,6 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             this.highLayer.update(
                     dimension,
                     cloudsType,
-                    cloudColor,
                     fancy,
                     useGradientStyle,
                     useNoiseClouds,
@@ -252,7 +255,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                     dtSeconds
             );
         } else {
-            this.highLayer.resetAnimation();
+            this.highLayer.onHidden();
         }
 
         boolean primaryReady = this.primaryLayer.hasGeometry();
@@ -261,6 +264,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             return true;
         }
 
+        Vec3 cloudColor = level.getCloudColor(partialTick);
         float thickness = useGradientStyle ? GradientCloudMath.CLOUD_THICKNESS : GradientCloudMath.VANILLA_CLOUD_THICKNESS;
         float fogBlend = useGradientStyle ? GradientCloudMath.GRADIENT_FOG_BLEND : GradientCloudMath.VANILLA_FOG_BLEND;
 
@@ -288,30 +292,23 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         RenderSystem.depthFunc(org.lwjgl.opengl.GL11.GL_LEQUAL);
         RenderSystem.depthMask(true);
         RenderSystem.disableCull();
-        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+        RenderSystem.setShaderColor((float) cloudColor.x, (float) cloudColor.y, (float) cloudColor.z, 1.0F);
 
         try {
-            Uniform offsetXZUniform = shader.getUniform("CloudOffsetXZ");
-            Uniform relYUniform = shader.getUniform("CloudRelativeY");
-            Uniform thicknessUniform = shader.getUniform("CloudThickness");
-            if (thicknessUniform != null) {
-                thicknessUniform.set(thickness);
+            if (uniforms.thickness != null) {
+                uniforms.thickness.set(thickness);
             }
-            Uniform fadeStartUniform = shader.getUniform("CloudFadeStart");
-            if (fadeStartUniform != null) {
-                fadeStartUniform.set(cloudFadeStart);
+            if (uniforms.fadeStart != null) {
+                uniforms.fadeStart.set(cloudFadeStart);
             }
-            Uniform fadeEndUniform = shader.getUniform("CloudFadeEnd");
-            if (fadeEndUniform != null) {
-                fadeEndUniform.set(cloudMaxDistance);
+            if (uniforms.fadeEnd != null) {
+                uniforms.fadeEnd.set(cloudMaxDistance);
             }
-            Uniform vertGradUniform = shader.getUniform("VerticalGradientEnabled");
-            if (vertGradUniform != null) {
-                vertGradUniform.set(useGradientStyle && fancy ? 1.0F : 0.0F);
+            if (uniforms.verticalGradientEnabled != null) {
+                uniforms.verticalGradientEnabled.set(useGradientStyle && fancy ? 1.0F : 0.0F);
             }
-            Uniform fogBlendUniform = shader.getUniform("FogBlendAmount");
-            if (fogBlendUniform != null) {
-                fogBlendUniform.set(fogBlend);
+            if (uniforms.fogBlendAmount != null) {
+                uniforms.fogBlendAmount.set(fogBlend);
             }
 
             float timeOfDay = level.getTimeOfDay(partialTick);
@@ -326,27 +323,22 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                     level.getMoonBrightness(),
                     hasNormalSky
             );
-            float[] sunColor = GradientCloudMath.sunHighlightColor(sunDirY);
+            GradientCloudMath.sunHighlightColor(sunDirY, this.sunColorScratch);
 
-            Uniform sunDirUniform = shader.getUniform("SunDirection");
-            if (sunDirUniform != null) {
-                sunDirUniform.set(sunDirX, sunDirY, 0.0F);
+            if (uniforms.sunDirection != null) {
+                uniforms.sunDirection.set(sunDirX, sunDirY, 0.0F);
             }
-            Uniform sunStrengthUniform = shader.getUniform("SunHighlightStrength");
-            if (sunStrengthUniform != null) {
-                sunStrengthUniform.set(sunHighlightStrength);
+            if (uniforms.sunHighlightStrength != null) {
+                uniforms.sunHighlightStrength.set(sunHighlightStrength);
             }
-            Uniform moonStrengthUniform = shader.getUniform("MoonHighlightStrength");
-            if (moonStrengthUniform != null) {
-                moonStrengthUniform.set(moonHighlightStrength);
+            if (uniforms.moonHighlightStrength != null) {
+                uniforms.moonHighlightStrength.set(moonHighlightStrength);
             }
-            Uniform sunColorUniform = shader.getUniform("SunHighlightColor");
-            if (sunColorUniform != null) {
-                sunColorUniform.set(sunColor[0], sunColor[1], sunColor[2]);
+            if (uniforms.sunHighlightColor != null) {
+                uniforms.sunHighlightColor.set(this.sunColorScratch[0], this.sunColorScratch[1], this.sunColorScratch[2]);
             }
-            Uniform moonColorUniform = shader.getUniform("MoonHighlightColor");
-            if (moonColorUniform != null) {
-                moonColorUniform.set(
+            if (uniforms.moonHighlightColor != null) {
+                uniforms.moonHighlightColor.set(
                         GradientCloudMath.MOON_HIGHLIGHT_R,
                         GradientCloudMath.MOON_HIGHLIGHT_G,
                         GradientCloudMath.MOON_HIGHLIGHT_B
@@ -356,20 +348,21 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             boolean drawHighFirst = GradientCloudMath.drawHighLayerFirst(camY, cloudHeight, highCloudHeight);
             if (drawHighFirst) {
                 if (highReady) {
-                    this.highLayer.draw(poseStack, projectionMatrix, shader, offsetXZUniform, relYUniform, fancy);
+                    this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy);
                 }
                 if (primaryReady) {
-                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, offsetXZUniform, relYUniform, fancy);
+                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy);
                 }
             } else {
                 if (primaryReady) {
-                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, offsetXZUniform, relYUniform, fancy);
+                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy);
                 }
                 if (highReady) {
-                    this.highLayer.draw(poseStack, projectionMatrix, shader, offsetXZUniform, relYUniform, fancy);
+                    this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy);
                 }
             }
         } finally {
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
             RenderSystem.colorMask(true, true, true, true);
             RenderSystem.depthMask(true);
             RenderSystem.depthFunc(org.lwjgl.opengl.GL11.GL_LEQUAL);
@@ -400,6 +393,83 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 int gx = centerCellX + (lx - offset);
                 out[rowStart + lx] = textureGrid.isOccupied(gx, gz);
             }
+        }
+    }
+
+    private static boolean[] shiftTextureOccupancyGrid(
+            CloudPattern textureGrid,
+            int prevCenterCellX,
+            int prevCenterCellZ,
+            int centerCellX,
+            int centerCellZ,
+            int radius,
+            int span,
+            boolean[] prevGrid,
+            boolean[] scratchGrid
+    ) {
+        int deltaX = centerCellX - prevCenterCellX;
+        int deltaZ = centerCellZ - prevCenterCellZ;
+        if (deltaX == 0 && deltaZ == 0) {
+            return prevGrid;
+        }
+        if (Math.abs(deltaX) >= span || Math.abs(deltaZ) >= span) {
+            fillTextureOccupancyGrid(textureGrid, centerCellX, centerCellZ, radius, span, scratchGrid);
+            return scratchGrid;
+        }
+
+        int offset = radius + 1;
+        int copyWidth = span - Math.abs(deltaX);
+        int srcStartX = Math.max(0, deltaX);
+        int dstStartX = Math.max(0, -deltaX);
+
+        for (int lz = 0; lz < span; lz++) {
+            int srcZ = lz + deltaZ;
+            int dstRow = lz * span;
+            int gz = centerCellZ + (lz - offset);
+            if (srcZ >= 0 && srcZ < span) {
+                System.arraycopy(prevGrid, srcZ * span + srcStartX, scratchGrid, dstRow + dstStartX, copyWidth);
+                for (int lx = 0; lx < dstStartX; lx++) {
+                    scratchGrid[dstRow + lx] = textureGrid.isOccupied(centerCellX + (lx - offset), gz);
+                }
+                for (int lx = dstStartX + copyWidth; lx < span; lx++) {
+                    scratchGrid[dstRow + lx] = textureGrid.isOccupied(centerCellX + (lx - offset), gz);
+                }
+            } else {
+                for (int lx = 0; lx < span; lx++) {
+                    scratchGrid[dstRow + lx] = textureGrid.isOccupied(centerCellX + (lx - offset), gz);
+                }
+            }
+        }
+        return scratchGrid;
+    }
+
+    private static final class ShaderUniforms {
+        @Nullable final Uniform offsetXZ;
+        @Nullable final Uniform relativeY;
+        @Nullable final Uniform thickness;
+        @Nullable final Uniform fadeStart;
+        @Nullable final Uniform fadeEnd;
+        @Nullable final Uniform verticalGradientEnabled;
+        @Nullable final Uniform fogBlendAmount;
+        @Nullable final Uniform sunDirection;
+        @Nullable final Uniform sunHighlightStrength;
+        @Nullable final Uniform moonHighlightStrength;
+        @Nullable final Uniform sunHighlightColor;
+        @Nullable final Uniform moonHighlightColor;
+
+        private ShaderUniforms(ShaderInstance shader) {
+            this.offsetXZ = shader.getUniform("CloudOffsetXZ");
+            this.relativeY = shader.getUniform("CloudRelativeY");
+            this.thickness = shader.getUniform("CloudThickness");
+            this.fadeStart = shader.getUniform("CloudFadeStart");
+            this.fadeEnd = shader.getUniform("CloudFadeEnd");
+            this.verticalGradientEnabled = shader.getUniform("VerticalGradientEnabled");
+            this.fogBlendAmount = shader.getUniform("FogBlendAmount");
+            this.sunDirection = shader.getUniform("SunDirection");
+            this.sunHighlightStrength = shader.getUniform("SunHighlightStrength");
+            this.moonHighlightStrength = shader.getUniform("MoonHighlightStrength");
+            this.sunHighlightColor = shader.getUniform("SunHighlightColor");
+            this.moonHighlightColor = shader.getUniform("MoonHighlightColor");
         }
     }
 
@@ -459,6 +529,8 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         private int activeGridRadius = GradientCloudMath.CLOUD_GRID_RADIUS;
         private int activeOccupancySpan = GradientCloudMath.CLOUD_GRID_RADIUS * 2 + 3;
         private boolean[] targetOccupancy = new boolean[this.activeOccupancySpan * this.activeOccupancySpan];
+        private boolean[] scratchOccupancy = new boolean[this.activeOccupancySpan * this.activeOccupancySpan];
+        private boolean hasValidOccupancy;
         private CloudCellAnimator cellAnimator = new CloudCellAnimator(this.activeGridRadius);
 
         @Nullable
@@ -474,7 +546,6 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         private int prevCellZ = Integer.MIN_VALUE;
         @Nullable
         private CloudStatus prevCloudsType;
-        private Vec3 prevCloudColor = Vec3.ZERO;
         private boolean prevGradientStyle;
         private boolean prevNoiseMode;
         private long prevNoiseVersion = Long.MIN_VALUE;
@@ -506,11 +577,19 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
 
         private void onReload() {
             this.meshDirty = true;
+            this.hasValidOccupancy = false;
             this.cellAnimator.reset();
         }
 
-        private void resetAnimation() {
+        private void onHidden() {
+            if (!this.hasValidOccupancy && !this.hasSteadyMesh && !this.hasAnimatingMesh && this.meshDirty) {
+                return;
+            }
             this.cellAnimator.reset();
+            this.hasSteadyMesh = false;
+            this.hasAnimatingMesh = false;
+            this.hasValidOccupancy = false;
+            this.meshDirty = true;
         }
 
         private boolean hasGeometry() {
@@ -528,6 +607,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 this.animatingCloudBuffer = null;
             }
             this.hasAnimatingMesh = false;
+            this.hasValidOccupancy = false;
             this.prevDimension = null;
             this.prevEffectiveCoverage = Double.NaN;
             this.cellAnimator.reset();
@@ -537,7 +617,6 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         private void update(
                 ResourceKey<Level> dimension,
                 CloudStatus cloudsType,
-                Vec3 cloudColor,
                 boolean fancy,
                 boolean useGradientStyle,
                 boolean useNoiseClouds,
@@ -584,40 +663,83 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             boolean patternSourceChanged = useNoiseClouds != this.prevNoiseMode
                     || (useNoiseClouds && (noiseVersion != this.prevNoiseVersion || morphStep != this.prevMorphStep || coverageChanged));
             boolean targetNeedsSample = this.meshDirty || dimensionChanged || radiusChanged || cellChanged || patternSourceChanged;
-            boolean styleOrColorChanged = this.meshDirty
+            boolean styleChanged = this.meshDirty
                     || dimensionChanged
                     || radiusChanged
                     || cloudsType != this.prevCloudsType
-                    || useGradientStyle != this.prevGradientStyle
-                    || this.prevCloudColor.distanceToSqr(cloudColor) > 2.0E-4D;
+                    || useGradientStyle != this.prevGradientStyle;
 
             int textureCenterX = cellX + this.textureCellOffsetX;
             int textureCenterZ = cellZ + this.textureCellOffsetZ;
 
             if (targetNeedsSample) {
+                boolean canShiftIncrementally = this.hasValidOccupancy
+                        && !this.meshDirty
+                        && !dimensionChanged
+                        && !radiusChanged
+                        && !patternSourceChanged
+                        && cellChanged;
                 if (useNoiseClouds && noiseSettings != null) {
                     CloudNoiseSettings layerSettings = this.highLayer
                             ? noiseSettings
                                     .withSeed(GradientCloudMath.highCloudSeed(noiseSettings.seed()))
                                     .withCoverage(effectiveCoverage)
                             : noiseSettings;
-                    CloudNoiseGenerator.fillOccupancyGrid(
-                            layerSettings,
-                            cellX,
-                            cellZ,
-                            this.activeGridRadius,
-                            timeSlice,
-                            this.targetOccupancy
-                    );
+                    if (canShiftIncrementally) {
+                        boolean[] next = CloudNoiseGenerator.shiftOccupancyGrid(
+                                layerSettings,
+                                this.prevCellX,
+                                this.prevCellZ,
+                                cellX,
+                                cellZ,
+                                this.activeGridRadius,
+                                timeSlice,
+                                this.targetOccupancy,
+                                this.scratchOccupancy
+                        );
+                        if (next != this.targetOccupancy) {
+                            this.scratchOccupancy = this.targetOccupancy;
+                            this.targetOccupancy = next;
+                        }
+                    } else {
+                        CloudNoiseGenerator.fillOccupancyGrid(
+                                layerSettings,
+                                cellX,
+                                cellZ,
+                                this.activeGridRadius,
+                                timeSlice,
+                                this.targetOccupancy
+                        );
+                    }
+                    this.hasValidOccupancy = true;
                 } else if (textureGrid != null) {
-                    fillTextureOccupancyGrid(
-                            textureGrid,
-                            textureCenterX,
-                            textureCenterZ,
-                            this.activeGridRadius,
-                            this.activeOccupancySpan,
-                            this.targetOccupancy
-                    );
+                    if (canShiftIncrementally) {
+                        boolean[] next = shiftTextureOccupancyGrid(
+                                textureGrid,
+                                this.prevCellX + this.textureCellOffsetX,
+                                this.prevCellZ + this.textureCellOffsetZ,
+                                textureCenterX,
+                                textureCenterZ,
+                                this.activeGridRadius,
+                                this.activeOccupancySpan,
+                                this.targetOccupancy,
+                                this.scratchOccupancy
+                        );
+                        if (next != this.targetOccupancy) {
+                            this.scratchOccupancy = this.targetOccupancy;
+                            this.targetOccupancy = next;
+                        }
+                    } else {
+                        fillTextureOccupancyGrid(
+                                textureGrid,
+                                textureCenterX,
+                                textureCenterZ,
+                                this.activeGridRadius,
+                                this.activeOccupancySpan,
+                                this.targetOccupancy
+                        );
+                    }
+                    this.hasValidOccupancy = true;
                 }
                 this.cellAnimator.syncTarget(cellX, cellZ, this.targetOccupancy, dimensionChanged || radiusChanged);
             }
@@ -625,37 +747,36 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             boolean animationStepped = this.cellAnimator.step(dtSeconds);
             boolean steadyChanged = this.cellAnimator.consumeSteadySetChanged();
 
-            if (styleOrColorChanged || steadyChanged) {
+            if (styleChanged || steadyChanged) {
                 rebuildSteadyMesh(
                         useNoiseClouds ? null : textureGrid,
                         this.cellAnimator.getSteadyGrid(),
                         textureCenterX,
                         textureCenterZ,
-                        cloudColor,
                         fancy,
                         useGradientStyle
                 );
             }
 
-            boolean needAnimatingRebuild = this.cellAnimator.hasAnimatingCells()
-                    || (this.hasAnimatingMesh && (animationStepped || targetNeedsSample || styleOrColorChanged));
+            boolean hasRenderableAnimating = this.cellAnimator.hasRenderableAnimatingCells();
+            boolean needAnimatingRebuild = hasRenderableAnimating
+                    ? (animationStepped || targetNeedsSample || styleChanged)
+                    : this.hasAnimatingMesh;
             if (needAnimatingRebuild) {
                 rebuildAnimatingMesh(
                         useNoiseClouds ? null : textureGrid,
                         textureCenterX,
                         textureCenterZ,
-                        cloudColor,
                         fancy,
                         useGradientStyle
                 );
             }
 
-            if (targetNeedsSample || styleOrColorChanged) {
+            if (targetNeedsSample || styleChanged) {
                 this.prevDimension = dimension;
                 this.prevCellX = cellX;
                 this.prevCellZ = cellZ;
                 this.prevCloudsType = cloudsType;
-                this.prevCloudColor = cloudColor;
                 this.prevGradientStyle = useGradientStyle;
                 this.prevNoiseMode = useNoiseClouds;
                 this.prevNoiseVersion = noiseVersion;
@@ -693,9 +814,16 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                     RenderSystem.disableCull();
                     this.cloudBuffer.bind();
                     if (fancy) {
-                        // Pass 0: Depth-only pre-pass occludes background clouds behind the front cloud's gradient
+                        // Pass 0: Depth-only pre-pass occludes background clouds behind the front cloud's gradient.
+                        // Vanilla position_color uses the identical ProjMat * ModelViewMat * vec4(Position, 1.0)
+                        // vertex transform while skipping backlight/gradient/dither fragment work.
+                        ShaderInstance depthShader = GameRenderer.getPositionColorShader();
                         RenderSystem.colorMask(false, false, false, false);
-                        this.cloudBuffer.drawWithShader(modelViewMatrix, projectionMatrix, shader);
+                        this.cloudBuffer.drawWithShader(
+                                modelViewMatrix,
+                                projectionMatrix,
+                                depthShader != null ? depthShader : shader
+                        );
                     }
                     // Pass 1: Color pass renders only the nearest cloud surface
                     RenderSystem.colorMask(true, true, true, true);
@@ -728,7 +856,10 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             }
             this.activeGridRadius = desiredGridRadius;
             this.activeOccupancySpan = desiredGridRadius * 2 + 3;
-            this.targetOccupancy = new boolean[this.activeOccupancySpan * this.activeOccupancySpan];
+            int size = this.activeOccupancySpan * this.activeOccupancySpan;
+            this.targetOccupancy = new boolean[size];
+            this.scratchOccupancy = new boolean[size];
+            this.hasValidOccupancy = false;
             this.cellAnimator = new CloudCellAnimator(desiredGridRadius);
             this.hasAnimatingMesh = false;
             return true;
@@ -739,21 +870,11 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 boolean[] steadyGrid,
                 int centerCellX,
                 int centerCellZ,
-                Vec3 cloudColor,
                 boolean fancy,
                 boolean useGradientStyle
         ) {
-            float baseR = (float) cloudColor.x;
-            float baseG = (float) cloudColor.y;
-            float baseB = (float) cloudColor.z;
+            MeshStyle style = MeshStyle.of(useGradientStyle, this.alphaMultiplier);
             float cellSize = GradientCloudMath.CLOUD_CELL_SIZE;
-            float thickness = useGradientStyle ? GradientCloudMath.CLOUD_THICKNESS : GradientCloudMath.VANILLA_CLOUD_THICKNESS;
-            float alpha = (useGradientStyle ? GradientCloudMath.CLOUD_FACE_ALPHA : GradientCloudMath.VANILLA_CLOUD_FACE_ALPHA)
-                    * this.alphaMultiplier;
-            float shadeTop = useGradientStyle ? GradientCloudMath.SHADE_TOP : GradientCloudMath.VANILLA_SHADE_TOP;
-            float shadeBottom = useGradientStyle ? GradientCloudMath.SHADE_BOTTOM : GradientCloudMath.VANILLA_SHADE_BOTTOM;
-            float shadeNorthSouth = useGradientStyle ? GradientCloudMath.SHADE_NORTH_SOUTH : GradientCloudMath.VANILLA_SHADE_NORTH_SOUTH;
-            float shadeWestEast = useGradientStyle ? GradientCloudMath.SHADE_WEST_EAST : GradientCloudMath.VANILLA_SHADE_WEST_EAST;
             int radius = this.activeGridRadius;
             int span = this.activeOccupancySpan;
             int offset = radius + 1;
@@ -765,8 +886,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             for (int dist = radius * 2; dist >= 0; dist--) {
                 int maxDx = Math.min(radius, dist);
                 for (int dx = -maxDx; dx <= maxDx; dx++) {
-                    int absDx = Math.abs(dx);
-                    int absDz = dist - absDx;
+                    int absDz = dist - Math.abs(dx);
                     if (absDz > radius) {
                         continue;
                     }
@@ -785,19 +905,14 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                         boolean westOccupied = steadyGrid[idx - 1];
                         boolean eastOccupied = steadyGrid[idx + 1];
 
-                        int gx = centerCellX + dx;
-                        int gz = centerCellZ + dz;
-                        int texRgb = (textureGrid != null && textureGrid.isOccupied(gx, gz))
-                                ? textureGrid.getRgb(gx, gz)
-                                : WHITE_ARGB;
-
+                        int texRgb = sampleTextureRgb(textureGrid, centerCellX + dx, centerCellZ + dz);
                         if (buffer == null) {
                             buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
                         }
 
-                        float cellR = baseR * (FastColor.ARGB32.red(texRgb) / 255.0F);
-                        float cellG = baseG * (FastColor.ARGB32.green(texRgb) / 255.0F);
-                        float cellB = baseB * (FastColor.ARGB32.blue(texRgb) / 255.0F);
+                        float cellR = FastColor.ARGB32.red(texRgb) / 255.0F;
+                        float cellG = FastColor.ARGB32.green(texRgb) / 255.0F;
+                        float cellB = FastColor.ARGB32.blue(texRgb) / 255.0F;
 
                         float x0 = dx * cellSize;
                         float x1 = x0 + cellSize;
@@ -810,19 +925,19 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                                     x1, 0.0F, z0,
                                     x1, 0.0F, z1,
                                     x0, 0.0F, z1,
-                                    cellR * shadeTop,
-                                    cellG * shadeTop,
-                                    cellB * shadeTop,
-                                    alpha);
+                                    cellR * style.shadeTop(),
+                                    cellG * style.shadeTop(),
+                                    cellB * style.shadeTop(),
+                                    style.alpha());
                             continue;
                         }
 
                         emitBoxFaces(buffer,
                                 x0, 0.0F, z0,
-                                x1, thickness, z1,
+                                x1, style.thickness(), z1,
                                 !northOccupied, !southOccupied, !westOccupied, !eastOccupied,
-                                cellR, cellG, cellB, alpha,
-                                shadeTop, shadeBottom, shadeNorthSouth, shadeWestEast);
+                                cellR, cellG, cellB, style.alpha(),
+                                style.shadeTop(), style.shadeBottom(), style.shadeNorthSouth(), style.shadeWestEast());
                     }
                 }
             }
@@ -831,59 +946,55 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 this.hasSteadyMesh = false;
                 return;
             }
-
-            MeshData mesh = buffer.build();
-            if (mesh == null) {
-                this.hasSteadyMesh = false;
-                return;
-            }
-
             if (this.cloudBuffer == null) {
                 this.cloudBuffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
             }
-            this.cloudBuffer.bind();
-            this.cloudBuffer.upload(mesh);
-            VertexBuffer.unbind();
-            this.hasSteadyMesh = true;
+            this.hasSteadyMesh = uploadMesh(buffer, this.cloudBuffer);
         }
 
         private void rebuildAnimatingMesh(
                 @Nullable CloudPattern textureGrid,
                 int centerCellX,
                 int centerCellZ,
-                Vec3 cloudColor,
                 boolean fancy,
                 boolean useGradientStyle
         ) {
-            float baseR = (float) cloudColor.x;
-            float baseG = (float) cloudColor.y;
-            float baseB = (float) cloudColor.z;
+            if (!this.cellAnimator.hasRenderableAnimatingCells()) {
+                this.hasAnimatingMesh = false;
+                return;
+            }
+
+            MeshStyle style = MeshStyle.of(useGradientStyle, this.alphaMultiplier);
             float cellSize = GradientCloudMath.CLOUD_CELL_SIZE;
-            float thickness = useGradientStyle ? GradientCloudMath.CLOUD_THICKNESS : GradientCloudMath.VANILLA_CLOUD_THICKNESS;
-            float baseAlpha = (useGradientStyle ? GradientCloudMath.CLOUD_FACE_ALPHA : GradientCloudMath.VANILLA_CLOUD_FACE_ALPHA)
-                    * this.alphaMultiplier;
-            float shadeTop = useGradientStyle ? GradientCloudMath.SHADE_TOP : GradientCloudMath.VANILLA_SHADE_TOP;
-            float shadeBottom = useGradientStyle ? GradientCloudMath.SHADE_BOTTOM : GradientCloudMath.VANILLA_SHADE_BOTTOM;
-            float shadeNorthSouth = useGradientStyle ? GradientCloudMath.SHADE_NORTH_SOUTH : GradientCloudMath.VANILLA_SHADE_NORTH_SOUTH;
-            float shadeWestEast = useGradientStyle ? GradientCloudMath.SHADE_WEST_EAST : GradientCloudMath.VANILLA_SHADE_WEST_EAST;
             int radius = this.activeGridRadius;
             int span = this.activeOccupancySpan;
             int offset = radius + 1;
 
+            int minDx = this.cellAnimator.getRenderMinDx();
+            int maxDxBound = this.cellAnimator.getRenderMaxDx();
+            int minDz = this.cellAnimator.getRenderMinDz();
+            int maxDzBound = this.cellAnimator.getRenderMaxDz();
+            int minDist = this.cellAnimator.getRenderMinDist();
+            int maxDist = this.cellAnimator.getRenderMaxDist();
+
             Tesselator tesselator = Tesselator.getInstance();
             BufferBuilder buffer = null;
 
-            for (int dist = radius * 2; dist >= 0; dist--) {
-                int maxDx = Math.min(radius, dist);
-                for (int dx = -maxDx; dx <= maxDx; dx++) {
-                    int absDx = Math.abs(dx);
-                    int absDz = dist - absDx;
+            for (int dist = maxDist; dist >= minDist; dist--) {
+                int distLimit = Math.min(radius, dist);
+                int dxStart = Math.max(-distLimit, minDx);
+                int dxEnd = Math.min(distLimit, maxDxBound);
+                for (int dx = dxStart; dx <= dxEnd; dx++) {
+                    int absDz = dist - Math.abs(dx);
                     if (absDz > radius) {
                         continue;
                     }
                     int dzCount = absDz == 0 ? 1 : 2;
                     for (int s = 0; s < dzCount; s++) {
                         int dz = s == 0 ? absDz : -absDz;
+                        if (dz < minDz || dz > maxDzBound) {
+                            continue;
+                        }
                         int lx = dx + offset;
                         int lz = dz + offset;
                         int idx = lz * span + lx;
@@ -895,20 +1006,15 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                             continue;
                         }
 
-                        int gx = centerCellX + dx;
-                        int gz = centerCellZ + dz;
-                        int texRgb = (textureGrid != null && textureGrid.isOccupied(gx, gz))
-                                ? textureGrid.getRgb(gx, gz)
-                                : WHITE_ARGB;
-
+                        int texRgb = sampleTextureRgb(textureGrid, centerCellX + dx, centerCellZ + dz);
                         if (buffer == null) {
                             buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
                         }
 
-                        float cellR = baseR * (FastColor.ARGB32.red(texRgb) / 255.0F);
-                        float cellG = baseG * (FastColor.ARGB32.green(texRgb) / 255.0F);
-                        float cellB = baseB * (FastColor.ARGB32.blue(texRgb) / 255.0F);
-                        float cellAlpha = baseAlpha * CloudCellAnimator.fadeAlpha(progress);
+                        float cellR = FastColor.ARGB32.red(texRgb) / 255.0F;
+                        float cellG = FastColor.ARGB32.green(texRgb) / 255.0F;
+                        float cellB = FastColor.ARGB32.blue(texRgb) / 255.0F;
+                        float cellAlpha = style.alpha() * CloudCellAnimator.fadeAlpha(progress);
 
                         float scaleXZ = CloudCellAnimator.horizontalScale(progress);
                         float halfXZ = cellSize * 0.5F * scaleXZ;
@@ -925,15 +1031,15 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                                     x1, 0.0F, z0,
                                     x1, 0.0F, z1,
                                     x0, 0.0F, z1,
-                                    cellR * shadeTop,
-                                    cellG * shadeTop,
-                                    cellB * shadeTop,
+                                    cellR * style.shadeTop(),
+                                    cellG * style.shadeTop(),
+                                    cellB * style.shadeTop(),
                                     cellAlpha);
                             continue;
                         }
 
                         float scaleY = CloudCellAnimator.verticalScale(progress);
-                        float cy = thickness * 0.5F;
+                        float cy = style.thickness() * 0.5F;
                         float halfY = cy * scaleY;
                         float y0 = cy - halfY;
                         float y1 = cy + halfY;
@@ -943,7 +1049,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                                 x1, y1, z1,
                                 true, true, true, true,
                                 cellR, cellG, cellB, cellAlpha,
-                                shadeTop, shadeBottom, shadeNorthSouth, shadeWestEast);
+                                style.shadeTop(), style.shadeBottom(), style.shadeNorthSouth(), style.shadeWestEast());
                     }
                 }
             }
@@ -952,21 +1058,47 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 this.hasAnimatingMesh = false;
                 return;
             }
-
-            MeshData mesh = buffer.build();
-            if (mesh == null) {
-                this.hasAnimatingMesh = false;
-                return;
-            }
-
             if (this.animatingCloudBuffer == null) {
                 this.animatingCloudBuffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
             }
-            this.animatingCloudBuffer.bind();
-            this.animatingCloudBuffer.upload(mesh);
-            VertexBuffer.unbind();
-            this.hasAnimatingMesh = true;
+            this.hasAnimatingMesh = uploadMesh(buffer, this.animatingCloudBuffer);
         }
+    }
+
+    private record MeshStyle(
+            float thickness,
+            float alpha,
+            float shadeTop,
+            float shadeBottom,
+            float shadeNorthSouth,
+            float shadeWestEast
+    ) {
+        private static MeshStyle of(boolean useGradientStyle, float alphaMultiplier) {
+            return new MeshStyle(
+                    useGradientStyle ? GradientCloudMath.CLOUD_THICKNESS : GradientCloudMath.VANILLA_CLOUD_THICKNESS,
+                    (useGradientStyle ? GradientCloudMath.CLOUD_FACE_ALPHA : GradientCloudMath.VANILLA_CLOUD_FACE_ALPHA)
+                            * alphaMultiplier,
+                    useGradientStyle ? GradientCloudMath.SHADE_TOP : GradientCloudMath.VANILLA_SHADE_TOP,
+                    useGradientStyle ? GradientCloudMath.SHADE_BOTTOM : GradientCloudMath.VANILLA_SHADE_BOTTOM,
+                    useGradientStyle ? GradientCloudMath.SHADE_NORTH_SOUTH : GradientCloudMath.VANILLA_SHADE_NORTH_SOUTH,
+                    useGradientStyle ? GradientCloudMath.SHADE_WEST_EAST : GradientCloudMath.VANILLA_SHADE_WEST_EAST
+            );
+        }
+    }
+
+    private static int sampleTextureRgb(@Nullable CloudPattern textureGrid, int gx, int gz) {
+        return textureGrid != null ? textureGrid.getRgbOrWhite(gx, gz) : WHITE_ARGB;
+    }
+
+    private static boolean uploadMesh(BufferBuilder buffer, VertexBuffer target) {
+        MeshData mesh = buffer.build();
+        if (mesh == null) {
+            return false;
+        }
+        target.bind();
+        target.upload(mesh);
+        VertexBuffer.unbind();
+        return true;
     }
 
     private static void emitBoxFaces(
@@ -1085,10 +1217,11 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             return this.occupied[wz * this.width + wx];
         }
 
-        private int getRgb(int gx, int gz) {
+        private int getRgbOrWhite(int gx, int gz) {
             int wx = GradientCloudMath.wrapCellCoord(gx, this.width);
             int wz = GradientCloudMath.wrapCellCoord(gz, this.height);
-            return this.rgb[wz * this.width + wx];
+            int idx = wz * this.width + wx;
+            return this.occupied[idx] ? this.rgb[idx] : WHITE_ARGB;
         }
     }
 }

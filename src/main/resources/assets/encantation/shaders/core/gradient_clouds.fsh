@@ -27,7 +27,8 @@ void main() {
     // Blend cloud RGB toward sky/fog color while preserving vertex alpha for smooth fade in/out
     color.rgb = mix(color.rgb, FogColor.rgb, clamp(FogBlendAmount, 0.0, 1.0));
 
-    // Backlight clouds when the sun (golden-yellow) or moon (silver-blue) passes behind them
+    // Backlight clouds when the sun (golden-yellow) or moon (silver-blue) passes behind them.
+    // Keep falloff powers (5.0, 18.0) and weights (0.60, 0.40) in sync with GradientCloudMath.celestialBacklightFactor.
     float relLen = length(worldRelPos);
     if (relLen > 0.0001) {
         vec3 viewDir = worldRelPos / relLen;
@@ -64,12 +65,13 @@ void main() {
         color.rgb = clamp(color.rgb, 0.0, 1.0);
     }
 
-    // Smooth distance alpha fade-out toward the cloud horizon while keeping nearby clouds crisp
+    // Smooth distance alpha fade-out toward the cloud horizon (keep in sync with GradientCloudMath.distanceFadeAlpha)
     float fadeRange = max(CloudFadeEnd - CloudFadeStart, 1.0);
     float distFactor = 1.0 - clamp((vertexDistance - CloudFadeStart) / fadeRange, 0.0, 1.0);
     color.a *= distFactor;
 
     // Camera-relative vertical gradient fade for Fancy volumetric clouds
+    // (keep constants 5.0, 10.0, 40.0 in sync with GradientCloudMath.verticalFadeAlpha)
     if (VerticalGradientEnabled > 0.5) {
         float fadeDirection = clamp((playerRelY + 5.0) / 10.0, 0.0, 1.0);
         float fadeIntensity = clamp(abs(playerRelY / 40.0), 0.0, 1.0);

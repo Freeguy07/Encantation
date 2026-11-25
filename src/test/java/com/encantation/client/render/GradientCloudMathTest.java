@@ -225,4 +225,28 @@ class GradientCloudMathTest {
         assertTrue(inner < peak);
         assertEquals(1.0F, peak, EPS);
     }
+
+    @Test
+    void cloudDriftBlocksRetainsSubTickPrecisionAtLargeTickCounts() {
+        int ticks = 10_000_000;
+        double d0 = GradientCloudMath.cloudDriftBlocks(ticks, 0.0F, 1.0F);
+        double dHalf = GradientCloudMath.cloudDriftBlocks(ticks, 0.5F, 1.0F);
+        double dNext = GradientCloudMath.cloudDriftBlocks(ticks + 1, 0.0F, 1.0F);
+
+        double expectedHalfStep = 0.5D * (double) GradientCloudMath.CLOUD_DRIFT_SPEED;
+        assertEquals(expectedHalfStep, dHalf - d0, 1.0e-7D);
+        assertEquals(expectedHalfStep, dNext - dHalf, 1.0e-7D);
+    }
+
+    @Test
+    void sunHighlightColorScratchOverloadMatchesAllocatingOverload() {
+        float[] scratch = new float[3];
+        for (float sunDirY = -1.0F; sunDirY <= 1.0F; sunDirY += 0.25F) {
+            float[] allocated = GradientCloudMath.sunHighlightColor(sunDirY);
+            GradientCloudMath.sunHighlightColor(sunDirY, scratch);
+            assertEquals(allocated[0], scratch[0], EPS);
+            assertEquals(allocated[1], scratch[1], EPS);
+            assertEquals(allocated[2], scratch[2], EPS);
+        }
+    }
 }

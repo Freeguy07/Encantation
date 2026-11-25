@@ -16,8 +16,6 @@ public final class GradientCloudMath {
     public static final float CLOUD_FADE_START_MULTIPLIER = 2.0F;
     public static final float CLOUD_RENDER_DISTANCE_MULTIPLIER = 2.5F;
     public static final float CLOUD_FAR_CLIP_SAFE_MULTIPLIER = 3.5F;
-    public static final float CLOUD_MESH_RADIUS_BLOCKS = CLOUD_GRID_RADIUS * CLOUD_CELL_SIZE;
-    public static final float CLOUD_FADE_START_BLOCKS = 192.0F;
     public static final float CLOUD_FACE_ALPHA = 0.95F;
     public static final float VANILLA_CLOUD_FACE_ALPHA = 0.8F;
     public static final float GRADIENT_FOG_BLEND = 0.5F;
@@ -77,7 +75,7 @@ public final class GradientCloudMath {
      * Computes horizontal cloud drift in world blocks for a layer with the given speed multiplier.
      */
     public static double cloudDriftBlocks(int ticks, float partialTick, float speedMultiplier) {
-        return (double) (((float) ticks + partialTick) * CLOUD_DRIFT_SPEED * speedMultiplier);
+        return ((double) ticks + (double) partialTick) * (double) CLOUD_DRIFT_SPEED * (double) speedMultiplier;
     }
 
     /**
@@ -172,18 +170,28 @@ public final class GradientCloudMath {
     }
 
     /**
-     * Computes the golden-yellow sun highlight RGB color, warming slightly toward golden-amber near sunrise/sunset.
+     * Computes the golden-yellow sun highlight RGB color into {@code outRgb} (length >= 3) without heap allocation,
+     * warming slightly toward golden-amber near sunrise/sunset.
      */
-    public static float[] sunHighlightColor(float sunDirY) {
+    public static void sunHighlightColor(float sunDirY, float[] outRgb) {
         float elevation = smoothstep(0.0F, 0.45F, sunDirY);
-        float r = Mth.lerp(elevation, SUN_HIGHLIGHT_HORIZON_R, SUN_HIGHLIGHT_NOON_R);
-        float g = Mth.lerp(elevation, SUN_HIGHLIGHT_HORIZON_G, SUN_HIGHLIGHT_NOON_G);
-        float b = Mth.lerp(elevation, SUN_HIGHLIGHT_HORIZON_B, SUN_HIGHLIGHT_NOON_B);
-        return new float[]{r, g, b};
+        outRgb[0] = Mth.lerp(elevation, SUN_HIGHLIGHT_HORIZON_R, SUN_HIGHLIGHT_NOON_R);
+        outRgb[1] = Mth.lerp(elevation, SUN_HIGHLIGHT_HORIZON_G, SUN_HIGHLIGHT_NOON_G);
+        outRgb[2] = Mth.lerp(elevation, SUN_HIGHLIGHT_HORIZON_B, SUN_HIGHLIGHT_NOON_B);
     }
 
     /**
-     * Computes the continuous angular backlight scattering factor in {@code [0, 1]} matching {@code gradient_clouds.fsh}.
+     * Computes the golden-yellow sun highlight RGB color, warming slightly toward golden-amber near sunrise/sunset.
+     */
+    public static float[] sunHighlightColor(float sunDirY) {
+        float[] rgb = new float[3];
+        sunHighlightColor(sunDirY, rgb);
+        return rgb;
+    }
+
+    /**
+     * CPU mirror of the angular backlight scattering factor in {@code gradient_clouds.fsh}
+     * (keep powers {@code 5.0}, {@code 18.0} and weights {@code 0.60}, {@code 0.40} in sync with the fragment shader).
      */
     public static float celestialBacklightFactor(float alignmentDot) {
         if (alignmentDot <= 0.0F) {
@@ -196,8 +204,8 @@ public final class GradientCloudMath {
     }
 
     /**
-     * Computes the camera-relative vertical alpha fade multiplier in {@code [0, 1]}
-     * matching the fragment shader's gradient curve.
+     * CPU mirror of the camera-relative vertical alpha fade multiplier in {@code gradient_clouds.fsh}
+     * (keep constants {@code 5.0}, {@code 10.0}, {@code 40.0} in sync with the fragment shader).
      */
     public static float verticalFadeAlpha(float cloudLocalY, float playerRelY, float cloudThickness) {
         float fadeDirection = Mth.clamp((playerRelY + 5.0F) / 10.0F, 0.0F, 1.0F);
@@ -210,7 +218,7 @@ public final class GradientCloudMath {
     }
 
     /**
-     * Computes the horizon distance fade multiplier in {@code [0, 1]}.
+     * CPU mirror of the horizon distance fade multiplier in {@code gradient_clouds.fsh}.
      */
     public static float distanceFadeAlpha(float distance, float fadeStart, float fadeEnd) {
         float range = Math.max(fadeEnd - fadeStart, 1.0F);

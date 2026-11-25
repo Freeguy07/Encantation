@@ -130,4 +130,35 @@ class WeatherCloudCoverageTest {
         assertEquals(2, loaded.getStreakDays());
         assertEquals(5L, loaded.getLastStreakDay());
     }
+
+    @Test
+    void multiDaySkipPastExpiredOverrideIncludesOverrideDaysInStreak() {
+        DailyWeatherSavedData data = new DailyWeatherSavedData();
+        DailyWeatherManager.updateWeatherStreak(data, 0L, 1000L, WeatherType.RAIN, null);
+
+        // Schedule was CLEAR on days 1..3, but a RAIN override was active through day 2 (until tick 72000)
+        // and has just expired right before day 3 starts.
+        NavigableMap<Long, WeatherType> schedule = new TreeMap<>();
+        schedule.put(0L, WeatherType.CLEAR);
+        schedule.put(1L, WeatherType.CLEAR);
+        schedule.put(2L, WeatherType.CLEAR);
+        schedule.put(3L, WeatherType.RAIN);
+
+        // Clear override on savedData (simulating tickWeather clearing an expired override)
+        // while passing the pre-clear override state into updateWeatherStreak.
+        DailyWeatherManager.updateWeatherStreak(
+                data,
+                3L,
+                72000L,
+                WeatherType.RAIN,
+                schedule,
+                WeatherType.RAIN,
+                72000L
+        );
+
+        assertEquals(WeatherType.RAIN, data.getStreakWeather());
+        // Day 0 (RAIN) + Day 1 (override RAIN) + Day 2 (override RAIN) + Day 3 (RAIN) = 4 consecutive rain days
+        assertEquals(4, data.getStreakDays());
+        assertEquals(3L, data.getLastStreakDay());
+    }
 }

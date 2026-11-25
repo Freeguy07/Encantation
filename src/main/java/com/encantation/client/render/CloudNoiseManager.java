@@ -6,6 +6,7 @@ import com.encantation.weather.CloudNoiseType;
 import com.encantation.weather.WeatherCloudCoverage;
 import com.encantation.weather.WeatherType;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.util.Mth;
 
 import javax.annotation.Nullable;
 
@@ -15,7 +16,7 @@ import javax.annotation.Nullable;
  * as well as server-synced weather streak coverage.
  */
 public final class CloudNoiseManager {
-    private static volatile CloudNoiseSettings liveSettings = CloudNoiseSettings.defaultWithRandomSeed();
+    private static volatile CloudNoiseSettings liveSettings = CloudNoiseSettings.DEFAULT;
     private static volatile boolean liveNoiseEnabled = true;
     private static volatile boolean liveGradientEnabled = true;
     private static volatile boolean liveWeatherCoverageEnabled = true;
@@ -65,24 +66,6 @@ public final class CloudNoiseManager {
         return liveWeatherCoverageEnabled;
     }
 
-    public static boolean hasServerWeatherSync() {
-        return hasServerWeatherSync;
-    }
-
-    public static WeatherType getEffectiveWeatherType(@Nullable ClientLevel level) {
-        if (hasServerWeatherSync) {
-            return syncedWeather;
-        }
-        if (level != null) {
-            return WeatherType.fromFlags(level.isRaining(), level.isThundering());
-        }
-        return WeatherType.CLEAR;
-    }
-
-    public static int getEffectiveStreakDays() {
-        return hasServerWeatherSync ? syncedStreakDays : 1;
-    }
-
     public static double getEffectiveCoverage(@Nullable ClientLevel level) {
         ensureLoadedFromConfig();
         if (!liveWeatherCoverageEnabled) {
@@ -112,6 +95,7 @@ public final class CloudNoiseManager {
     }
 
     public static void setLiveSettings(CloudNoiseSettings settings) {
+        ensureLoadedFromConfig();
         if (settings != null && !settings.equals(liveSettings)) {
             liveSettings = settings;
             bumpVersion();
@@ -119,6 +103,7 @@ public final class CloudNoiseManager {
     }
 
     public static void setLiveNoiseEnabled(boolean enabled) {
+        ensureLoadedFromConfig();
         if (liveNoiseEnabled != enabled) {
             liveNoiseEnabled = enabled;
             bumpVersion();
@@ -126,6 +111,7 @@ public final class CloudNoiseManager {
     }
 
     public static void setLiveGradientEnabled(boolean enabled) {
+        ensureLoadedFromConfig();
         if (liveGradientEnabled != enabled) {
             liveGradientEnabled = enabled;
             bumpVersion();
@@ -143,14 +129,16 @@ public final class CloudNoiseManager {
     public static void setSyncedWeather(WeatherType weather, int streakDays, double coverage) {
         WeatherType safeWeather = weather != null ? weather : WeatherType.CLEAR;
         int safeDays = Math.max(1, streakDays);
-        double clampedCoverage = Math.max(CloudNoiseSettings.MIN_COVERAGE, Math.min(CloudNoiseSettings.MAX_COVERAGE, coverage));
+        double safeCoverage = Double.isFinite(coverage)
+                ? Mth.clamp(coverage, CloudNoiseSettings.MIN_COVERAGE, CloudNoiseSettings.MAX_COVERAGE)
+                : WeatherCloudCoverage.coverageFor(safeWeather, safeDays);
         boolean changed = !hasServerWeatherSync
                 || syncedWeather != safeWeather
                 || syncedStreakDays != safeDays
-                || Math.abs(syncedWeatherCoverage - clampedCoverage) > 1.0E-6D;
+                || Math.abs(syncedWeatherCoverage - safeCoverage) > 1.0E-6D;
         syncedWeather = safeWeather;
         syncedStreakDays = safeDays;
-        syncedWeatherCoverage = clampedCoverage;
+        syncedWeatherCoverage = safeCoverage;
         hasServerWeatherSync = true;
         if (changed && liveWeatherCoverageEnabled) {
             bumpVersion();
@@ -171,12 +159,6 @@ public final class CloudNoiseManager {
     public static void applyAndSave(CloudNoiseSettings settings) {
         setLiveSettings(settings);
         saveToConfig();
-    }
-
-    public static void applyPresetAndSave(CloudNoiseSettings.Preset preset) {
-        setLiveWeatherCoverageEnabled(false);
-        CloudNoiseSettings updated = preset.settingsPreservingSeed(getSettings().seed());
-        applyAndSave(updated);
     }
 
     public static long randomizeSeed(boolean save) {

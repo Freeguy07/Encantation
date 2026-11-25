@@ -15,11 +15,13 @@ public final class CloudNoiseGenerator {
     private static final long WARP_SEED_Z = 0x9E3779B97F4A7C15L;
     private static final long OCTAVE_SEED_STEP = 0x94D049BB133111EBL;
 
-    // 12 classic 3D gradient directions
+    // 16-entry padded 3D gradient table (12 cube edges + 4 symmetric regular-tetrahedron repeats)
+    // so gradient lookup uses a single '& 15' bitmask instead of 64-bit modulo.
     private static final int[][] GRAD3 = {
             {1, 1, 0}, {-1, 1, 0}, {1, -1, 0}, {-1, -1, 0},
             {1, 0, 1}, {-1, 0, 1}, {1, 0, -1}, {-1, 0, -1},
-            {0, 1, 1}, {0, -1, 1}, {0, 1, -1}, {0, -1, -1}
+            {0, 1, 1}, {0, -1, 1}, {0, 1, -1}, {0, -1, -1},
+            {1, 1, 0}, {-1, 1, 0}, {0, -1, 1}, {0, -1, -1}
     };
 
     private CloudNoiseGenerator() {
@@ -93,6 +95,83 @@ public final class CloudNoiseGenerator {
                 outGrid[rowOffset + lx] = sampleNormalized(settings, gx, gz, timeSlice) >= threshold;
             }
         }
+    }
+
+    /**
+     * Incrementally shifts a previously sampled occupancy grid from {@code (prevCenterCellX, prevCenterCellZ)}
+     * to {@code (centerCellX, centerCellZ)}, copying the overlapping region into {@code scratchGrid} and
+     * only sampling newly uncovered border cells.
+     *
+     * @return the grid containing the updated occupancy ({@code prevGrid} if unshifted, otherwise {@code scratchGrid}).
+     */
+    public static boolean[] shiftOccupancyGrid(
+            CloudNoiseSettings settings,
+            int prevCenterCellX,
+            int prevCenterCellZ,
+            int centerCellX,
+            int centerCellZ,
+            int radius,
+            double timeSlice,
+            boolean[] prevGrid,
+            boolean[] scratchGrid
+    ) {
+        int span = radius * 2 + 3;
+        int total = span * span;
+        if (prevGrid.length < total || scratchGrid.length < total) {
+            throw new IllegalArgumentException(
+                    "Occupancy grids too small: prev=" + prevGrid.length + ", scratch=" + scratchGrid.length + ", need=" + total
+            );
+        }
+
+        int shiftX = centerCellX - prevCenterCellX;
+        int shiftZ = centerCellZ - prevCenterCellZ;
+        if (shiftX == 0 && shiftZ == 0) {
+            return prevGrid;
+        }
+        if (Math.abs(shiftX) >= span || Math.abs(shiftZ) >= span) {
+            fillOccupancyGrid(settings, centerCellX, centerCellZ, radius, timeSlice, scratchGrid);
+            return scratchGrid;
+        }
+
+        double coverage = settings.coverage();
+        if (coverage <= CloudNoiseSettings.MIN_COVERAGE) {
+            java.util.Arrays.fill(scratchGrid, 0, total, false);
+            return scratchGrid;
+        }
+        if (coverage >= CloudNoiseSettings.MAX_COVERAGE) {
+            java.util.Arrays.fill(scratchGrid, 0, total, true);
+            return scratchGrid;
+        }
+
+        double threshold = coverageToThreshold(coverage);
+        int minX = centerCellX - radius - 1;
+        int minZ = centerCellZ - radius - 1;
+        int copyStartNew = Math.max(0, -shiftX);
+        int copyEndNew = Math.min(span, span - shiftX);
+        int copyLen = copyEndNew - copyStartNew;
+        int copyStartOld = copyStartNew + shiftX;
+
+        for (int lz = 0; lz < span; lz++) {
+            int gz = minZ + lz;
+            int rowOffset = lz * span;
+            int oldLz = lz + shiftZ;
+            if (oldLz < 0 || oldLz >= span) {
+                for (int lx = 0; lx < span; lx++) {
+                    scratchGrid[rowOffset + lx] = sampleNormalized(settings, minX + lx, gz, timeSlice) >= threshold;
+                }
+            } else {
+                for (int lx = 0; lx < copyStartNew; lx++) {
+                    scratchGrid[rowOffset + lx] = sampleNormalized(settings, minX + lx, gz, timeSlice) >= threshold;
+                }
+                if (copyLen > 0) {
+                    System.arraycopy(prevGrid, oldLz * span + copyStartOld, scratchGrid, rowOffset + copyStartNew, copyLen);
+                }
+                for (int lx = copyEndNew; lx < span; lx++) {
+                    scratchGrid[rowOffset + lx] = sampleNormalized(settings, minX + lx, gz, timeSlice) >= threshold;
+                }
+            }
+        }
+        return scratchGrid;
     }
 
     /**
@@ -313,8 +392,7 @@ public final class CloudNoiseGenerator {
     }
 
     private static int hash(int x, int y, int z, long seed) {
-        long h = hash64(x, y, z, seed);
-        return (int) Math.floorMod(h, GRAD3.length);
+        return (int) hash64(x, y, z, seed) & 15;
     }
 
     private static long hash64(int x, int y, int z, long seed) {

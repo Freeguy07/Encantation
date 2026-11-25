@@ -35,7 +35,7 @@ public enum CloudNoiseType {
 
     public static CloudNoiseType byName(String name) {
         if (name == null) {
-            return PERLIN;
+            return CloudNoiseSettings.DEFAULT_TYPE;
         }
         String normalized = name.trim().toLowerCase(Locale.ROOT);
         for (CloudNoiseType type : values()) {
@@ -43,6 +43,6 @@ public enum CloudNoiseType {
                 return type;
             }
         }
-        return PERLIN;
+        return CloudNoiseSettings.DEFAULT_TYPE;
     }
 }
