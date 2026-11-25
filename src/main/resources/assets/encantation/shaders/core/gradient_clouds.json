@@ -13,6 +13,11 @@
     { "name": "CloudFadeStart", "type": "float", "count": 1, "values": [ 192.0 ] },
     { "name": "CloudFadeEnd", "type": "float", "count": 1, "values": [ 576.0 ] },
     { "name": "VerticalGradientEnabled", "type": "float", "count": 1, "values": [ 1.0 ] },
-    { "name": "FogBlendAmount", "type": "float", "count": 1, "values": [ 0.5 ] }
+    { "name": "FogBlendAmount", "type": "float", "count": 1, "values": [ 0.5 ] },
+    { "name": "SunDirection", "type": "float", "count": 3, "values": [ 0.0, 1.0, 0.0 ] },
+    { "name": "SunHighlightStrength", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "MoonHighlightStrength", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "SunHighlightColor", "type": "float", "count": 3, "values": [ 1.0, 0.95, 0.78 ] },
+    { "name": "MoonHighlightColor", "type": "float", "count": 3, "values": [ 0.66, 0.82, 1.0 ] }
   ]
 }

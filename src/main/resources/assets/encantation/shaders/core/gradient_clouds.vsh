@@ -12,6 +12,7 @@ out float vertexDistance;
 out vec4 vertexColor;
 out float cloudLocalY;
 out float playerRelY;
+out vec3 worldRelPos;
 
 void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
@@ -22,4 +23,5 @@ void main() {
     vertexColor = Color;
     cloudLocalY = Position.y;
     playerRelY = relY;
+    worldRelPos = vec3(relXZ.x, relY, relXZ.y);
 }

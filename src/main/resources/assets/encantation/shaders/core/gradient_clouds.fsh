@@ -7,11 +7,17 @@ uniform float CloudFadeStart;
 uniform float CloudFadeEnd;
 uniform float VerticalGradientEnabled;
 uniform float FogBlendAmount;
+uniform vec3 SunDirection;
+uniform float SunHighlightStrength;
+uniform float MoonHighlightStrength;
+uniform vec3 SunHighlightColor;
+uniform vec3 MoonHighlightColor;
 
 in float vertexDistance;
 in vec4 vertexColor;
 in float cloudLocalY;
 in float playerRelY;
+in vec3 worldRelPos;
 
 out vec4 fragColor;
 
@@ -20,6 +26,43 @@ void main() {
 
     // Blend cloud RGB toward sky/fog color while preserving vertex alpha for smooth fade in/out
     color.rgb = mix(color.rgb, FogColor.rgb, clamp(FogBlendAmount, 0.0, 1.0));
+
+    // Backlight clouds when the sun (golden-yellow) or moon (silver-blue) passes behind them
+    float relLen = length(worldRelPos);
+    if (relLen > 0.0001) {
+        vec3 viewDir = worldRelPos / relLen;
+        float sunAlign = dot(viewDir, SunDirection);
+        float moonAlign = -sunAlign;
+
+        float sunStrength = clamp(SunHighlightStrength, 0.0, 1.0);
+        float totalGlow = 0.0;
+        if (sunStrength > 0.0001 && sunAlign > 0.0) {
+            float m = min(sunAlign, 1.0);
+            float wide = pow(m, 5.0);
+            float core = pow(m, 18.0);
+            float sunGlow = (wide * 0.60 + core * 0.40) * sunStrength;
+            color.rgb = mix(color.rgb, SunHighlightColor, sunGlow * 0.60);
+            color.rgb += SunHighlightColor * (core * sunStrength * 0.22);
+            totalGlow += sunGlow;
+        }
+
+        float moonStrength = clamp(MoonHighlightStrength, 0.0, 1.0);
+        if (moonStrength > 0.0001 && moonAlign > 0.0) {
+            float m = min(moonAlign, 1.0);
+            float wide = pow(m, 5.0);
+            float core = pow(m, 18.0);
+            float moonGlow = (wide * 0.60 + core * 0.40) * moonStrength;
+            color.rgb = mix(color.rgb, MoonHighlightColor, moonGlow * 0.62);
+            color.rgb += MoonHighlightColor * (core * moonStrength * 0.12);
+            totalGlow += moonGlow;
+        }
+
+        if (totalGlow > 0.0005) {
+            float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+            color.rgb += dither / 255.0;
+        }
+        color.rgb = clamp(color.rgb, 0.0, 1.0);
+    }
 
     // Smooth distance alpha fade-out toward the cloud horizon while keeping nearby clouds crisp
     float fadeRange = max(CloudFadeEnd - CloudFadeStart, 1.0);

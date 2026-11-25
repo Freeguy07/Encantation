@@ -43,6 +43,22 @@ public final class GradientCloudMath {
     public static final long HIGH_CLOUD_SEED_SALT = 0x5A3C9E1B7F2D4A85L;
     public static final int HIGH_CLOUD_TEXTURE_CELL_OFFSET = 64;
 
+    // Celestial cloud backlight highlight colors and curves
+    public static final float SUN_HIGHLIGHT_NOON_R = 1.0F;
+    public static final float SUN_HIGHLIGHT_NOON_G = 0.95F;
+    public static final float SUN_HIGHLIGHT_NOON_B = 0.78F;
+    public static final float SUN_HIGHLIGHT_HORIZON_R = 1.0F;
+    public static final float SUN_HIGHLIGHT_HORIZON_G = 0.85F;
+    public static final float SUN_HIGHLIGHT_HORIZON_B = 0.62F;
+    public static final float MOON_HIGHLIGHT_R = 0.66F;
+    public static final float MOON_HIGHLIGHT_G = 0.82F;
+    public static final float MOON_HIGHLIGHT_B = 1.0F;
+    public static final float MOON_HIGHLIGHT_MAX_STRENGTH = 0.70F;
+    public static final float CELESTIAL_HORIZON_FADE_MIN_Y = -0.15F;
+    public static final float CELESTIAL_HORIZON_FADE_MAX_Y = 0.10F;
+    public static final float CELESTIAL_WIDE_FALLOFF_POWER = 5.0F;
+    public static final float CELESTIAL_CORE_FALLOFF_POWER = 18.0F;
+
     private GradientCloudMath() {
     }
 
@@ -97,6 +113,86 @@ public final class GradientCloudMath {
     public static boolean drawHighLayerFirst(double camY, float primaryCloudHeight, float highCloudHeight) {
         double midpointY = ((double) primaryCloudHeight + (double) highCloudHeight) * 0.5D;
         return camY < midpointY;
+    }
+
+    /**
+     * Computes the world-space X component of the unit direction vector toward the sun,
+     * matching Minecraft's sky rotation ({@code RY(-90°) * RX(timeOfDay * 360°)} applied to {@code (0, 1, 0)}).
+     */
+    public static float sunDirX(float timeOfDay) {
+        return -Mth.sin(timeOfDay * Mth.TWO_PI);
+    }
+
+    /**
+     * Computes the world-space Y component of the unit direction vector toward the sun.
+     */
+    public static float sunDirY(float timeOfDay) {
+        return Mth.cos(timeOfDay * Mth.TWO_PI);
+    }
+
+    /**
+     * Smooth Hermite interpolation matching GLSL {@code smoothstep(edge0, edge1, x)}.
+     */
+    public static float smoothstep(float edge0, float edge1, float x) {
+        float denom = Math.max(edge1 - edge0, 1.0E-5F);
+        float t = Mth.clamp((x - edge0) / denom, 0.0F, 1.0F);
+        return t * t * (3.0F - 2.0F * t);
+    }
+
+    /**
+     * Computes smooth horizon visibility in {@code [0, 1]} for a celestial body with vertical direction {@code dirY}.
+     */
+    public static float celestialHorizonVisibility(float dirY) {
+        return smoothstep(CELESTIAL_HORIZON_FADE_MIN_Y, CELESTIAL_HORIZON_FADE_MAX_Y, dirY);
+    }
+
+    /**
+     * Computes overall sun cloud-backlight strength in {@code [0, 1]}.
+     */
+    public static float sunHighlightStrength(float timeOfDay, float rainLevel, boolean hasNormalSky) {
+        if (!hasNormalSky) {
+            return 0.0F;
+        }
+        float horizon = celestialHorizonVisibility(sunDirY(timeOfDay));
+        float weather = Mth.clamp(1.0F - rainLevel, 0.0F, 1.0F);
+        return horizon * weather;
+    }
+
+    /**
+     * Computes overall moon cloud-backlight strength in {@code [0, MOON_HIGHLIGHT_MAX_STRENGTH]}, subtly modulated by moon phase.
+     */
+    public static float moonHighlightStrength(float timeOfDay, float rainLevel, float moonBrightness, boolean hasNormalSky) {
+        if (!hasNormalSky) {
+            return 0.0F;
+        }
+        float horizon = celestialHorizonVisibility(-sunDirY(timeOfDay));
+        float weather = Mth.clamp(1.0F - rainLevel, 0.0F, 1.0F);
+        float phaseFactor = 0.45F + 0.55F * Mth.clamp(moonBrightness, 0.0F, 1.0F);
+        return horizon * weather * phaseFactor * MOON_HIGHLIGHT_MAX_STRENGTH;
+    }
+
+    /**
+     * Computes the golden-yellow sun highlight RGB color, warming slightly toward golden-amber near sunrise/sunset.
+     */
+    public static float[] sunHighlightColor(float sunDirY) {
+        float elevation = smoothstep(0.0F, 0.45F, sunDirY);
+        float r = Mth.lerp(elevation, SUN_HIGHLIGHT_HORIZON_R, SUN_HIGHLIGHT_NOON_R);
+        float g = Mth.lerp(elevation, SUN_HIGHLIGHT_HORIZON_G, SUN_HIGHLIGHT_NOON_G);
+        float b = Mth.lerp(elevation, SUN_HIGHLIGHT_HORIZON_B, SUN_HIGHLIGHT_NOON_B);
+        return new float[]{r, g, b};
+    }
+
+    /**
+     * Computes the continuous angular backlight scattering factor in {@code [0, 1]} matching {@code gradient_clouds.fsh}.
+     */
+    public static float celestialBacklightFactor(float alignmentDot) {
+        if (alignmentDot <= 0.0F) {
+            return 0.0F;
+        }
+        double aligned = Mth.clamp(alignmentDot, 0.0F, 1.0F);
+        double wide = Math.pow(aligned, CELESTIAL_WIDE_FALLOFF_POWER);
+        double core = Math.pow(aligned, CELESTIAL_CORE_FALLOFF_POWER);
+        return Mth.clamp((float) (wide * 0.60D + core * 0.40D), 0.0F, 1.0F);
     }
 
     /**

@@ -153,4 +153,76 @@ class GradientCloudMathTest {
         assertEquals(0.0D, GradientCloudMath.highCloudCoverage(-0.5D), 1.0e-6D);
         assertEquals(0.0D, GradientCloudMath.highCloudCoverage(Double.NaN), 1.0e-6D);
     }
+
+    @Test
+    void sunDirectionMatchesMinecraftSkyCycle() {
+        // Noon (timeOfDay == 0.0): sun straight overhead (+Y)
+        assertEquals(0.0F, GradientCloudMath.sunDirX(0.0F), EPS);
+        assertEquals(1.0F, GradientCloudMath.sunDirY(0.0F), EPS);
+
+        // Sunset (timeOfDay == 0.25): sun at West horizon (-X)
+        assertEquals(-1.0F, GradientCloudMath.sunDirX(0.25F), EPS);
+        assertEquals(0.0F, GradientCloudMath.sunDirY(0.25F), EPS);
+
+        // Midnight (timeOfDay == 0.5): sun straight below (-Y), moon overhead (+Y)
+        assertEquals(0.0F, GradientCloudMath.sunDirX(0.5F), EPS);
+        assertEquals(-1.0F, GradientCloudMath.sunDirY(0.5F), EPS);
+
+        // Sunrise (timeOfDay == 0.75): sun at East horizon (+X)
+        assertEquals(1.0F, GradientCloudMath.sunDirX(0.75F), EPS);
+        assertEquals(0.0F, GradientCloudMath.sunDirY(0.75F), EPS);
+    }
+
+    @Test
+    void celestialHighlightStrengthRespectsSkyHorizonWeatherAndMoonPhase() {
+        // Clear noon: full sun highlight, zero moon highlight
+        assertEquals(1.0F, GradientCloudMath.sunHighlightStrength(0.0F, 0.0F, true), EPS);
+        assertEquals(0.0F, GradientCloudMath.moonHighlightStrength(0.0F, 0.0F, 1.0F, true), EPS);
+
+        // Clear midnight: zero sun highlight, dimmer silver-blue moon highlight on full moon, softer on new moon
+        assertEquals(0.0F, GradientCloudMath.sunHighlightStrength(0.5F, 0.0F, true), EPS);
+        assertEquals(
+                GradientCloudMath.MOON_HIGHLIGHT_MAX_STRENGTH,
+                GradientCloudMath.moonHighlightStrength(0.5F, 0.0F, 1.0F, true),
+                EPS
+        );
+        float newMoonStrength = GradientCloudMath.moonHighlightStrength(0.5F, 0.0F, 0.0F, true);
+        assertTrue(newMoonStrength > 0.2F && newMoonStrength < GradientCloudMath.MOON_HIGHLIGHT_MAX_STRENGTH);
+
+        // Rain attenuates both sun and moon highlights smoothly to 0
+        assertEquals(0.5F, GradientCloudMath.sunHighlightStrength(0.0F, 0.5F, true), EPS);
+        assertEquals(0.0F, GradientCloudMath.sunHighlightStrength(0.0F, 1.0F, true), EPS);
+        assertEquals(0.0F, GradientCloudMath.moonHighlightStrength(0.5F, 1.0F, 1.0F, true), EPS);
+
+        // Non-normal skies (e.g., Nether/End) never highlight
+        assertEquals(0.0F, GradientCloudMath.sunHighlightStrength(0.0F, 0.0F, false), EPS);
+        assertEquals(0.0F, GradientCloudMath.moonHighlightStrength(0.5F, 0.0F, 1.0F, false), EPS);
+    }
+
+    @Test
+    void celestialHighlightColorsAndAngularCurveMatchDesign() {
+        // Sun highlight is a desaturated golden-yellow (R >= G > B), warming at horizon
+        float[] noonSun = GradientCloudMath.sunHighlightColor(1.0F);
+        float[] horizonSun = GradientCloudMath.sunHighlightColor(0.0F);
+        assertTrue(noonSun[0] >= noonSun[1] && noonSun[1] > noonSun[2]);
+        assertTrue(horizonSun[1] < noonSun[1] && horizonSun[2] < noonSun[2]);
+
+        // Moon highlight is silver-blue (B > G > R)
+        assertTrue(GradientCloudMath.MOON_HIGHLIGHT_B > GradientCloudMath.MOON_HIGHLIGHT_G);
+        assertTrue(GradientCloudMath.MOON_HIGHLIGHT_G > GradientCloudMath.MOON_HIGHLIGHT_R);
+
+        // Continuous scattering curve is 0 behind/perpendicular, strictly increasing across (0, 1], and peaks at 1.0
+        assertEquals(0.0F, GradientCloudMath.celestialBacklightFactor(-1.0F), EPS);
+        assertEquals(0.0F, GradientCloudMath.celestialBacklightFactor(0.0F), EPS);
+        float farHalo = GradientCloudMath.celestialBacklightFactor(0.50F);
+        float outerHalo = GradientCloudMath.celestialBacklightFactor(0.75F);
+        float midHalo = GradientCloudMath.celestialBacklightFactor(0.90F);
+        float inner = GradientCloudMath.celestialBacklightFactor(0.98F);
+        float peak = GradientCloudMath.celestialBacklightFactor(1.0F);
+        assertTrue(farHalo > 0.0F && farHalo < outerHalo);
+        assertTrue(outerHalo < midHalo);
+        assertTrue(midHalo < inner);
+        assertTrue(inner < peak);
+        assertEquals(1.0F, peak, EPS);
+    }
 }

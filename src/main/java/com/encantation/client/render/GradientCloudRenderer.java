@@ -18,6 +18,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceKey;
@@ -311,6 +312,45 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             Uniform fogBlendUniform = shader.getUniform("FogBlendAmount");
             if (fogBlendUniform != null) {
                 fogBlendUniform.set(fogBlend);
+            }
+
+            float timeOfDay = level.getTimeOfDay(partialTick);
+            float rainLevel = level.getRainLevel(partialTick);
+            boolean hasNormalSky = level.effects().skyType() == DimensionSpecialEffects.SkyType.NORMAL;
+            float sunDirX = GradientCloudMath.sunDirX(timeOfDay);
+            float sunDirY = GradientCloudMath.sunDirY(timeOfDay);
+            float sunHighlightStrength = GradientCloudMath.sunHighlightStrength(timeOfDay, rainLevel, hasNormalSky);
+            float moonHighlightStrength = GradientCloudMath.moonHighlightStrength(
+                    timeOfDay,
+                    rainLevel,
+                    level.getMoonBrightness(),
+                    hasNormalSky
+            );
+            float[] sunColor = GradientCloudMath.sunHighlightColor(sunDirY);
+
+            Uniform sunDirUniform = shader.getUniform("SunDirection");
+            if (sunDirUniform != null) {
+                sunDirUniform.set(sunDirX, sunDirY, 0.0F);
+            }
+            Uniform sunStrengthUniform = shader.getUniform("SunHighlightStrength");
+            if (sunStrengthUniform != null) {
+                sunStrengthUniform.set(sunHighlightStrength);
+            }
+            Uniform moonStrengthUniform = shader.getUniform("MoonHighlightStrength");
+            if (moonStrengthUniform != null) {
+                moonStrengthUniform.set(moonHighlightStrength);
+            }
+            Uniform sunColorUniform = shader.getUniform("SunHighlightColor");
+            if (sunColorUniform != null) {
+                sunColorUniform.set(sunColor[0], sunColor[1], sunColor[2]);
+            }
+            Uniform moonColorUniform = shader.getUniform("MoonHighlightColor");
+            if (moonColorUniform != null) {
+                moonColorUniform.set(
+                        GradientCloudMath.MOON_HIGHLIGHT_R,
+                        GradientCloudMath.MOON_HIGHLIGHT_G,
+                        GradientCloudMath.MOON_HIGHLIGHT_B
+                );
             }
 
             boolean drawHighFirst = GradientCloudMath.drawHighLayerFirst(camY, cloudHeight, highCloudHeight);
