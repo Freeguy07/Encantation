@@ -33,6 +33,9 @@ public final class EncantationConfig {
     public static final ModConfigSpec.DoubleValue CLOUD_NOISE_WARP;
     public static final ModConfigSpec.DoubleValue CLOUD_NOISE_MORPH_SPEED;
     public static final ModConfigSpec.LongValue CLOUD_NOISE_SEED;
+    public static final ModConfigSpec.BooleanValue REAL_CELESTIAL_STARS;
+    public static final ModConfigSpec.DoubleValue OBSERVER_LATITUDE;
+    public static final ModConfigSpec.DoubleValue OBSERVER_LONGITUDE;
     public static final ModConfigSpec.BooleanValue PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT;
     public static final ModConfigSpec.BooleanValue MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING;
 
@@ -49,6 +52,9 @@ public final class EncantationConfig {
     private static final boolean DEFAULT_GRADIENT_CLOUDS = true;
     private static final boolean DEFAULT_NOISE_CLOUDS = true;
     private static final boolean DEFAULT_WEATHER_CLOUD_COVERAGE = true;
+    private static final boolean DEFAULT_REAL_CELESTIAL_STARS = true;
+    private static final double DEFAULT_OBSERVER_LATITUDE = 40.0D;
+    private static final double DEFAULT_OBSERVER_LONGITUDE = 0.0D;
     private static final boolean DEFAULT_PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT = false;
 
     private static volatile Boolean serverSyncedRemoveShieldBlockDelay;
@@ -176,10 +182,26 @@ public final class EncantationConfig {
                 .defineInRange("morph_speed", CloudNoiseSettings.DEFAULT_MORPH_SPEED, CloudNoiseSettings.MIN_MORPH_SPEED, CloudNoiseSettings.MAX_MORPH_SPEED);
 
         CLOUD_NOISE_SEED = builder
-                .comment("Seed controlling the procedural cloud layout (randomized by default).")
-                .defineInRange("seed", CloudNoiseSettings.randomSeed(), Long.MIN_VALUE, Long.MAX_VALUE);
+                .comment("Seed controlling the procedural cloud layout.")
+                .defineInRange("seed", CloudNoiseSettings.DEFAULT_SEED, Long.MIN_VALUE, Long.MAX_VALUE);
 
         builder.pop();
+
+        builder.pop();
+
+        builder.comment("Celestial sphere and night sky settings").push("sky");
+
+        REAL_CELESTIAL_STARS = builder
+                .comment("If true, replaces vanilla random stars with real stars from the Yale Bright Star Catalog (BSC5), each rendered as an individual shimmering square.")
+                .define("real_celestial_stars", DEFAULT_REAL_CELESTIAL_STARS);
+
+        OBSERVER_LATITUDE = builder
+                .comment("Observer latitude in degrees (-90 = South Pole, 0 = Equator, +90 = North Pole). Controls the tilt of the celestial sphere and pole star altitude.")
+                .defineInRange("observer_latitude", DEFAULT_OBSERVER_LATITUDE, -90.0D, 90.0D);
+
+        OBSERVER_LONGITUDE = builder
+                .comment("Observer longitude in degrees (-180 West to +180 East). Rotates the celestial sphere to match your longitudinal sky.")
+                .defineInRange("observer_longitude", DEFAULT_OBSERVER_LONGITUDE, -180.0D, 180.0D);
 
         builder.pop();
 
@@ -344,6 +366,18 @@ public final class EncantationConfig {
         CLOUD_NOISE_MORPH_SPEED.set(settings.morphSpeed());
         CLOUD_NOISE_SEED.set(settings.seed());
         SPEC.save();
+    }
+
+    public static boolean getLocalRealCelestialStarsEnabled() {
+        return SPEC.isLoaded() ? REAL_CELESTIAL_STARS.get() : DEFAULT_REAL_CELESTIAL_STARS;
+    }
+
+    public static double getLocalObserverLatitude() {
+        return SPEC.isLoaded() ? OBSERVER_LATITUDE.get() : DEFAULT_OBSERVER_LATITUDE;
+    }
+
+    public static double getLocalObserverLongitude() {
+        return SPEC.isLoaded() ? OBSERVER_LONGITUDE.get() : DEFAULT_OBSERVER_LONGITUDE;
     }
 
     public static boolean getLocalPreventBedsFromSettingRespawnPoint() {

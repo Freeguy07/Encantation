@@ -5,6 +5,7 @@ import com.encantation.client.gui.EncantationConfigSectionScreen;
 import com.encantation.client.particle.BiomeRainSplashParticle;
 import com.encantation.client.particle.WetDropletParticle;
 import com.encantation.client.render.BiomeRainTextureManager;
+import com.encantation.client.render.CelestialStarRenderer;
 import com.encantation.client.render.CloudNoiseManager;
 import com.encantation.client.render.GradientCloudRenderer;
 import com.encantation.config.EncantationConfig;
@@ -74,6 +75,7 @@ public class EncantationClient {
     private static void onRegisterClientReloadListeners(RegisterClientReloadListenersEvent event) {
         event.registerReloadListener(BiomeRainTextureManager.INSTANCE);
         event.registerReloadListener(GradientCloudRenderer.INSTANCE);
+        event.registerReloadListener(CelestialStarRenderer.INSTANCE);
     }
 
     private static void onRegisterShaders(RegisterShadersEvent event) {
@@ -90,6 +92,20 @@ public class EncantationClient {
             Encantation.LOGGER.error("Failed to register gradient_clouds shader; falling back to vanilla clouds.", ex);
             GradientCloudRenderer.setShader(null);
         }
+
+        try {
+            event.registerShader(
+                    new ShaderInstance(
+                            event.getResourceProvider(),
+                            CelestialStarRenderer.SHADER_LOCATION,
+                            DefaultVertexFormat.POSITION_TEX_COLOR
+                    ),
+                    CelestialStarRenderer::setShader
+            );
+        } catch (IOException ex) {
+            Encantation.LOGGER.error("Failed to register celestial_stars shader; falling back to vanilla stars.", ex);
+            CelestialStarRenderer.setShader(null);
+        }
     }
 
     private static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
@@ -99,12 +115,14 @@ public class EncantationClient {
     private static void onConfigLoading(ModConfigEvent.Loading event) {
         if (event.getConfig().getSpec() == EncantationConfig.SPEC) {
             CloudNoiseManager.reloadFromConfig();
+            CelestialStarRenderer.reloadConfig();
         }
     }
 
     private static void onConfigReloading(ModConfigEvent.Reloading event) {
         if (event.getConfig().getSpec() == EncantationConfig.SPEC) {
             CloudNoiseManager.reloadFromConfig();
+            CelestialStarRenderer.reloadConfig();
         }
     }
 

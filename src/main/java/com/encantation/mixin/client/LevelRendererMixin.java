@@ -1,5 +1,6 @@
 package com.encantation.mixin.client;
 
+import com.encantation.client.render.CelestialStarRenderer;
 import com.encantation.client.render.CloudNoiseManager;
 import com.encantation.client.render.GradientCloudRenderer;
 import com.encantation.client.render.HighAltitudeWeatherRenderer;
@@ -9,10 +10,13 @@ import com.encantation.weather.HighAltitudeWeatherHelper;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexBuffer;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
@@ -22,9 +26,12 @@ import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import javax.annotation.Nullable;
 
 @Mixin(LevelRenderer.class)
 public abstract class LevelRendererMixin {
@@ -53,6 +60,17 @@ public abstract class LevelRendererMixin {
     @Shadow
     @Final
     private float[] rainSizeZ;
+
+    @Shadow
+    @Nullable
+    private VertexBuffer starBuffer;
+
+    @Unique
+    @Nullable
+    private Matrix4f encantation$skyFrustumMatrix;
+
+    @Unique
+    private float encantation$skyPartialTick;
 
     @Inject(
             method = "renderSnowAndRain",
@@ -142,9 +160,72 @@ public abstract class LevelRendererMixin {
         }
     }
 
+    @Inject(method = "renderSky", at = @At("HEAD"))
+    private void encantation$captureSkyRenderState(
+            Matrix4f frustumMatrix,
+            Matrix4f projectionMatrix,
+            float partialTick,
+            Camera camera,
+            boolean isFoggy,
+            Runnable skyFogSetup,
+            CallbackInfo ci
+    ) {
+        this.encantation$skyFrustumMatrix = frustumMatrix;
+        this.encantation$skyPartialTick = partialTick;
+    }
+
+    @Inject(method = "renderSky", at = @At("RETURN"))
+    private void encantation$clearSkyRenderState(
+            Matrix4f frustumMatrix,
+            Matrix4f projectionMatrix,
+            float partialTick,
+            Camera camera,
+            boolean isFoggy,
+            Runnable skyFogSetup,
+            CallbackInfo ci
+    ) {
+        this.encantation$skyFrustumMatrix = null;
+    }
+
+    @WrapOperation(
+            method = "renderSky",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/mojang/blaze3d/vertex/VertexBuffer;drawWithShader(Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lnet/minecraft/client/renderer/ShaderInstance;)V"
+            )
+    )
+    private void encantation$renderRealCelestialStars(
+            VertexBuffer instance,
+            Matrix4f modelViewMatrix,
+            Matrix4f projectionMatrix,
+            ShaderInstance shader,
+            Operation<Void> original
+    ) {
+        if (instance == this.starBuffer
+                && this.level != null
+                && this.encantation$skyFrustumMatrix != null
+                && CelestialStarRenderer.isEnabled()) {
+            float partialTick = this.encantation$skyPartialTick;
+            float starBrightness = this.level.getStarBrightness(partialTick) * (1.0F - this.level.getRainLevel(partialTick));
+            if (CelestialStarRenderer.render(
+                    this.level,
+                    this.encantation$skyFrustumMatrix,
+                    projectionMatrix,
+                    partialTick,
+                    starBrightness
+            )) {
+                return;
+            }
+            // Restore vanilla star buffer binding if custom starfield fell back
+            instance.bind();
+        }
+        original.call(instance, modelViewMatrix, projectionMatrix, shader);
+    }
+
     @Inject(method = "close", at = @At("TAIL"))
     private void encantation$closeGradientCloudBuffer(CallbackInfo ci) {
         GradientCloudRenderer.closeBuffer();
+        CelestialStarRenderer.closeBuffer();
     }
 
     @WrapOperation(
