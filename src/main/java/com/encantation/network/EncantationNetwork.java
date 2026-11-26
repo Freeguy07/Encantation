@@ -1,5 +1,6 @@
 package com.encantation.network;
 
+import com.encantation.bloodmoon.BloodMoonManager;
 import com.encantation.config.EncantationConfig;
 import com.encantation.weather.DailyWeatherManager;
 import com.encantation.weather.WeatherType;
@@ -16,7 +17,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 public final class EncantationNetwork {
-    private static final String PROTOCOL_VERSION = "5";
+    private static final String PROTOCOL_VERSION = "7";
 
     private EncantationNetwork() {
     }
@@ -39,6 +40,11 @@ public final class EncantationNetwork {
                 SyncWeatherCloudPayload.STREAM_CODEC,
                 SyncWeatherCloudPayload::handleClient
         );
+        registrar.playToClient(
+                SyncBloodMoonPayload.TYPE,
+                SyncBloodMoonPayload.STREAM_CODEC,
+                SyncBloodMoonPayload::handleClient
+        );
     }
 
     private static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
@@ -48,6 +54,7 @@ public final class EncantationNetwork {
             if (server != null) {
                 ServerLevel overworld = server.overworld();
                 sendWeatherCloudToPlayer(serverPlayer, DailyWeatherManager.getWeatherCloudSnapshot(overworld));
+                sendBloodMoonToPlayer(serverPlayer, BloodMoonManager.getSyncSnapshot(overworld));
             }
         }
     }
@@ -68,13 +75,23 @@ public final class EncantationNetwork {
         });
     }
 
-    public static void broadcastWeatherCloud(MinecraftServer server, WeatherType weather, int streakDays) {
+    public static void broadcastWeatherCloud(MinecraftServer server, WeatherType weather) {
         if (server == null) {
             return;
         }
-        SyncWeatherCloudPayload payload = SyncWeatherCloudPayload.of(weather, streakDays);
+        SyncWeatherCloudPayload payload = SyncWeatherCloudPayload.of(weather);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             sendWeatherCloudToPlayer(player, payload);
+        }
+    }
+
+    public static void broadcastBloodMoon(MinecraftServer server, long day, boolean bloodMoonDay) {
+        if (server == null) {
+            return;
+        }
+        SyncBloodMoonPayload payload = new SyncBloodMoonPayload(day, bloodMoonDay);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            sendBloodMoonToPlayer(player, payload);
         }
     }
 
@@ -86,6 +103,12 @@ public final class EncantationNetwork {
 
     private static void sendWeatherCloudToPlayer(ServerPlayer player, SyncWeatherCloudPayload payload) {
         if (player.connection != null && player.connection.hasChannel(SyncWeatherCloudPayload.TYPE)) {
+            PacketDistributor.sendToPlayer(player, payload);
+        }
+    }
+
+    private static void sendBloodMoonToPlayer(ServerPlayer player, SyncBloodMoonPayload payload) {
+        if (player.connection != null && player.connection.hasChannel(SyncBloodMoonPayload.TYPE)) {
             PacketDistributor.sendToPlayer(player, payload);
         }
     }

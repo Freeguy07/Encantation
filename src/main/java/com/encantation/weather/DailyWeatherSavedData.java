@@ -23,9 +23,9 @@ public final class DailyWeatherSavedData extends SavedData {
     private static final String TAG_WEATHER = "Weather";
     private static final String TAG_OVERRIDE_WEATHER = "OverrideWeather";
     private static final String TAG_OVERRIDE_UNTIL_DAY_TIME = "OverrideUntilDayTime";
-    private static final String TAG_STREAK_WEATHER = "StreakWeather";
-    private static final String TAG_STREAK_DAYS = "StreakDays";
-    private static final String TAG_LAST_STREAK_DAY = "LastStreakDay";
+    private static final String TAG_ACTIVE_WEATHER = "ActiveWeather";
+    // Legacy NBT key retained for backward-compatible world loading.
+    private static final String LEGACY_TAG_STREAK_WEATHER = "StreakWeather";
 
     private static final SavedData.Factory<DailyWeatherSavedData> FACTORY =
             new SavedData.Factory<>(DailyWeatherSavedData::new, DailyWeatherSavedData::load);
@@ -36,9 +36,7 @@ public final class DailyWeatherSavedData extends SavedData {
     private WeatherType overrideWeather;
     private long overrideUntilDayTime = Long.MIN_VALUE;
     @Nullable
-    private WeatherType streakWeather;
-    private int streakDays;
-    private long lastStreakDay = Long.MIN_VALUE;
+    private WeatherType activeWeather;
 
     // Transient per-session tick cache (not persisted to NBT)
     private long lastEnsuredDay = Long.MIN_VALUE;
@@ -48,7 +46,6 @@ public final class DailyWeatherSavedData extends SavedData {
     private long lastAppliedUntilDayTime = Long.MIN_VALUE;
     @Nullable
     private WeatherType lastBroadcastWeather;
-    private int lastBroadcastStreakDays = -1;
 
     DailyWeatherSavedData() {
     }
@@ -86,12 +83,10 @@ public final class DailyWeatherSavedData extends SavedData {
             data.overrideUntilDayTime = tag.getLong(TAG_OVERRIDE_UNTIL_DAY_TIME);
         }
 
-        if (tag.contains(TAG_STREAK_WEATHER, Tag.TAG_INT)
-                && tag.contains(TAG_STREAK_DAYS, Tag.TAG_INT)
-                && tag.contains(TAG_LAST_STREAK_DAY, Tag.TAG_LONG)) {
-            data.streakWeather = WeatherType.byId(tag.getInt(TAG_STREAK_WEATHER));
-            data.streakDays = Math.max(1, tag.getInt(TAG_STREAK_DAYS));
-            data.lastStreakDay = tag.getLong(TAG_LAST_STREAK_DAY);
+        if (tag.contains(TAG_ACTIVE_WEATHER, Tag.TAG_INT)) {
+            data.activeWeather = WeatherType.byId(tag.getInt(TAG_ACTIVE_WEATHER));
+        } else if (tag.contains(LEGACY_TAG_STREAK_WEATHER, Tag.TAG_INT)) {
+            data.activeWeather = WeatherType.byId(tag.getInt(LEGACY_TAG_STREAK_WEATHER));
         }
 
         return data;
@@ -116,10 +111,8 @@ public final class DailyWeatherSavedData extends SavedData {
             tag.putLong(TAG_OVERRIDE_UNTIL_DAY_TIME, this.overrideUntilDayTime);
         }
 
-        if (this.streakWeather != null && this.streakDays > 0 && this.lastStreakDay != Long.MIN_VALUE) {
-            tag.putInt(TAG_STREAK_WEATHER, this.streakWeather.id());
-            tag.putInt(TAG_STREAK_DAYS, this.streakDays);
-            tag.putLong(TAG_LAST_STREAK_DAY, this.lastStreakDay);
+        if (this.activeWeather != null) {
+            tag.putInt(TAG_ACTIVE_WEATHER, this.activeWeather.id());
         }
 
         return tag;
@@ -236,34 +229,22 @@ public final class DailyWeatherSavedData extends SavedData {
     }
 
     @Nullable
-    public WeatherType getStreakWeather() {
-        return this.streakWeather;
+    public WeatherType getActiveWeather() {
+        return this.activeWeather;
     }
 
-    public int getStreakDays() {
-        return this.streakDays;
-    }
-
-    public long getLastStreakDay() {
-        return this.lastStreakDay;
-    }
-
-    public void setStreakState(WeatherType weather, int days, long dayIndex) {
-        int clampedDays = Math.max(1, days);
-        if (this.streakWeather != weather || this.streakDays != clampedDays || this.lastStreakDay != dayIndex) {
-            this.streakWeather = weather;
-            this.streakDays = clampedDays;
-            this.lastStreakDay = dayIndex;
+    public void setActiveWeather(WeatherType weather) {
+        if (weather != null && this.activeWeather != weather) {
+            this.activeWeather = weather;
             this.setDirty();
         }
     }
 
-    public boolean needsCloudBroadcast(WeatherType weather, int streakDays) {
+    public boolean needsCloudBroadcast(WeatherType weather) {
         return this.lastBroadcastWeather != weather;
     }
 
-    public void markCloudBroadcast(WeatherType weather, int streakDays) {
+    public void markCloudBroadcast(WeatherType weather) {
         this.lastBroadcastWeather = weather;
-        this.lastBroadcastStreakDays = streakDays;
     }
 }

@@ -67,6 +67,9 @@ public abstract class ServerLevelMixin {
             return;
         }
         original.call(instance);
+        if (instance.dimension() == Level.OVERWORLD) {
+            DailyWeatherManager.onVanillaWeatherReset(instance);
+        }
     }
 
     @Inject(method = "setWeatherParameters", at = @At("HEAD"))

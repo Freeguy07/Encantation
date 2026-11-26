@@ -6,14 +6,16 @@ import com.encantation.weather.CloudNoiseType;
 import com.encantation.weather.WeatherCloudCoverage;
 import com.encantation.weather.WeatherType;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
 
 import javax.annotation.Nullable;
 
 /**
  * Holds live client-side cloud noise settings for instant in-game previewing,
  * synced with {@link EncantationConfig} for persistence and disk reload,
- * as well as server-synced weather streak coverage.
+ * as well as server-synced Overworld weather cloud coverage.
  */
 public final class CloudNoiseManager {
     private static volatile CloudNoiseSettings liveSettings = CloudNoiseSettings.DEFAULT;
@@ -24,7 +26,6 @@ public final class CloudNoiseManager {
     private static volatile long version = 1L;
 
     private static volatile WeatherType syncedWeather = WeatherType.CLEAR;
-    private static volatile int syncedStreakDays = 1;
     private static volatile double syncedWeatherCoverage = WeatherCloudCoverage.CLEAR_BASE_COVERAGE;
     private static volatile boolean hasServerWeatherSync;
 
@@ -66,12 +67,28 @@ public final class CloudNoiseManager {
         return liveWeatherCoverageEnabled;
     }
 
+    static boolean shouldUseSyncedOverworldWeather(@Nullable ResourceKey<Level> dimension) {
+        return hasServerWeatherSync && (dimension == null || dimension == Level.OVERWORLD);
+    }
+
+    public static WeatherType getEffectiveWeather(@Nullable ClientLevel level) {
+        ResourceKey<Level> dimension = level != null ? level.dimension() : null;
+        if (shouldUseSyncedOverworldWeather(dimension)) {
+            return syncedWeather;
+        }
+        if (level != null) {
+            return WeatherType.fromFlags(level.isRaining(), level.isThundering());
+        }
+        return WeatherType.CLEAR;
+    }
+
     public static double getEffectiveCoverage(@Nullable ClientLevel level) {
         ensureLoadedFromConfig();
         if (!liveWeatherCoverageEnabled) {
             return liveSettings.coverage();
         }
-        if (hasServerWeatherSync) {
+        ResourceKey<Level> dimension = level != null ? level.dimension() : null;
+        if (shouldUseSyncedOverworldWeather(dimension)) {
             return syncedWeatherCoverage;
         }
         if (level != null) {
@@ -126,9 +143,8 @@ public final class CloudNoiseManager {
         }
     }
 
-    public static void setSyncedWeather(WeatherType weather, int streakDays, double coverage) {
+    public static void setSyncedWeather(WeatherType weather, double coverage) {
         WeatherType safeWeather = weather != null ? weather : WeatherType.CLEAR;
-        int safeDays = Math.max(1, streakDays);
         double safeCoverage = Double.isFinite(coverage)
                 ? Mth.clamp(coverage, CloudNoiseSettings.MIN_COVERAGE, CloudNoiseSettings.MAX_COVERAGE)
                 : WeatherCloudCoverage.coverageFor(safeWeather);
@@ -136,7 +152,6 @@ public final class CloudNoiseManager {
                 || syncedWeather != safeWeather
                 || Math.abs(syncedWeatherCoverage - safeCoverage) > 1.0E-6D;
         syncedWeather = safeWeather;
-        syncedStreakDays = safeDays;
         syncedWeatherCoverage = safeCoverage;
         hasServerWeatherSync = true;
         if (changed && liveWeatherCoverageEnabled) {
@@ -148,7 +163,6 @@ public final class CloudNoiseManager {
         boolean hadSync = hasServerWeatherSync;
         hasServerWeatherSync = false;
         syncedWeather = WeatherType.CLEAR;
-        syncedStreakDays = 1;
         syncedWeatherCoverage = WeatherCloudCoverage.CLEAR_BASE_COVERAGE;
         if (hadSync && liveWeatherCoverageEnabled) {
             bumpVersion();

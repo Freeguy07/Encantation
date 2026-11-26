@@ -15,6 +15,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.FluidState;
@@ -311,17 +312,17 @@ public final class WetnessHelper {
         return entity.getData(ModAttachments.EXTINGUISH_GRACE_TICK) == entity.tickCount;
     }
 
-    public static boolean isInColdBiome(LivingEntity entity) {
+    public static boolean isInSnowyBiome(LivingEntity entity) {
         BlockPos pos = entity.blockPosition();
         var biome = entity.level().getBiome(pos);
-        return biome.is(Tags.Biomes.IS_COLD) || biome.value().coldEnoughToSnow(pos);
+        return biome.value().getPrecipitationAt(pos) == Biome.Precipitation.SNOW;
     }
 
     public static boolean isFreezingFromWetness(LivingEntity entity) {
         if (!isWet(entity) || !entity.canFreeze()) {
             return false;
         }
-        if (!isInColdBiome(entity)) {
+        if (!isInSnowyBiome(entity)) {
             return false;
         }
         return !isNearActiveDryingBlock(entity);

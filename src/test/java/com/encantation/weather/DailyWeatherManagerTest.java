@@ -231,7 +231,7 @@ class DailyWeatherManagerTest {
         DailyWeatherSavedData data = new DailyWeatherSavedData();
         data.putScheduledWeather(1L, WeatherType.SUNNY);
         data.setLastProcessedDay(1L);
-        data.setStreakState(WeatherType.SUNNY, 1, 1L);
+        data.setActiveWeather(WeatherType.SUNNY);
         data.setDirty(false);
 
         DailyWeatherManager.ForecastSnapshot snapshot = DailyWeatherManager.buildReadOnlyForecast(
@@ -246,6 +246,60 @@ class DailyWeatherManagerTest {
 
         assertEquals(WeatherType.SUNNY, snapshot.actualToday());
         assertFalse(data.isDirty());
+    }
+
+    @Test
+    void syncedCloudWeatherRespectsAndExpiresCustomDryOverrides() {
+        // Case A: daily weather cycle disabled -> /weather sunny expires back to CLEAR
+        DailyWeatherSavedData disabledCycleData = new DailyWeatherSavedData();
+        disabledCycleData.setOverride(WeatherType.SUNNY, 2000L);
+
+        assertEquals(
+                WeatherType.SUNNY,
+                DailyWeatherManager.resolveSyncedCloudWeather(disabledCycleData, 1500L, 0L, WeatherType.CLEAR, false)
+        );
+        assertEquals(
+                WeatherType.CLEAR,
+                DailyWeatherManager.resolveSyncedCloudWeather(disabledCycleData, 2000L, 0L, WeatherType.CLEAR, false)
+        );
+        assertNull(disabledCycleData.getOverrideWeather());
+
+        // Case B: daily weather cycle enabled (doWeatherCycle=false) -> /weather cloudy expires back to scheduled SUNNY
+        DailyWeatherSavedData pausedCycleData = new DailyWeatherSavedData();
+        pausedCycleData.putScheduledWeather(1L, WeatherType.SUNNY);
+        pausedCycleData.setOverride(WeatherType.CLOUDY, DailyWeatherManager.TICKS_PER_DAY + 1000L);
+
+        assertEquals(
+                WeatherType.CLOUDY,
+                DailyWeatherManager.resolveSyncedCloudWeather(pausedCycleData, DailyWeatherManager.TICKS_PER_DAY + 500L, 1L, WeatherType.CLEAR, true)
+        );
+        assertEquals(
+                WeatherType.SUNNY,
+                DailyWeatherManager.resolveSyncedCloudWeather(pausedCycleData, DailyWeatherManager.TICKS_PER_DAY + 1000L, 1L, WeatherType.CLEAR, true)
+        );
+        assertNull(pausedCycleData.getOverrideWeather());
+
+        // Case C: rain immediately overrides and clears stale dry override
+        DailyWeatherSavedData rainData = new DailyWeatherSavedData();
+        rainData.setOverride(WeatherType.SUNNY, 5000L);
+        assertEquals(
+                WeatherType.RAIN,
+                DailyWeatherManager.resolveSyncedCloudWeather(rainData, 1000L, 0L, WeatherType.RAIN, false)
+        );
+        assertNull(rainData.getOverrideWeather());
+    }
+
+    @Test
+    void externalWeatherHookSuppressionIsReentrant() {
+        assertFalse(DailyWeatherManager.isSuppressingExternalWeatherHook());
+        DailyWeatherManager.pushExternalWeatherHookSuppression();
+        assertTrue(DailyWeatherManager.isSuppressingExternalWeatherHook());
+        DailyWeatherManager.pushExternalWeatherHookSuppression();
+        assertTrue(DailyWeatherManager.isSuppressingExternalWeatherHook());
+        DailyWeatherManager.popExternalWeatherHookSuppression();
+        assertTrue(DailyWeatherManager.isSuppressingExternalWeatherHook());
+        DailyWeatherManager.popExternalWeatherHookSuppression();
+        assertFalse(DailyWeatherManager.isSuppressingExternalWeatherHook());
     }
 
     @Test

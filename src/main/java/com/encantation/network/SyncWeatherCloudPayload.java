@@ -13,11 +13,10 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import javax.annotation.Nullable;
 
 /**
- * Syncs the Overworld's current weather type, consecutive-day streak, and target cloud coverage to clients.
+ * Syncs the Overworld's current weather type and target cloud coverage to clients.
  */
 public record SyncWeatherCloudPayload(
         int weatherId,
-        int streakDays,
         double coverage
 ) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<SyncWeatherCloudPayload> TYPE =
@@ -26,8 +25,6 @@ public record SyncWeatherCloudPayload(
     public static final StreamCodec<ByteBuf, SyncWeatherCloudPayload> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_INT,
             SyncWeatherCloudPayload::weatherId,
-            ByteBufCodecs.VAR_INT,
-            SyncWeatherCloudPayload::streakDays,
             ByteBufCodecs.DOUBLE,
             SyncWeatherCloudPayload::coverage,
             SyncWeatherCloudPayload::new
@@ -35,7 +32,7 @@ public record SyncWeatherCloudPayload(
 
     @FunctionalInterface
     public interface ClientHandler {
-        void onWeatherCloudSync(WeatherType weather, int streakDays, double coverage);
+        void onWeatherCloudSync(WeatherType weather, double coverage);
     }
 
     @Nullable
@@ -45,13 +42,11 @@ public record SyncWeatherCloudPayload(
         clientHandler = handler;
     }
 
-    public static SyncWeatherCloudPayload of(WeatherType weather, int streakDays) {
+    public static SyncWeatherCloudPayload of(WeatherType weather) {
         WeatherType safeWeather = weather != null ? weather : WeatherType.CLEAR;
-        int safeDays = Math.max(1, streakDays);
         return new SyncWeatherCloudPayload(
                 safeWeather.id(),
-                safeDays,
-                WeatherCloudCoverage.coverageFor(safeWeather, safeDays)
+                WeatherCloudCoverage.coverageFor(safeWeather)
         );
     }
 
@@ -61,9 +56,8 @@ public record SyncWeatherCloudPayload(
             return;
         }
         WeatherType weather = WeatherType.byId(payload.weatherId());
-        int safeDays = Math.max(1, payload.streakDays());
         double coverage = payload.coverage();
-        context.enqueueWork(() -> handler.onWeatherCloudSync(weather, safeDays, coverage));
+        context.enqueueWork(() -> handler.onWeatherCloudSync(weather, coverage));
     }
 
     @Override

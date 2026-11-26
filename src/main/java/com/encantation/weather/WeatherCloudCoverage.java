@@ -25,7 +25,7 @@ public final class WeatherCloudCoverage {
      * Returns exact cloud coverage for the given weather type.
      */
     public static double coverageFor(WeatherType weather) {
-        if (weather == null || weather == WeatherType.CLEAR) {
+        if (weather == null) {
             return CLEAR_BASE_COVERAGE;
         }
         return switch (weather) {
@@ -35,12 +35,5 @@ public final class WeatherCloudCoverage {
             case RAIN -> RAIN_BASE_COVERAGE;
             case THUNDER -> THUNDER_BASE_COVERAGE;
         };
-    }
-
-    /**
-     * Returns exact cloud coverage for the given weather type (consecutive days do not alter coverage).
-     */
-    public static double coverageFor(WeatherType weather, int consecutiveDays) {
-        return coverageFor(weather);
     }
 }
