@@ -51,6 +51,9 @@ public final class GradientCloudMath {
     public static final float MOON_HIGHLIGHT_R = 0.66F;
     public static final float MOON_HIGHLIGHT_G = 0.82F;
     public static final float MOON_HIGHLIGHT_B = 1.0F;
+    public static final float BLOOD_MOON_HIGHLIGHT_R = 1.0F;
+    public static final float BLOOD_MOON_HIGHLIGHT_G = 0.18F;
+    public static final float BLOOD_MOON_HIGHLIGHT_B = 0.14F;
     public static final float MOON_HIGHLIGHT_MAX_STRENGTH = 0.70F;
     public static final float CELESTIAL_HORIZON_FADE_MIN_Y = -0.15F;
     public static final float CELESTIAL_HORIZON_FADE_MAX_Y = 0.10F;
@@ -186,6 +189,26 @@ public final class GradientCloudMath {
     public static float[] sunHighlightColor(float sunDirY) {
         float[] rgb = new float[3];
         sunHighlightColor(sunDirY, rgb);
+        return rgb;
+    }
+
+    /**
+     * Computes the moon highlight RGB color into {@code outRgb} (length >= 3) without heap allocation,
+     * smoothly transitioning from silver-blue to crimson red as Blood Moon intensity increases.
+     */
+    public static void moonHighlightColor(float bloodMoonIntensity, float[] outRgb) {
+        float t = Mth.clamp(bloodMoonIntensity, 0.0F, 1.0F);
+        outRgb[0] = Mth.lerp(t, MOON_HIGHLIGHT_R, BLOOD_MOON_HIGHLIGHT_R);
+        outRgb[1] = Mth.lerp(t, MOON_HIGHLIGHT_G, BLOOD_MOON_HIGHLIGHT_G);
+        outRgb[2] = Mth.lerp(t, MOON_HIGHLIGHT_B, BLOOD_MOON_HIGHLIGHT_B);
+    }
+
+    /**
+     * Computes the moon highlight RGB color, transitioning from silver-blue to crimson red during a Blood Moon.
+     */
+    public static float[] moonHighlightColor(float bloodMoonIntensity) {
+        float[] rgb = new float[3];
+        moonHighlightColor(bloodMoonIntensity, rgb);
         return rgb;
     }
 

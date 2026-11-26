@@ -249,4 +249,36 @@ class GradientCloudMathTest {
             assertEquals(allocated[2], scratch[2], EPS);
         }
     }
+
+    @Test
+    void moonHighlightColorTransitionsToRedDuringBloodMoon() {
+        float[] normal = GradientCloudMath.moonHighlightColor(0.0F);
+        assertEquals(GradientCloudMath.MOON_HIGHLIGHT_R, normal[0], EPS);
+        assertEquals(GradientCloudMath.MOON_HIGHLIGHT_G, normal[1], EPS);
+        assertEquals(GradientCloudMath.MOON_HIGHLIGHT_B, normal[2], EPS);
+
+        float[] blood = GradientCloudMath.moonHighlightColor(1.0F);
+        assertEquals(GradientCloudMath.BLOOD_MOON_HIGHLIGHT_R, blood[0], EPS);
+        assertEquals(GradientCloudMath.BLOOD_MOON_HIGHLIGHT_G, blood[1], EPS);
+        assertEquals(GradientCloudMath.BLOOD_MOON_HIGHLIGHT_B, blood[2], EPS);
+        assertTrue(blood[0] > blood[1] && blood[0] > blood[2]);
+
+        float[] mid = GradientCloudMath.moonHighlightColor(0.5F);
+        assertEquals((normal[0] + blood[0]) * 0.5F, mid[0], EPS);
+        assertEquals((normal[1] + blood[1]) * 0.5F, mid[1], EPS);
+        assertEquals((normal[2] + blood[2]) * 0.5F, mid[2], EPS);
+
+        // Out-of-range intensities clamp safely to [0, 1]
+        float[] under = GradientCloudMath.moonHighlightColor(-1.0F);
+        float[] over = GradientCloudMath.moonHighlightColor(2.0F);
+        assertEquals(normal[0], under[0], EPS);
+        assertEquals(blood[0], over[0], EPS);
+
+        float[] scratch = new float[3];
+        GradientCloudMath.moonHighlightColor(0.75F, scratch);
+        float[] allocated = GradientCloudMath.moonHighlightColor(0.75F);
+        assertEquals(allocated[0], scratch[0], EPS);
+        assertEquals(allocated[1], scratch[1], EPS);
+        assertEquals(allocated[2], scratch[2], EPS);
+    }
 }

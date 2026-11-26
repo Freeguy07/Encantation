@@ -1,6 +1,7 @@
 package com.encantation.client.render;
 
 import com.encantation.Encantation;
+import com.encantation.bloodmoon.BloodMoonManager;
 import com.encantation.weather.CloudNoiseGenerator;
 import com.encantation.weather.CloudNoiseSettings;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -63,6 +64,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
 
     private long lastFrameNanos;
     private final float[] sunColorScratch = new float[3];
+    private final float[] moonColorScratch = new float[3];
     private final CloudLayer primaryLayer = new CloudLayer(1.0F, 1.0F, false, 0, 0);
     private final CloudLayer highLayer = new CloudLayer(
             GradientCloudMath.HIGH_CLOUD_SPEED_MULTIPLIER,
@@ -319,16 +321,19 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             float timeOfDay = level.getTimeOfDay(partialTick);
             float rainLevel = level.getRainLevel(partialTick);
             boolean hasNormalSky = level.effects().skyType() == DimensionSpecialEffects.SkyType.NORMAL;
+            float bloodMoonIntensity = BloodMoonManager.getClientIntensity(level, partialTick);
+            float effectiveMoonBrightness = Mth.lerp(bloodMoonIntensity, level.getMoonBrightness(), 1.0F);
             float sunDirX = GradientCloudMath.sunDirX(timeOfDay);
             float sunDirY = GradientCloudMath.sunDirY(timeOfDay);
             float sunHighlightStrength = GradientCloudMath.sunHighlightStrength(timeOfDay, rainLevel, hasNormalSky);
             float moonHighlightStrength = GradientCloudMath.moonHighlightStrength(
                     timeOfDay,
                     rainLevel,
-                    level.getMoonBrightness(),
+                    effectiveMoonBrightness,
                     hasNormalSky
             );
             GradientCloudMath.sunHighlightColor(sunDirY, this.sunColorScratch);
+            GradientCloudMath.moonHighlightColor(bloodMoonIntensity, this.moonColorScratch);
 
             if (uniforms.sunDirection != null) {
                 uniforms.sunDirection.set(sunDirX, sunDirY, 0.0F);
@@ -343,11 +348,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 uniforms.sunHighlightColor.set(this.sunColorScratch[0], this.sunColorScratch[1], this.sunColorScratch[2]);
             }
             if (uniforms.moonHighlightColor != null) {
-                uniforms.moonHighlightColor.set(
-                        GradientCloudMath.MOON_HIGHLIGHT_R,
-                        GradientCloudMath.MOON_HIGHLIGHT_G,
-                        GradientCloudMath.MOON_HIGHLIGHT_B
-                );
+                uniforms.moonHighlightColor.set(this.moonColorScratch[0], this.moonColorScratch[1], this.moonColorScratch[2]);
             }
 
             boolean drawHighFirst = GradientCloudMath.drawHighLayerFirst(camY, cloudHeight, highCloudHeight);
