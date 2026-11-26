@@ -1,0 +1,10 @@
+{
+  "vertex": "encantation:gamma_blit",
+  "fragment": "encantation:gamma_blit",
+  "samplers": [
+    { "name": "DiffuseSampler" }
+  ],
+  "uniforms": [
+    { "name": "GammaExponent", "type": "float", "count": 1, "values": [ 1.0 ] }
+  ]
+}

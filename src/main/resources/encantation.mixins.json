@@ -9,6 +9,10 @@
     "ItemStackMixin",
     "LevelMixin",
     "LivingEntityMixin",
+    "LocalMobCapCalculatorMobCountsMixin",
+    "NaturalSpawnerMixin",
+    "NaturalSpawnerSpawnStateMixin",
+    "ServerChunkCacheMixin",
     "ServerLevelMixin",
     "SignBlockEntityMixin",
     "SignBlockMixin",
@@ -17,13 +21,22 @@
     "compat.ModestMealsShieldBlockingMixin"
   ],
   "client": [
+    "client.ClientLevelMixin",
+    "client.FogControlMixin",
+    "client.FogRendererMixin",
+    "client.GameRendererMixin",
     "client.LocalPlayerMixin",
     "client.ItemInHandRendererMixin",
     "client.HumanoidModelMixin",
     "client.ItemInHandLayerMixin",
     "client.LevelRendererMixin",
+    "client.LightTextureMixin",
     "client.LivingEntityRendererMixin",
-    "client.PlayerRendererMixin"
+    "client.OptionsMixin",
+    "client.PlayerRendererMixin",
+    "client.VideoSettingsScreenMixin",
+    "compat.SodiumGameOptionPagesMixin",
+    "compat.SodiumIntegerOptionBuilderMixin"
   ],
   "injectors": {
     "defaultRequire": 1

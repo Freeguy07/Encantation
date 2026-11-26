@@ -1,8 +1,20 @@
 package com.encantation.config;
 
+import com.encantation.fog.DimensionFogSettings;
+import com.encantation.fog.FogCondition;
+import com.encantation.fog.FogControlSettings;
+import com.encantation.fog.FogMultiplier;
+import com.encantation.fog.FogShapeMode;
+import com.encantation.fog.TimeOfDayFogSettings;
+import com.encantation.fog.WaterFogSettings;
+import com.encantation.fog.WaterLightFogMath;
+import com.encantation.fog.WaterLightFogSettings;
 import com.encantation.weather.CloudNoiseSettings;
 import com.encantation.weather.CloudNoiseType;
 import net.neoforged.neoforge.common.ModConfigSpec;
+
+import java.util.EnumMap;
+import java.util.Map;
 
 public final class EncantationConfig {
     public static final ModConfigSpec SPEC;
@@ -35,10 +47,44 @@ public final class EncantationConfig {
     public static final ModConfigSpec.DoubleValue CLOUD_NOISE_WARP;
     public static final ModConfigSpec.DoubleValue CLOUD_NOISE_MORPH_SPEED;
     public static final ModConfigSpec.LongValue CLOUD_NOISE_SEED;
+    public static final ModConfigSpec.BooleanValue FOG_CONTROL_ENABLED;
+    public static final ModConfigSpec.BooleanValue FOG_TERRAIN_ENABLED;
+    public static final ModConfigSpec.DoubleValue FOG_TERRAIN_START_PERCENT;
+    public static final ModConfigSpec.DoubleValue FOG_TERRAIN_END_PERCENT;
+    public static final ModConfigSpec.EnumValue<FogShapeMode> FOG_TERRAIN_SHAPE;
+    public static final ModConfigSpec.BooleanValue FOG_WEATHER_MULTIPLIERS_ENABLED;
+    public static final Map<FogCondition, ModConfigSpec.DoubleValue> FOG_CONDITION_START_MULTIPLIERS;
+    public static final Map<FogCondition, ModConfigSpec.DoubleValue> FOG_CONDITION_END_MULTIPLIERS;
+    public static final ModConfigSpec.BooleanValue FOG_TIME_OF_DAY_ENABLED;
+    public static final ModConfigSpec.DoubleValue FOG_NIGHT_START_OFFSET_PERCENT;
+    public static final ModConfigSpec.DoubleValue FOG_NIGHT_END_OFFSET_PERCENT;
+    public static final ModConfigSpec.DoubleValue FOG_MORNING_EXTRA_START_OFFSET_PERCENT;
+    public static final ModConfigSpec.BooleanValue FOG_WATER_ENABLED;
+    public static final ModConfigSpec.DoubleValue FOG_WATER_START_BLOCKS;
+    public static final ModConfigSpec.DoubleValue FOG_WATER_END_BLOCKS;
+    public static final ModConfigSpec.DoubleValue FOG_WATER_CLOSER_BIOME_END_BLOCKS;
+    public static final ModConfigSpec.EnumValue<FogShapeMode> FOG_WATER_SHAPE;
+    public static final ModConfigSpec.BooleanValue FOG_WATER_LIGHT_ENABLED;
+    public static final ModConfigSpec.DoubleValue FOG_WATER_LIGHT_BRIGHT_LEVEL;
+    public static final ModConfigSpec.DoubleValue FOG_WATER_LIGHT_DARK_LEVEL;
+    public static final ModConfigSpec.DoubleValue FOG_WATER_LIGHT_MAX_DESATURATION;
+    public static final ModConfigSpec.DoubleValue FOG_WATER_LIGHT_MIN_BRIGHTNESS;
+    public static final ModConfigSpec.BooleanValue FOG_NETHER_ENABLED;
+    public static final ModConfigSpec.DoubleValue FOG_NETHER_START_PERCENT;
+    public static final ModConfigSpec.DoubleValue FOG_NETHER_END_PERCENT;
+    public static final ModConfigSpec.EnumValue<FogShapeMode> FOG_NETHER_SHAPE;
+    public static final ModConfigSpec.BooleanValue FOG_END_ENABLED;
+    public static final ModConfigSpec.DoubleValue FOG_END_START_PERCENT;
+    public static final ModConfigSpec.DoubleValue FOG_END_END_PERCENT;
+    public static final ModConfigSpec.EnumValue<FogShapeMode> FOG_END_SHAPE;
     public static final ModConfigSpec.BooleanValue REAL_CELESTIAL_STARS;
     public static final ModConfigSpec.DoubleValue OBSERVER_LATITUDE;
     public static final ModConfigSpec.DoubleValue OBSERVER_LONGITUDE;
+    public static final ModConfigSpec.BooleanValue MOON_PHASE_NIGHT_BRIGHTNESS;
     public static final ModConfigSpec.BooleanValue PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT;
+    public static final ModConfigSpec.BooleanValue ENABLE_SLEEP_NIGHTMARES;
+    public static final ModConfigSpec.BooleanValue ENABLE_BLOOD_MOON;
+    public static final ModConfigSpec.BooleanValue COMPACT_PLAYER_SPAWN_EXCLUSION;
     public static final ModConfigSpec.BooleanValue MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING;
 
     private static final boolean DEFAULT_ENABLE_DAILY_WEATHER_CYCLE = true;
@@ -57,9 +103,13 @@ public final class EncantationConfig {
     private static final boolean DEFAULT_NOISE_CLOUDS = true;
     private static final boolean DEFAULT_WEATHER_CLOUD_COVERAGE = true;
     private static final boolean DEFAULT_REAL_CELESTIAL_STARS = true;
-    private static final double DEFAULT_OBSERVER_LATITUDE = 40.0D;
-    private static final double DEFAULT_OBSERVER_LONGITUDE = 0.0D;
+    private static final double DEFAULT_OBSERVER_LATITUDE = 49.9935D;
+    private static final double DEFAULT_OBSERVER_LONGITUDE = 36.2304D;
+    private static final boolean DEFAULT_MOON_PHASE_NIGHT_BRIGHTNESS = true;
     private static final boolean DEFAULT_PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT = false;
+    private static final boolean DEFAULT_ENABLE_SLEEP_NIGHTMARES = true;
+    private static final boolean DEFAULT_ENABLE_BLOOD_MOON = true;
+    private static final boolean DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION = true;
 
     private static volatile Boolean serverSyncedRemoveShieldBlockDelay;
     private static volatile Boolean serverSyncedRequireCoalToEditSigns;
@@ -69,31 +119,31 @@ public final class EncantationConfig {
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
 
-        builder.comment("Combat mechanics settings").push("combat");
+        builder.comment("Atmosphere, weather, clouds, sky, and lunar settings").push("atmosphere");
 
-        REMOVE_SHIELD_BLOCK_DELAY = builder
-                .comment("If true, removes the vanilla 5-tick (0.25s) warm-up delay before shields block incoming damage.")
-                .define("remove_shield_block_delay", true);
-
-        builder.pop();
-
-        builder.comment("Sign mechanics settings").push("signs");
-
-        REQUIRE_COAL_TO_EDIT_SIGNS = builder
-                .comment("If true, editing signs requires holding coal or charcoal (either when right-clicking a sign or in the other hand when placing one).")
-                .define("require_coal_to_edit_signs", true);
-
-        CONSUME_COAL_ON_SIGN_EDIT = builder
-                .comment("If true (and require_coal_to_edit_signs is enabled), consumes one coal or charcoal after editing a sign when text is written.")
-                .define("consume_coal_on_sign_edit", true);
-
-        builder.pop();
-
-        builder.comment("Weather mechanics settings").push("weather");
+        builder.comment("Weather cycle, precipitation, and forecast settings").push("weather");
 
         ENABLE_DAILY_WEATHER_CYCLE = builder
                 .comment("Master toggle. If true, replaces vanilla random weather with a day-by-day weather cycle (time 0 to 24000) and prevents sleeping from resetting weather.")
                 .define("enable_daily_weather_cycle", DEFAULT_ENABLE_DAILY_WEATHER_CYCLE);
+
+        SNOW_ABOVE_CLOUDS = builder
+                .comment("Master toggle for height-based weather. If true, rain cuts off and fades out at the cloud layer height and is replaced by snow up to the world build height limit during rain and thunder.")
+                .define("snow_above_clouds", DEFAULT_SNOW_ABOVE_CLOUDS);
+
+        BIOME_COLORED_RAIN = builder
+                .comment("Master toggle. If true, falling rain and rain splash particles match the local biome's water color.")
+                .define("biome_colored_rain", DEFAULT_BIOME_COLORED_RAIN);
+
+        WEATHER_FORECAST_DAYS = builder
+                .comment("Number of upcoming days displayed by /weather forecast.")
+                .defineInRange("forecast_days", DEFAULT_WEATHER_FORECAST_DAYS, 1, 30);
+
+        WEATHER_FORECAST_PERMISSION_LEVEL = builder
+                .comment("Minimum permission level required to run /weather forecast (0 = all players, 2 = operators).")
+                .defineInRange("forecast_permission_level", DEFAULT_WEATHER_FORECAST_PERMISSION_LEVEL, 0, 4);
+
+        builder.comment("Daily weather type probability weights and consecutive-day multipliers").push("weights");
 
         WEATHER_CLEAR_WEIGHT = builder
                 .comment("Relative weight for Clear weather (weights do not need to sum to 100).")
@@ -123,28 +173,17 @@ public final class EncantationConfig {
                 .comment("Multiplier applied to thunder_weight when the previous day was Rain (e.g. 3.0 turns 65/25/10 weights into 65/17.5/30 with default rain_after_rain_weight_multiplier).")
                 .defineInRange("thunder_after_rain_weight_multiplier", DEFAULT_THUNDER_AFTER_RAIN_WEIGHT_MULTIPLIER, 0.0D, 100.0D);
 
-        WEATHER_FORECAST_DAYS = builder
-                .comment("Number of upcoming days displayed by /weather forecast.")
-                .defineInRange("forecast_days", DEFAULT_WEATHER_FORECAST_DAYS, 1, 30);
+        builder.pop();
+        builder.pop();
 
-        WEATHER_FORECAST_PERMISSION_LEVEL = builder
-                .comment("Minimum permission level required to run /weather forecast (0 = all players, 2 = operators).")
-                .defineInRange("forecast_permission_level", DEFAULT_WEATHER_FORECAST_PERMISSION_LEVEL, 0, 4);
-
-        SNOW_ABOVE_CLOUDS = builder
-                .comment("Master toggle for height-based weather. If true, rain cuts off and fades out at the cloud layer height and is replaced by snow up to the world build height limit during rain and thunder.")
-                .define("snow_above_clouds", DEFAULT_SNOW_ABOVE_CLOUDS);
-
-        BIOME_COLORED_RAIN = builder
-                .comment("Master toggle. If true, falling rain and rain splash particles match the local biome's water color.")
-                .define("biome_colored_rain", DEFAULT_BIOME_COLORED_RAIN);
+        builder.comment("Cloud rendering and procedural cloud generation settings").push("clouds");
 
         GRADIENT_CLOUDS = builder
                 .comment("Master toggle. If true, replaces vanilla clouds with taller volumetric clouds featuring a camera-relative vertical alpha gradient, sky/fog blending, and smooth horizon fade-out.")
                 .define("gradient_clouds", DEFAULT_GRADIENT_CLOUDS);
 
         NOISE_CLOUDS = builder
-                .comment("Master toggle. If true, generates blocky clouds procedurally from infinite 3D noise instead of clouds.png (works with both Gradient Clouds and vanilla-style blocky clouds). Edit live in-game via the Cloud Noise config tab or press K.")
+                .comment("Master toggle. If true, generates blocky clouds procedurally from infinite 3D noise instead of clouds.png (works with both Gradient Clouds and vanilla-style blocky clouds). Edit live in-game via Atmosphere -> Clouds -> Cloud Noise or press K.")
                 .define("noise_clouds", DEFAULT_NOISE_CLOUDS);
 
         WEATHER_CLOUD_COVERAGE = builder
@@ -198,31 +237,227 @@ public final class EncantationConfig {
                 .defineInRange("seed", CloudNoiseSettings.DEFAULT_SEED, Long.MIN_VALUE, Long.MAX_VALUE);
 
         builder.pop();
+        builder.pop();
+
+        builder.comment("Authoritative fog distance, shape, and weather multiplier overrides (opens the live Fog Control Editor in-game)").push("fog");
+
+        FOG_CONTROL_ENABLED = builder
+                .comment("Master toggle. If true, Encantation overrides fog start/end distances and shapes after vanilla and other mods (leaving fog colors intact).")
+                .define("enable_fog_control", FogControlSettings.DEFAULT_ENABLED);
+
+        FOG_TERRAIN_ENABLED = builder
+                .comment("If true, overrides Overworld and custom dimension terrain fog distances.")
+                .define("terrain_enabled", FogControlSettings.DEFAULT_TERRAIN_ENABLED);
+
+        FOG_TERRAIN_START_PERCENT = builder
+                .comment("Terrain fog start distance as a percentage of render distance in Clear weather (default 55%).")
+                .defineInRange("terrain_start_percent", FogControlSettings.DEFAULT_TERRAIN_START_PERCENT, FogControlSettings.MIN_START_PERCENT, FogControlSettings.MAX_START_PERCENT);
+
+        FOG_TERRAIN_END_PERCENT = builder
+                .comment("Terrain fog end distance as a percentage of render distance in Clear weather (default 100%).")
+                .defineInRange("terrain_end_percent", FogControlSettings.DEFAULT_TERRAIN_END_PERCENT, FogControlSettings.MIN_END_PERCENT, FogControlSettings.MAX_END_PERCENT);
+
+        FOG_TERRAIN_SHAPE = builder
+                .comment("Terrain fog geometry shape: SPHERE (default) or CYLINDER.")
+                .defineEnum("terrain_shape", FogControlSettings.DEFAULT_TERRAIN_SHAPE);
+
+        builder.comment("Weather and atmospheric condition multipliers applied to terrain fog start/end distances").push("weather_multipliers");
+
+        FOG_WEATHER_MULTIPLIERS_ENABLED = builder
+                .comment("If true, applies smooth condition-based fog start/end multipliers on top of terrain fog distances.")
+                .define("enabled", FogControlSettings.DEFAULT_WEATHER_MULTIPLIERS_ENABLED);
+
+        EnumMap<FogCondition, ModConfigSpec.DoubleValue> startMultipliers = new EnumMap<>(FogCondition.class);
+        EnumMap<FogCondition, ModConfigSpec.DoubleValue> endMultipliers = new EnumMap<>(FogCondition.class);
+        for (FogCondition condition : FogCondition.values()) {
+            FogMultiplier defaults = condition.defaultMultiplier();
+            startMultipliers.put(
+                    condition,
+                    builder.comment("Fog start distance multiplier during " + condition.configKey() + " conditions.")
+                            .defineInRange(condition.startConfigKey(), defaults.start(), FogMultiplier.MIN, FogMultiplier.MAX)
+            );
+            endMultipliers.put(
+                    condition,
+                    builder.comment("Fog end distance multiplier during " + condition.configKey() + " conditions.")
+                            .defineInRange(condition.endConfigKey(), defaults.end(), FogMultiplier.MIN, FogMultiplier.MAX)
+            );
+        }
+        FOG_CONDITION_START_MULTIPLIERS = java.util.Collections.unmodifiableMap(startMultipliers);
+        FOG_CONDITION_END_MULTIPLIERS = java.util.Collections.unmodifiableMap(endMultipliers);
 
         builder.pop();
 
-        builder.comment("Celestial sphere and night sky settings").push("sky");
+        builder.comment("Time-of-day additive percentage-point shifts applied to terrain fog regardless of weather").push("time_of_day");
+
+        FOG_TIME_OF_DAY_ENABLED = builder
+                .comment("If true, shifts Overworld terrain fog closer at night and pulls fog start in further during early morning mist.")
+                .define("enabled", FogControlSettings.DEFAULT_TIME_OF_DAY_FOG_ENABLED);
+
+        FOG_NIGHT_START_OFFSET_PERCENT = builder
+                .comment("Percentage-point shift applied to terrain fog start at night regardless of weather (default -5.0%).")
+                .defineInRange("night_start_offset_percent", FogControlSettings.DEFAULT_NIGHT_START_OFFSET_PERCENT, FogControlSettings.MIN_TIME_OFFSET_PERCENT, FogControlSettings.MAX_TIME_OFFSET_PERCENT);
+
+        FOG_NIGHT_END_OFFSET_PERCENT = builder
+                .comment("Percentage-point shift applied to terrain fog end at night regardless of weather (default -5.0%).")
+                .defineInRange("night_end_offset_percent", FogControlSettings.DEFAULT_NIGHT_END_OFFSET_PERCENT, FogControlSettings.MIN_TIME_OFFSET_PERCENT, FogControlSettings.MAX_TIME_OFFSET_PERCENT);
+
+        FOG_MORNING_EXTRA_START_OFFSET_PERCENT = builder
+                .comment("Additional percentage-point shift applied to terrain fog start during early morning mist regardless of weather (default -5.0%, for -10.0% total at sunrise).")
+                .defineInRange("morning_extra_start_offset_percent", FogControlSettings.DEFAULT_MORNING_EXTRA_START_OFFSET_PERCENT, FogControlSettings.MIN_TIME_OFFSET_PERCENT, FogControlSettings.MAX_TIME_OFFSET_PERCENT);
+
+        builder.pop();
+
+        builder.comment("Underwater fog override settings").push("water");
+
+        FOG_WATER_ENABLED = builder
+                .comment("If true, overrides underwater fog distances.")
+                .define("enabled", FogControlSettings.DEFAULT_WATER_ENABLED);
+
+        FOG_WATER_START_BLOCKS = builder
+                .comment("Underwater fog start distance in blocks (vanilla is -8.0).")
+                .defineInRange("start_blocks", FogControlSettings.DEFAULT_WATER_START_BLOCKS, FogControlSettings.MIN_WATER_START_BLOCKS, FogControlSettings.MAX_WATER_START_BLOCKS);
+
+        FOG_WATER_END_BLOCKS = builder
+                .comment("Maximum underwater fog end distance in blocks for normal biomes (default 40.0; vanilla is 96.0).")
+                .defineInRange("end_blocks", FogControlSettings.DEFAULT_WATER_END_BLOCKS, FogControlSettings.MIN_WATER_END_BLOCKS, FogControlSettings.MAX_WATER_END_BLOCKS);
+
+        FOG_WATER_CLOSER_BIOME_END_BLOCKS = builder
+                .comment("Maximum underwater fog end distance in blocks for biomes tagged minecraft:has_closer_water_fog, such as swamps (default 15.0; vanilla is 81.6).")
+                .defineInRange("closer_biome_end_blocks", FogControlSettings.DEFAULT_WATER_CLOSER_BIOME_END_BLOCKS, FogControlSettings.MIN_WATER_END_BLOCKS, FogControlSettings.MAX_WATER_END_BLOCKS);
+
+        FOG_WATER_SHAPE = builder
+                .comment("Underwater fog geometry shape: SPHERE (default) or CYLINDER.")
+                .defineEnum("shape", FogControlSettings.DEFAULT_WATER_SHAPE);
+
+        FOG_WATER_LIGHT_ENABLED = builder
+                .comment("If true, gradually desaturates and darkens underwater fog based on the effective light level (combining time/weather/moon-adjusted sky light and block light).")
+                .define("light_fog_enabled", WaterLightFogMath.DEFAULT_ENABLED);
+
+        FOG_WATER_LIGHT_BRIGHT_LEVEL = builder
+                .comment("Effective light level at or above which underwater fog keeps its full vibrant biome color (default 14.0, matching sunlit surface water).")
+                .defineInRange("light_bright_level", WaterLightFogMath.DEFAULT_BRIGHT_LIGHT_LEVEL, WaterLightFogMath.MIN_BRIGHT_LIGHT_LEVEL, WaterLightFogMath.MAX_BRIGHT_LIGHT_LEVEL);
+
+        FOG_WATER_LIGHT_DARK_LEVEL = builder
+                .comment("Effective light level at or below which underwater fog reaches maximum desaturation and minimum brightness (default 0.0).")
+                .defineInRange("light_dark_level", WaterLightFogMath.DEFAULT_DARK_LIGHT_LEVEL, WaterLightFogMath.MIN_DARK_LIGHT_LEVEL, WaterLightFogMath.MAX_DARK_LIGHT_LEVEL);
+
+        FOG_WATER_LIGHT_MAX_DESATURATION = builder
+                .comment("Maximum desaturation applied to underwater fog in complete darkness (0.0 = unchanged, 1.0 = grayscale, default 0.80).")
+                .defineInRange("light_max_desaturation", WaterLightFogMath.DEFAULT_MAX_DESATURATION, 0.0D, 1.0D);
+
+        FOG_WATER_LIGHT_MIN_BRIGHTNESS = builder
+                .comment("Minimum brightness multiplier applied to underwater fog in complete darkness (0.0 = pitch black, 1.0 = unchanged, default 0.12).")
+                .defineInRange("light_min_brightness", WaterLightFogMath.DEFAULT_MIN_BRIGHTNESS, 0.0D, 1.0D);
+
+        builder.pop();
+
+        builder.comment("Nether fog override settings").push("nether");
+
+        FOG_NETHER_ENABLED = builder
+                .comment("If true, overrides Nether fog distances.")
+                .define("enabled", FogControlSettings.DEFAULT_NETHER_ENABLED);
+
+        FOG_NETHER_START_PERCENT = builder
+                .comment("Nether fog start distance as a percentage of render distance (default 5%).")
+                .defineInRange("start_percent", FogControlSettings.DEFAULT_NETHER_START_PERCENT, FogControlSettings.MIN_START_PERCENT, FogControlSettings.MAX_START_PERCENT);
+
+        FOG_NETHER_END_PERCENT = builder
+                .comment("Nether fog end distance as a percentage of render distance (default 50%).")
+                .defineInRange("end_percent", FogControlSettings.DEFAULT_NETHER_END_PERCENT, FogControlSettings.MIN_END_PERCENT, FogControlSettings.MAX_END_PERCENT);
+
+        FOG_NETHER_SHAPE = builder
+                .comment("Nether fog geometry shape: SPHERE (default) or CYLINDER.")
+                .defineEnum("shape", FogControlSettings.DEFAULT_NETHER_SHAPE);
+
+        builder.pop();
+
+        builder.comment("The End fog override settings").push("end");
+
+        FOG_END_ENABLED = builder
+                .comment("If true, overrides The End fog distances.")
+                .define("enabled", FogControlSettings.DEFAULT_END_ENABLED);
+
+        FOG_END_START_PERCENT = builder
+                .comment("The End fog start distance as a percentage of render distance (default 90%).")
+                .defineInRange("start_percent", FogControlSettings.DEFAULT_END_START_PERCENT, FogControlSettings.MIN_START_PERCENT, FogControlSettings.MAX_START_PERCENT);
+
+        FOG_END_END_PERCENT = builder
+                .comment("The End fog end distance as a percentage of render distance (default 100%).")
+                .defineInRange("end_percent", FogControlSettings.DEFAULT_END_END_PERCENT, FogControlSettings.MIN_END_PERCENT, FogControlSettings.MAX_END_PERCENT);
+
+        FOG_END_SHAPE = builder
+                .comment("The End fog geometry shape: SPHERE (default) or CYLINDER.")
+                .defineEnum("shape", FogControlSettings.DEFAULT_END_SHAPE);
+
+        builder.pop();
+        builder.pop();
+
+        builder.comment("Celestial sphere, night brightness, and lunar event settings").push("sky");
 
         REAL_CELESTIAL_STARS = builder
                 .comment("If true, replaces vanilla random stars with real stars from the Yale Bright Star Catalog (BSC5), each rendered as an individual shimmering square.")
                 .define("real_celestial_stars", DEFAULT_REAL_CELESTIAL_STARS);
 
         OBSERVER_LATITUDE = builder
-                .comment("Observer latitude in degrees (-90 = South Pole, 0 = Equator, +90 = North Pole). Controls the tilt of the celestial sphere and pole star altitude.")
+                .comment("Observer latitude in degrees (-90 = South Pole, 0 = Equator, +90 = North Pole). Controls the tilt of the celestial sphere and pole star altitude. Defaults to Kharkiv, Ukraine (49.9935).")
                 .defineInRange("observer_latitude", DEFAULT_OBSERVER_LATITUDE, -90.0D, 90.0D);
 
         OBSERVER_LONGITUDE = builder
-                .comment("Observer longitude in degrees (-180 West to +180 East). Rotates the celestial sphere to match your longitudinal sky.")
+                .comment("Observer longitude in degrees (-180 West to +180 East). Rotates the celestial sphere to match your longitudinal sky. Defaults to Kharkiv, Ukraine (36.2304).")
                 .defineInRange("observer_longitude", DEFAULT_OBSERVER_LONGITUDE, -180.0D, 180.0D);
+
+        MOON_PHASE_NIGHT_BRIGHTNESS = builder
+                .comment("If true, Overworld night brightness depends on the moon phase (0.50 on full moons down to 0.00 pitch black on new moons) and night lighting is slightly desaturated.")
+                .define("moon_phase_night_brightness", DEFAULT_MOON_PHASE_NIGHT_BRIGHTNESS);
+
+        ENABLE_BLOOD_MOON = builder
+                .comment("If true, every full moon (excluding day 0) has a 50% chance to trigger a Blood Moon with red night lighting, blocked sleep, and doubled hostile mob spawns.")
+                .define("enable_blood_moon", DEFAULT_ENABLE_BLOOD_MOON);
+
+        builder.pop();
+        builder.pop();
+
+        builder.comment("Survival, combat, sleep, and sign gameplay mechanics").push("gameplay");
+
+        builder.comment("Combat mechanics settings").push("combat");
+
+        REMOVE_SHIELD_BLOCK_DELAY = builder
+                .comment("If true, removes the vanilla 5-tick (0.25s) warm-up delay before shields block incoming damage.")
+                .define("remove_shield_block_delay", true);
 
         builder.pop();
 
-        builder.comment("Respawn mechanics settings").push("respawn");
+        builder.comment("Bed respawn and sleep mechanics settings").push("sleep");
 
         PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT = builder
                 .comment("If true, interacting with or sleeping in beds will not set the player's respawn point.")
                 .define("prevent_beds_from_setting_respawn_point", DEFAULT_PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT);
 
+        ENABLE_SLEEP_NIGHTMARES = builder
+                .comment("If true, sleeping in a bed with low surrounding light (<= 13 within a 1-block radius) has a chance to wake the player with a cave noise and spawn a bowless skeleton.")
+                .define("enable_sleep_nightmares", DEFAULT_ENABLE_SLEEP_NIGHTMARES);
+
+        builder.pop();
+
+        builder.comment("Sign mechanics settings").push("signs");
+
+        REQUIRE_COAL_TO_EDIT_SIGNS = builder
+                .comment("If true, editing signs requires holding coal or charcoal (either when right-clicking a sign or in the other hand when placing one).")
+                .define("require_coal_to_edit_signs", true);
+
+        CONSUME_COAL_ON_SIGN_EDIT = builder
+                .comment("If true (and require_coal_to_edit_signs is enabled), consumes one coal or charcoal after editing a sign when text is written.")
+                .define("consume_coal_on_sign_edit", true);
+
+        builder.pop();
+
+        builder.comment("Natural mob spawning mechanics settings").push("spawning");
+
+        COMPACT_PLAYER_SPAWN_EXCLUSION = builder
+                .comment("If true, replaces vanilla's 24-block spherical player no-spawn radius with a compact 3x3x3 block box centered on each player and disables the 24-block world spawn safe zone so small unlit caves remain dangerous.")
+                .define("compact_player_spawn_exclusion", DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION);
+
+        builder.pop();
         builder.pop();
 
         builder.comment("Compatibility settings for other mods").push("compatibility");
@@ -388,6 +623,120 @@ public final class EncantationConfig {
         SPEC.save();
     }
 
+    public static FogControlSettings getLocalFogControlSettings() {
+        if (!SPEC.isLoaded()) {
+            return FogControlSettings.DEFAULT;
+        }
+        EnumMap<FogCondition, FogMultiplier> multipliers = new EnumMap<>(FogCondition.class);
+        for (FogCondition condition : FogCondition.cachedValues()) {
+            ModConfigSpec.DoubleValue startVal = FOG_CONDITION_START_MULTIPLIERS.get(condition);
+            ModConfigSpec.DoubleValue endVal = FOG_CONDITION_END_MULTIPLIERS.get(condition);
+            FogMultiplier defaults = condition.defaultMultiplier();
+            multipliers.put(
+                    condition,
+                    new FogMultiplier(
+                            startVal != null ? startVal.get() : defaults.start(),
+                            endVal != null ? endVal.get() : defaults.end()
+                    )
+            );
+        }
+        return new FogControlSettings(
+                FOG_CONTROL_ENABLED.get(),
+                new DimensionFogSettings(
+                        FOG_TERRAIN_ENABLED.get(),
+                        FOG_TERRAIN_START_PERCENT.get(),
+                        FOG_TERRAIN_END_PERCENT.get(),
+                        FOG_TERRAIN_SHAPE.get()
+                ),
+                FOG_WEATHER_MULTIPLIERS_ENABLED.get(),
+                multipliers,
+                new TimeOfDayFogSettings(
+                        FOG_TIME_OF_DAY_ENABLED.get(),
+                        FOG_NIGHT_START_OFFSET_PERCENT.get(),
+                        FOG_NIGHT_END_OFFSET_PERCENT.get(),
+                        FOG_MORNING_EXTRA_START_OFFSET_PERCENT.get()
+                ),
+                new WaterFogSettings(
+                        FOG_WATER_ENABLED.get(),
+                        FOG_WATER_START_BLOCKS.get(),
+                        FOG_WATER_END_BLOCKS.get(),
+                        FOG_WATER_CLOSER_BIOME_END_BLOCKS.get(),
+                        FOG_WATER_SHAPE.get(),
+                        new WaterLightFogSettings(
+                                FOG_WATER_LIGHT_ENABLED.get(),
+                                FOG_WATER_LIGHT_BRIGHT_LEVEL.get(),
+                                FOG_WATER_LIGHT_DARK_LEVEL.get(),
+                                FOG_WATER_LIGHT_MAX_DESATURATION.get(),
+                                FOG_WATER_LIGHT_MIN_BRIGHTNESS.get()
+                        )
+                ),
+                new DimensionFogSettings(
+                        FOG_NETHER_ENABLED.get(),
+                        FOG_NETHER_START_PERCENT.get(),
+                        FOG_NETHER_END_PERCENT.get(),
+                        FOG_NETHER_SHAPE.get()
+                ),
+                new DimensionFogSettings(
+                        FOG_END_ENABLED.get(),
+                        FOG_END_START_PERCENT.get(),
+                        FOG_END_END_PERCENT.get(),
+                        FOG_END_SHAPE.get()
+                )
+        );
+    }
+
+    public static void saveFogControlConfig(FogControlSettings settings) {
+        if (!SPEC.isLoaded() || settings == null) {
+            return;
+        }
+        FOG_CONTROL_ENABLED.set(settings.enabled());
+        DimensionFogSettings terrain = settings.terrain();
+        FOG_TERRAIN_ENABLED.set(terrain.enabled());
+        FOG_TERRAIN_START_PERCENT.set(terrain.startPercent());
+        FOG_TERRAIN_END_PERCENT.set(terrain.endPercent());
+        FOG_TERRAIN_SHAPE.set(terrain.shape());
+        FOG_WEATHER_MULTIPLIERS_ENABLED.set(settings.weatherMultipliersEnabled());
+        for (FogCondition condition : FogCondition.cachedValues()) {
+            FogMultiplier mult = settings.multiplierFor(condition);
+            ModConfigSpec.DoubleValue startVal = FOG_CONDITION_START_MULTIPLIERS.get(condition);
+            ModConfigSpec.DoubleValue endVal = FOG_CONDITION_END_MULTIPLIERS.get(condition);
+            if (startVal != null) {
+                startVal.set(mult.start());
+            }
+            if (endVal != null) {
+                endVal.set(mult.end());
+            }
+        }
+        TimeOfDayFogSettings tod = settings.timeOfDay();
+        FOG_TIME_OF_DAY_ENABLED.set(tod.enabled());
+        FOG_NIGHT_START_OFFSET_PERCENT.set(tod.nightStartOffsetPercent());
+        FOG_NIGHT_END_OFFSET_PERCENT.set(tod.nightEndOffsetPercent());
+        FOG_MORNING_EXTRA_START_OFFSET_PERCENT.set(tod.morningExtraStartOffsetPercent());
+        WaterFogSettings water = settings.water();
+        FOG_WATER_ENABLED.set(water.enabled());
+        FOG_WATER_START_BLOCKS.set(water.startBlocks());
+        FOG_WATER_END_BLOCKS.set(water.endBlocks());
+        FOG_WATER_CLOSER_BIOME_END_BLOCKS.set(water.closerBiomeEndBlocks());
+        FOG_WATER_SHAPE.set(water.shape());
+        WaterLightFogSettings waterLight = water.light();
+        FOG_WATER_LIGHT_ENABLED.set(waterLight.enabled());
+        FOG_WATER_LIGHT_BRIGHT_LEVEL.set(waterLight.brightLightLevel());
+        FOG_WATER_LIGHT_DARK_LEVEL.set(waterLight.darkLightLevel());
+        FOG_WATER_LIGHT_MAX_DESATURATION.set(waterLight.maxDesaturation());
+        FOG_WATER_LIGHT_MIN_BRIGHTNESS.set(waterLight.minBrightness());
+        DimensionFogSettings nether = settings.nether();
+        FOG_NETHER_ENABLED.set(nether.enabled());
+        FOG_NETHER_START_PERCENT.set(nether.startPercent());
+        FOG_NETHER_END_PERCENT.set(nether.endPercent());
+        FOG_NETHER_SHAPE.set(nether.shape());
+        DimensionFogSettings end = settings.end();
+        FOG_END_ENABLED.set(end.enabled());
+        FOG_END_START_PERCENT.set(end.startPercent());
+        FOG_END_END_PERCENT.set(end.endPercent());
+        FOG_END_SHAPE.set(end.shape());
+        SPEC.save();
+    }
+
     public static boolean getLocalRealCelestialStarsEnabled() {
         return SPEC.isLoaded() ? REAL_CELESTIAL_STARS.get() : DEFAULT_REAL_CELESTIAL_STARS;
     }
@@ -400,10 +749,32 @@ public final class EncantationConfig {
         return SPEC.isLoaded() ? OBSERVER_LONGITUDE.get() : DEFAULT_OBSERVER_LONGITUDE;
     }
 
+    public static boolean getLocalMoonPhaseNightBrightnessEnabled() {
+        return SPEC.isLoaded() ? MOON_PHASE_NIGHT_BRIGHTNESS.get() : DEFAULT_MOON_PHASE_NIGHT_BRIGHTNESS;
+    }
+
     public static boolean getLocalPreventBedsFromSettingRespawnPoint() {
         return SPEC.isLoaded()
                 ? PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT.get()
                 : DEFAULT_PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT;
+    }
+
+    public static boolean getLocalEnableSleepNightmares() {
+        return SPEC.isLoaded()
+                ? ENABLE_SLEEP_NIGHTMARES.get()
+                : DEFAULT_ENABLE_SLEEP_NIGHTMARES;
+    }
+
+    public static boolean getLocalEnableBloodMoon() {
+        return SPEC.isLoaded()
+                ? ENABLE_BLOOD_MOON.get()
+                : DEFAULT_ENABLE_BLOOD_MOON;
+    }
+
+    public static boolean getLocalCompactPlayerSpawnExclusionEnabled() {
+        return SPEC.isLoaded()
+                ? COMPACT_PLAYER_SPAWN_EXCLUSION.get()
+                : DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION;
     }
 
     public static boolean getLocalModestMealsSwordBlockingStaminaEnabled() {

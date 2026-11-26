@@ -12,7 +12,8 @@ import java.util.Set;
 
 /**
  * Custom NeoForge configuration section screen that opens the live {@link CloudNoiseScreen}
- * when the player opens the {@code weather -> cloud_noise} section in the in-game config UI.
+ * for {@code atmosphere -> clouds -> cloud_noise} and the live {@link FogControlScreen}
+ * for {@code atmosphere -> fog} in the in-game config UI.
  */
 public final class EncantationConfigSectionScreen extends ConfigurationScreen.ConfigurationSectionScreen {
     public EncantationConfigSectionScreen(
@@ -42,7 +43,13 @@ public final class EncantationConfigSectionScreen extends ConfigurationScreen.Co
             return null;
         }
 
-        if (this.context.keylist().isEmpty() && "weather".equals(key)) {
+        int depth = this.context.keylist().size();
+        boolean isAtmosphereRoot = depth == 0 && "atmosphere".equals(key);
+        boolean isCloudsUnderAtmosphere = depth == 1
+                && "atmosphere".equals(this.context.keylist().get(0))
+                && "clouds".equals(key);
+
+        if (isAtmosphereRoot || isCloudsUnderAtmosphere) {
             return replaceSectionButton(
                     original,
                     button -> this.minecraft.setScreen(this.sectionCache.computeIfAbsent(
@@ -59,8 +66,18 @@ public final class EncantationConfigSectionScreen extends ConfigurationScreen.Co
             );
         }
 
-        if (this.context.keylist().size() == 1
-                && "weather".equals(this.context.keylist().get(0))
+        if (depth == 1
+                && "atmosphere".equals(this.context.keylist().get(0))
+                && "fog".equals(key)) {
+            return replaceSectionButton(
+                    original,
+                    button -> this.minecraft.setScreen(new FogControlScreen(this))
+            );
+        }
+
+        if (depth == 2
+                && "atmosphere".equals(this.context.keylist().get(0))
+                && "clouds".equals(this.context.keylist().get(1))
                 && "cloud_noise".equals(key)) {
             return replaceSectionButton(
                     original,

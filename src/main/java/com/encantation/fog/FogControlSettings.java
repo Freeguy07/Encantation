@@ -1,0 +1,191 @@
+package com.encantation.fog;
+
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
+
+/**
+ * Immutable configuration snapshot for authoritative fog overrides,
+ * weather/overlay condition multipliers, time-of-day shifts, and per-environment overrides.
+ */
+public record FogControlSettings(
+        boolean enabled,
+        DimensionFogSettings terrain,
+        boolean weatherMultipliersEnabled,
+        Map<FogCondition, FogMultiplier> conditionMultipliers,
+        TimeOfDayFogSettings timeOfDay,
+        WaterFogSettings water,
+        DimensionFogSettings nether,
+        DimensionFogSettings end
+) {
+    public static final double MIN_START_PERCENT = 0.0D;
+    public static final double MAX_START_PERCENT = 200.0D;
+    public static final double MIN_END_PERCENT = 5.0D;
+    public static final double MAX_END_PERCENT = 300.0D;
+
+    public static final double MIN_WATER_START_BLOCKS = -64.0D;
+    public static final double MAX_WATER_START_BLOCKS = 128.0D;
+    public static final double MIN_WATER_END_BLOCKS = 4.0D;
+    public static final double MAX_WATER_END_BLOCKS = 512.0D;
+
+    public static final double MIN_TIME_OFFSET_PERCENT = -50.0D;
+    public static final double MAX_TIME_OFFSET_PERCENT = 50.0D;
+
+    public static final boolean DEFAULT_ENABLED = true;
+
+    public static final boolean DEFAULT_TERRAIN_ENABLED = true;
+    public static final double DEFAULT_TERRAIN_START_PERCENT = 55.0D;
+    public static final double DEFAULT_TERRAIN_END_PERCENT = 100.0D;
+    public static final FogShapeMode DEFAULT_TERRAIN_SHAPE = FogShapeMode.SPHERE;
+
+    public static final boolean DEFAULT_WEATHER_MULTIPLIERS_ENABLED = true;
+
+    public static final boolean DEFAULT_TIME_OF_DAY_FOG_ENABLED = true;
+    public static final double DEFAULT_NIGHT_START_OFFSET_PERCENT = -5.0D;
+    public static final double DEFAULT_NIGHT_END_OFFSET_PERCENT = -5.0D;
+    public static final double DEFAULT_MORNING_EXTRA_START_OFFSET_PERCENT = -5.0D;
+
+    public static final boolean DEFAULT_WATER_ENABLED = true;
+    public static final double DEFAULT_WATER_START_BLOCKS = -8.0D;
+    public static final double DEFAULT_WATER_END_BLOCKS = 40.0D;
+    public static final double DEFAULT_WATER_CLOSER_BIOME_END_BLOCKS = 15.0D;
+    public static final FogShapeMode DEFAULT_WATER_SHAPE = FogShapeMode.SPHERE;
+
+    public static final boolean DEFAULT_NETHER_ENABLED = true;
+    public static final double DEFAULT_NETHER_START_PERCENT = 5.0D;
+    public static final double DEFAULT_NETHER_END_PERCENT = 50.0D;
+    public static final FogShapeMode DEFAULT_NETHER_SHAPE = FogShapeMode.SPHERE;
+
+    public static final boolean DEFAULT_END_ENABLED = true;
+    public static final double DEFAULT_END_START_PERCENT = 90.0D;
+    public static final double DEFAULT_END_END_PERCENT = 100.0D;
+    public static final FogShapeMode DEFAULT_END_SHAPE = FogShapeMode.SPHERE;
+
+    public static final DimensionFogSettings DEFAULT_TERRAIN = new DimensionFogSettings(
+            DEFAULT_TERRAIN_ENABLED,
+            DEFAULT_TERRAIN_START_PERCENT,
+            DEFAULT_TERRAIN_END_PERCENT,
+            DEFAULT_TERRAIN_SHAPE
+    );
+
+    public static final DimensionFogSettings DEFAULT_NETHER = new DimensionFogSettings(
+            DEFAULT_NETHER_ENABLED,
+            DEFAULT_NETHER_START_PERCENT,
+            DEFAULT_NETHER_END_PERCENT,
+            DEFAULT_NETHER_SHAPE
+    );
+
+    public static final DimensionFogSettings DEFAULT_END = new DimensionFogSettings(
+            DEFAULT_END_ENABLED,
+            DEFAULT_END_START_PERCENT,
+            DEFAULT_END_END_PERCENT,
+            DEFAULT_END_SHAPE
+    );
+
+    public static final FogControlSettings DEFAULT = new FogControlSettings(
+            DEFAULT_ENABLED,
+            DEFAULT_TERRAIN,
+            DEFAULT_WEATHER_MULTIPLIERS_ENABLED,
+            defaultConditionMultipliers(),
+            TimeOfDayFogSettings.DEFAULT,
+            WaterFogSettings.DEFAULT,
+            DEFAULT_NETHER,
+            DEFAULT_END
+    );
+
+    public FogControlSettings {
+        terrain = terrain != null ? terrain : DEFAULT_TERRAIN;
+        conditionMultipliers = normalizeMultipliers(conditionMultipliers);
+        timeOfDay = timeOfDay != null ? timeOfDay : TimeOfDayFogSettings.DEFAULT;
+        water = water != null ? water : WaterFogSettings.DEFAULT;
+        nether = nether != null ? nether : DEFAULT_NETHER;
+        end = end != null ? end : DEFAULT_END;
+    }
+
+    /**
+     * Returns whether underwater light-level fog tinting should run.
+     * Gated on the master {@link #enabled()} toggle as well as {@link WaterLightFogSettings#enabled()}.
+     */
+    public boolean isWaterLightActive() {
+        return this.enabled && this.water.light().enabled();
+    }
+
+    public FogMultiplier multiplierFor(FogCondition condition) {
+        if (condition == null) {
+            return FogMultiplier.IDENTITY;
+        }
+        FogMultiplier mult = this.conditionMultipliers.get(condition);
+        return mult != null ? mult : condition.defaultMultiplier();
+    }
+
+    public FogControlSettings withEnabled(boolean value) {
+        return new FogControlSettings(
+                value, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end
+        );
+    }
+
+    public FogControlSettings withTerrain(DimensionFogSettings value) {
+        return new FogControlSettings(
+                enabled, value, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end
+        );
+    }
+
+    public FogControlSettings withWeatherMultipliersEnabled(boolean value) {
+        return new FogControlSettings(
+                enabled, terrain, value, conditionMultipliers, timeOfDay, water, nether, end
+        );
+    }
+
+    public FogControlSettings withConditionMultiplier(FogCondition condition, FogMultiplier multiplier) {
+        if (condition == null) {
+            return this;
+        }
+        EnumMap<FogCondition, FogMultiplier> updated = new EnumMap<>(FogCondition.class);
+        updated.putAll(this.conditionMultipliers);
+        updated.put(condition, multiplier != null ? multiplier : condition.defaultMultiplier());
+        return new FogControlSettings(
+                enabled, terrain, weatherMultipliersEnabled, updated, timeOfDay, water, nether, end
+        );
+    }
+
+    public FogControlSettings withTimeOfDay(TimeOfDayFogSettings value) {
+        return new FogControlSettings(
+                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, value, water, nether, end
+        );
+    }
+
+    public FogControlSettings withWater(WaterFogSettings value) {
+        return new FogControlSettings(
+                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, value, nether, end
+        );
+    }
+
+    public FogControlSettings withNether(DimensionFogSettings value) {
+        return new FogControlSettings(
+                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, value, end
+        );
+    }
+
+    public FogControlSettings withEnd(DimensionFogSettings value) {
+        return new FogControlSettings(
+                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, value
+        );
+    }
+
+    public static Map<FogCondition, FogMultiplier> defaultConditionMultipliers() {
+        EnumMap<FogCondition, FogMultiplier> map = new EnumMap<>(FogCondition.class);
+        for (FogCondition condition : FogCondition.cachedValues()) {
+            map.put(condition, condition.defaultMultiplier());
+        }
+        return Collections.unmodifiableMap(map);
+    }
+
+    private static Map<FogCondition, FogMultiplier> normalizeMultipliers(Map<FogCondition, FogMultiplier> input) {
+        EnumMap<FogCondition, FogMultiplier> map = new EnumMap<>(FogCondition.class);
+        for (FogCondition condition : FogCondition.cachedValues()) {
+            FogMultiplier mult = input != null ? input.get(condition) : null;
+            map.put(condition, mult != null ? mult : condition.defaultMultiplier());
+        }
+        return Collections.unmodifiableMap(map);
+    }
+}

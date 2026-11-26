@@ -1,6 +1,8 @@
 package com.encantation;
 
+import com.encantation.bloodmoon.BloodMoonManager;
 import com.encantation.config.EncantationConfig;
+import com.encantation.config.EncantationConfigMigration;
 import com.encantation.network.EncantationNetwork;
 import com.encantation.registry.ModAttachments;
 import com.encantation.registry.ModParticles;
@@ -9,6 +11,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import org.slf4j.Logger;
 
 @Mod(Encantation.MODID)
@@ -16,10 +19,25 @@ public class Encantation {
     public static final String MODID = "encantation";
     public static final Logger LOGGER = LogUtils.getLogger();
 
-    public Encantation(IEventBus modEventBus, ModContainer modContainer) {
+    public Encantation(IEventBus modEventBus, ModContainer container) {
         ModAttachments.ATTACHMENT_TYPES.register(modEventBus);
         ModParticles.PARTICLE_TYPES.register(modEventBus);
-        modContainer.registerConfig(ModConfig.Type.COMMON, EncantationConfig.SPEC);
+        EncantationConfigMigration.migrateDefaultCommonConfig();
+        container.registerConfig(ModConfig.Type.COMMON, EncantationConfig.SPEC);
+        modEventBus.addListener(Encantation::onConfigLoading);
+        modEventBus.addListener(Encantation::onConfigReloading);
         EncantationNetwork.register(modEventBus);
+    }
+
+    private static void onConfigLoading(ModConfigEvent.Loading event) {
+        if (event.getConfig().getSpec() == EncantationConfig.SPEC) {
+            BloodMoonManager.reloadConfig();
+        }
+    }
+
+    private static void onConfigReloading(ModConfigEvent.Reloading event) {
+        if (event.getConfig().getSpec() == EncantationConfig.SPEC) {
+            BloodMoonManager.reloadConfig();
+        }
     }
 }

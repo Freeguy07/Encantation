@@ -1,5 +1,8 @@
 package com.encantation.mixin.client;
 
+import com.encantation.bloodmoon.BloodMoonHelper;
+import com.encantation.bloodmoon.BloodMoonManager;
+import com.encantation.client.render.BloodMoonSectionReloader;
 import com.encantation.client.render.CelestialStarRenderer;
 import com.encantation.client.render.CloudNoiseManager;
 import com.encantation.client.render.GradientCloudRenderer;
@@ -9,6 +12,8 @@ import com.encantation.registry.ModParticles;
 import com.encantation.weather.HighAltitudeWeatherHelper;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import net.minecraft.client.Camera;
@@ -16,25 +21,56 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.client.renderer.ViewArea;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.function.Predicate;
 
 @Mixin(LevelRenderer.class)
-public abstract class LevelRendererMixin {
+public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
+    @Unique
+    private static final Predicate<BlockState> ENCANTATION$WATER_STATE_PREDICATE =
+            state -> state.getFluidState().is(FluidTags.WATER);
+
+    // Matches LevelRenderer.compileSections' PrioritizeChunkUpdates.NEARBY synchronous rebuild radius^2 (768.0).
+    @Unique
+    private static final double ENCANTATION$NEARBY_SYNC_DIST_SQR = 768.0D;
+
+    @Unique
+    private static final int ENCANTATION$MAX_SYNC_NEARBY_SECTIONS_PER_TICK = 2;
+
+    @Unique
+    private static final int ENCANTATION$MAX_WATER_SECTIONS_PER_TICK = 10;
+
+    @Shadow
+    @Final
+    private static ResourceLocation MOON_LOCATION;
+
     @Shadow
     @Final
     private static ResourceLocation RAIN_LOCATION;
@@ -65,12 +101,156 @@ public abstract class LevelRendererMixin {
     @Nullable
     private VertexBuffer starBuffer;
 
+    @Shadow
+    @Nullable
+    private ViewArea viewArea;
+
     @Unique
     @Nullable
     private Matrix4f encantation$skyFrustumMatrix;
 
     @Unique
     private float encantation$skyPartialTick;
+
+    @Unique
+    private float encantation$skyBloodMoonIntensity;
+
+    @Unique
+    private boolean encantation$drawingMoon;
+
+    @Unique
+    private final ArrayList<SectionRenderDispatcher.RenderSection> encantation$pendingWaterSections = new ArrayList<>();
+
+    @Unique
+    private int encantation$pendingWaterCursor;
+
+    @Override
+    public void encantation$scheduleWaterSectionReload() {
+        this.encantation$clearBloodMoonSectionReload();
+        if (this.viewArea == null || this.level == null) {
+            return;
+        }
+        RenderType translucent = RenderType.translucent();
+        int lastChunkX = Integer.MIN_VALUE;
+        int lastChunkZ = Integer.MIN_VALUE;
+        LevelChunk lastChunk = null;
+
+        for (SectionRenderDispatcher.RenderSection section : this.viewArea.sections) {
+            if (section == null || section.getCompiled().isEmpty(translucent)) {
+                continue;
+            }
+            BlockPos origin = section.getOrigin();
+            int chunkX = SectionPos.blockToSectionCoord(origin.getX());
+            int chunkZ = SectionPos.blockToSectionCoord(origin.getZ());
+            if (chunkX != lastChunkX || chunkZ != lastChunkZ) {
+                lastChunk = this.level.getChunkSource().getChunkNow(chunkX, chunkZ);
+                lastChunkX = chunkX;
+                lastChunkZ = chunkZ;
+            }
+            if (lastChunk == null) {
+                continue;
+            }
+            int sectionIdx = this.level.getSectionIndex(origin.getY());
+            if (sectionIdx < 0 || sectionIdx >= lastChunk.getSectionsCount()) {
+                continue;
+            }
+            LevelChunkSection chunkSection = lastChunk.getSection(sectionIdx);
+            if (chunkSection.hasOnlyAir() || !chunkSection.maybeHas(ENCANTATION$WATER_STATE_PREDICATE)) {
+                continue;
+            }
+            this.encantation$pendingWaterSections.add(section);
+        }
+
+        if (this.encantation$pendingWaterSections.isEmpty()) {
+            return;
+        }
+
+        Vec3 camPos = this.minecraft.gameRenderer.getMainCamera().getPosition();
+        double camX = camPos.x;
+        double camY = camPos.y;
+        double camZ = camPos.z;
+        this.encantation$pendingWaterSections.sort((a, b) -> Double.compare(
+                encantation$sectionDistSqr(a, camX, camY, camZ),
+                encantation$sectionDistSqr(b, camX, camY, camZ)
+        ));
+        this.encantation$tickBloodMoonSectionReload();
+    }
+
+    @Override
+    public void encantation$tickBloodMoonSectionReload() {
+        int size = this.encantation$pendingWaterSections.size();
+        if (this.encantation$pendingWaterCursor >= size) {
+            return;
+        }
+        if (this.viewArea == null || this.level == null) {
+            this.encantation$clearBloodMoonSectionReload();
+            return;
+        }
+
+        Vec3 camPos = this.minecraft.gameRenderer.getMainCamera().getPosition();
+        double camX = camPos.x;
+        double camY = camPos.y;
+        double camZ = camPos.z;
+        RenderType translucent = RenderType.translucent();
+
+        int dirtiedTotal = 0;
+        int dirtiedNearby = 0;
+        while (this.encantation$pendingWaterCursor < size && dirtiedTotal < ENCANTATION$MAX_WATER_SECTIONS_PER_TICK) {
+            SectionRenderDispatcher.RenderSection section =
+                    this.encantation$pendingWaterSections.get(this.encantation$pendingWaterCursor);
+            if (section == null || section.getCompiled().isEmpty(translucent)) {
+                this.encantation$pendingWaterSections.set(this.encantation$pendingWaterCursor, null);
+                this.encantation$pendingWaterCursor++;
+                continue;
+            }
+            if (encantation$sectionDistSqr(section, camX, camY, camZ) < ENCANTATION$NEARBY_SYNC_DIST_SQR) {
+                if (dirtiedNearby >= ENCANTATION$MAX_SYNC_NEARBY_SECTIONS_PER_TICK) {
+                    break;
+                }
+                dirtiedNearby++;
+            }
+            this.encantation$pendingWaterSections.set(this.encantation$pendingWaterCursor, null);
+            this.encantation$pendingWaterCursor++;
+            section.setDirty(false);
+            dirtiedTotal++;
+        }
+
+        if (this.encantation$pendingWaterCursor >= size) {
+            this.encantation$clearBloodMoonSectionReload();
+        }
+    }
+
+    @Override
+    public void encantation$clearBloodMoonSectionReload() {
+        if (!this.encantation$pendingWaterSections.isEmpty()) {
+            this.encantation$pendingWaterSections.clear();
+        }
+        this.encantation$pendingWaterCursor = 0;
+    }
+
+    @Unique
+    private static double encantation$sectionDistSqr(
+            SectionRenderDispatcher.RenderSection section,
+            double camX,
+            double camY,
+            double camZ
+    ) {
+        BlockPos origin = section.getOrigin();
+        double dx = (origin.getX() + 8.0D) - camX;
+        double dy = (origin.getY() + 8.0D) - camY;
+        double dz = (origin.getZ() + 8.0D) - camZ;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    @Inject(method = "setLevel", at = @At("HEAD"))
+    private void encantation$clearPendingWaterReloadOnSetLevel(@Nullable ClientLevel level, CallbackInfo ci) {
+        this.encantation$clearBloodMoonSectionReload();
+    }
+
+    @Inject(method = "allChanged", at = @At("HEAD"))
+    private void encantation$clearPendingWaterReloadOnAllChanged(CallbackInfo ci) {
+        this.encantation$clearBloodMoonSectionReload();
+    }
 
     @Inject(
             method = "renderSnowAndRain",
@@ -172,6 +352,8 @@ public abstract class LevelRendererMixin {
     ) {
         this.encantation$skyFrustumMatrix = frustumMatrix;
         this.encantation$skyPartialTick = partialTick;
+        this.encantation$skyBloodMoonIntensity = BloodMoonManager.getClientIntensity(this.level, partialTick);
+        this.encantation$drawingMoon = false;
     }
 
     @Inject(method = "renderSky", at = @At("RETURN"))
@@ -185,6 +367,53 @@ public abstract class LevelRendererMixin {
             CallbackInfo ci
     ) {
         this.encantation$skyFrustumMatrix = null;
+        this.encantation$skyBloodMoonIntensity = 0.0F;
+        this.encantation$drawingMoon = false;
+    }
+
+    @ModifyConstant(method = "renderSky", constant = @Constant(floatValue = 20.0F))
+    private float encantation$scaleBloodMoonSize(float baseMoonSize) {
+        float intensity = this.encantation$skyBloodMoonIntensity;
+        return intensity > 0.0F ? baseMoonSize * BloodMoonHelper.moonScale(intensity) : baseMoonSize;
+    }
+
+    @WrapOperation(
+            method = "renderSky",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderTexture(ILnet/minecraft/resources/ResourceLocation;)V"
+            )
+    )
+    private void encantation$trackMoonTextureBinding(int slot, ResourceLocation texture, Operation<Void> original) {
+        original.call(slot, texture);
+        this.encantation$drawingMoon = (slot == 0 && MOON_LOCATION.equals(texture));
+    }
+
+    @WrapOperation(
+            method = "renderSky",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/mojang/blaze3d/vertex/BufferUploader;drawWithShader(Lcom/mojang/blaze3d/vertex/MeshData;)V"
+            )
+    )
+    private void encantation$tintBloodMoonDisc(MeshData meshData, Operation<Void> original) {
+        if (this.encantation$drawingMoon) {
+            this.encantation$drawingMoon = false;
+            float intensity = this.encantation$skyBloodMoonIntensity;
+            if (intensity > 0.0F && this.level != null) {
+                float alpha = 1.0F - this.level.getRainLevel(this.encantation$skyPartialTick);
+                RenderSystem.setShaderColor(
+                        BloodMoonHelper.moonRed(intensity),
+                        BloodMoonHelper.moonGreen(intensity),
+                        BloodMoonHelper.moonBlue(intensity),
+                        alpha
+                );
+                original.call(meshData);
+                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, alpha);
+                return;
+            }
+        }
+        original.call(meshData);
     }
 
     @WrapOperation(
@@ -224,6 +453,7 @@ public abstract class LevelRendererMixin {
 
     @Inject(method = "close", at = @At("TAIL"))
     private void encantation$closeGradientCloudBuffer(CallbackInfo ci) {
+        this.encantation$clearBloodMoonSectionReload();
         GradientCloudRenderer.closeBuffer();
         CelestialStarRenderer.closeBuffer();
     }
