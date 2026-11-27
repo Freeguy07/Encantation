@@ -3,7 +3,6 @@ package com.encantation.network;
 import com.encantation.Encantation;
 import com.encantation.config.EncantationConfig;
 import io.netty.buffer.ByteBuf;
-import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
@@ -15,27 +14,33 @@ public record SyncConfigPayload(
         boolean snowAboveClouds,
         boolean modestMealsStaminaOnSwordBlocking,
         boolean removeGlowLichen,
-        boolean removePhantoms
+        boolean removePhantoms,
+        boolean turtleShellUpgrade
 ) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<SyncConfigPayload> TYPE =
             new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "sync_config"));
 
     private static volatile Runnable clientSyncCallback;
 
-    public static final StreamCodec<ByteBuf, SyncConfigPayload> STREAM_CODEC = StreamCodec.composite(
-            ByteBufCodecs.BOOL,
-            SyncConfigPayload::removeShieldBlockDelay,
-            ByteBufCodecs.BOOL,
-            SyncConfigPayload::requireCoalToEditSigns,
-            ByteBufCodecs.BOOL,
-            SyncConfigPayload::snowAboveClouds,
-            ByteBufCodecs.BOOL,
-            SyncConfigPayload::modestMealsStaminaOnSwordBlocking,
-            ByteBufCodecs.BOOL,
-            SyncConfigPayload::removeGlowLichen,
-            ByteBufCodecs.BOOL,
-            SyncConfigPayload::removePhantoms,
-            SyncConfigPayload::new
+    public static final StreamCodec<ByteBuf, SyncConfigPayload> STREAM_CODEC = StreamCodec.of(
+            (buf, payload) -> {
+                buf.writeBoolean(payload.removeShieldBlockDelay());
+                buf.writeBoolean(payload.requireCoalToEditSigns());
+                buf.writeBoolean(payload.snowAboveClouds());
+                buf.writeBoolean(payload.modestMealsStaminaOnSwordBlocking());
+                buf.writeBoolean(payload.removeGlowLichen());
+                buf.writeBoolean(payload.removePhantoms());
+                buf.writeBoolean(payload.turtleShellUpgrade());
+            },
+            buf -> new SyncConfigPayload(
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readBoolean()
+            )
     );
 
     public static void setClientSyncCallback(Runnable callback) {
@@ -49,7 +54,8 @@ public record SyncConfigPayload(
                 EncantationConfig.getLocalSnowAboveCloudsEnabled(),
                 EncantationConfig.getLocalModestMealsSwordBlockingStaminaEnabled(),
                 EncantationConfig.getLocalRemoveGlowLichen(),
-                EncantationConfig.getLocalRemovePhantoms()
+                EncantationConfig.getLocalRemovePhantoms(),
+                EncantationConfig.getLocalTurtleShellUpgradeEnabled()
         );
     }
 
@@ -61,7 +67,8 @@ public record SyncConfigPayload(
                     payload.snowAboveClouds(),
                     payload.modestMealsStaminaOnSwordBlocking(),
                     payload.removeGlowLichen(),
-                    payload.removePhantoms()
+                    payload.removePhantoms(),
+                    payload.turtleShellUpgrade()
             );
             Runnable callback = clientSyncCallback;
             if (callback != null) {

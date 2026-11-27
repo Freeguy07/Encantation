@@ -93,6 +93,10 @@ public final class EncantationConfig {
     public static final ModConfigSpec.BooleanValue ENABLE_END_FLASHES;
     public static final ModConfigSpec.BooleanValue UNDERWATER_BLUR_OVERLAY;
     public static final ModConfigSpec.BooleanValue UNDERWATER_FISHEYE_OVERLAY;
+    public static final ModConfigSpec.BooleanValue DAMAGE_REDUCES_OXYGEN;
+    public static final ModConfigSpec.BooleanValue BOTTLE_RESTORES_OXYGEN_UNDERWATER;
+    public static final ModConfigSpec.BooleanValue TURTLE_SCUTE_DROPS;
+    public static final ModConfigSpec.BooleanValue TURTLE_SHELL_UPGRADE;
     public static final ModConfigSpec.BooleanValue COMPACT_PLAYER_SPAWN_EXCLUSION;
     public static final ModConfigSpec.BooleanValue REMOVE_GLOW_LICHEN;
     public static final ModConfigSpec.BooleanValue REMOVE_PHANTOMS;
@@ -127,6 +131,10 @@ public final class EncantationConfig {
     private static final boolean DEFAULT_ENABLE_END_FLASHES = true;
     private static final boolean DEFAULT_UNDERWATER_BLUR_OVERLAY = true;
     private static final boolean DEFAULT_UNDERWATER_FISHEYE_OVERLAY = true;
+    private static final boolean DEFAULT_DAMAGE_REDUCES_OXYGEN = true;
+    private static final boolean DEFAULT_BOTTLE_RESTORES_OXYGEN_UNDERWATER = true;
+    private static final boolean DEFAULT_TURTLE_SCUTE_DROPS = true;
+    private static final boolean DEFAULT_TURTLE_SHELL_UPGRADE = true;
     private static final boolean DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION = true;
     private static final boolean DEFAULT_REMOVE_GLOW_LICHEN = true;
     private static final boolean DEFAULT_REMOVE_PHANTOMS = true;
@@ -137,6 +145,7 @@ public final class EncantationConfig {
     private static volatile Boolean serverSyncedModestMealsStamina;
     private static volatile Boolean serverSyncedRemoveGlowLichen;
     private static volatile Boolean serverSyncedRemovePhantoms;
+    private static volatile Boolean serverSyncedTurtleShellUpgrade;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -522,6 +531,30 @@ public final class EncantationConfig {
 
         builder.pop();
 
+        builder.comment("Underwater oxygen loss on damage and glass bottle air refill settings").push("oxygen");
+
+        DAMAGE_REDUCES_OXYGEN = builder
+                .comment("If true, taking non-suffocation damage while underwater reduces the player's oxygen bar by 2 bubbles (ignored with Water Breathing or Conduit Power).")
+                .define("damage_reduces_oxygen", DEFAULT_DAMAGE_REDUCES_OXYGEN);
+
+        BOTTLE_RESTORES_OXYGEN_UNDERWATER = builder
+                .comment("If true, filling an empty glass bottle with water while submerged restores 3 bubbles to the player's oxygen bar.")
+                .define("bottle_restores_oxygen_underwater", DEFAULT_BOTTLE_RESTORES_OXYGEN_UNDERWATER);
+
+        builder.pop();
+
+        builder.comment("Turtle scute drop and Turtle Shell oxygen upgrade settings").push("turtles");
+
+        TURTLE_SCUTE_DROPS = builder
+                .comment("If true, killing adult turtles (1%) or brushing adult turtles (10%) can drop a Turtle Scute, and killing baby turtles has a 50% chance to drop a Turtle Scute.")
+                .define("turtle_scute_drops", DEFAULT_TURTLE_SCUTE_DROPS);
+
+        TURTLE_SHELL_UPGRADE = builder
+                .comment("If true, wearing a Turtle Shell replaces its vanilla 10-second Water Breathing with doubled oxygen (a second row of 10 bubbles) and prevents underwater bubble loss on hits.")
+                .define("turtle_shell_upgrade", DEFAULT_TURTLE_SHELL_UPGRADE);
+
+        builder.pop();
+
         builder.comment("Toggles to completely remove specific vanilla content and spawning mechanics").push("removals");
 
         REMOVE_GLOW_LICHEN = builder
@@ -704,14 +737,11 @@ public final class EncantationConfig {
         }
         EnumMap<FogCondition, FogMultiplier> multipliers = new EnumMap<>(FogCondition.class);
         for (FogCondition condition : FogCondition.cachedValues()) {
-            ModConfigSpec.DoubleValue startVal = FOG_CONDITION_START_MULTIPLIERS.get(condition);
-            ModConfigSpec.DoubleValue endVal = FOG_CONDITION_END_MULTIPLIERS.get(condition);
-            FogMultiplier defaults = condition.defaultMultiplier();
             multipliers.put(
                     condition,
                     new FogMultiplier(
-                            startVal != null ? startVal.get() : defaults.start(),
-                            endVal != null ? endVal.get() : defaults.end()
+                            FOG_CONDITION_START_MULTIPLIERS.get(condition).get(),
+                            FOG_CONDITION_END_MULTIPLIERS.get(condition).get()
                     )
             );
         }
@@ -781,14 +811,8 @@ public final class EncantationConfig {
         FOG_WEATHER_MULTIPLIERS_ENABLED.set(settings.weatherMultipliersEnabled());
         for (FogCondition condition : FogCondition.cachedValues()) {
             FogMultiplier mult = settings.multiplierFor(condition);
-            ModConfigSpec.DoubleValue startVal = FOG_CONDITION_START_MULTIPLIERS.get(condition);
-            ModConfigSpec.DoubleValue endVal = FOG_CONDITION_END_MULTIPLIERS.get(condition);
-            if (startVal != null) {
-                startVal.set(mult.start());
-            }
-            if (endVal != null) {
-                endVal.set(mult.end());
-            }
+            FOG_CONDITION_START_MULTIPLIERS.get(condition).set(mult.start());
+            FOG_CONDITION_END_MULTIPLIERS.get(condition).set(mult.end());
         }
         TimeOfDayFogSettings tod = settings.timeOfDay();
         FOG_TIME_OF_DAY_ENABLED.set(tod.enabled());
@@ -902,6 +926,40 @@ public final class EncantationConfig {
                 : DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION;
     }
 
+    public static boolean getLocalDamageReducesOxygenEnabled() {
+        return SPEC.isLoaded()
+                ? DAMAGE_REDUCES_OXYGEN.get()
+                : DEFAULT_DAMAGE_REDUCES_OXYGEN;
+    }
+
+    public static boolean getLocalBottleRestoresOxygenUnderwaterEnabled() {
+        return SPEC.isLoaded()
+                ? BOTTLE_RESTORES_OXYGEN_UNDERWATER.get()
+                : DEFAULT_BOTTLE_RESTORES_OXYGEN_UNDERWATER;
+    }
+
+    public static boolean getLocalTurtleScuteDropsEnabled() {
+        return SPEC.isLoaded()
+                ? TURTLE_SCUTE_DROPS.get()
+                : DEFAULT_TURTLE_SCUTE_DROPS;
+    }
+
+    public static boolean getLocalTurtleShellUpgradeEnabled() {
+        return SPEC.isLoaded()
+                ? TURTLE_SHELL_UPGRADE.get()
+                : DEFAULT_TURTLE_SHELL_UPGRADE;
+    }
+
+    public static boolean isTurtleShellUpgradeEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedTurtleShellUpgrade;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalTurtleShellUpgradeEnabled();
+    }
+
     public static boolean getLocalRemoveGlowLichen() {
         return SPEC.isLoaded()
                 ? REMOVE_GLOW_LICHEN.get()
@@ -954,7 +1012,8 @@ public final class EncantationConfig {
             boolean snowAboveClouds,
             boolean modestMealsStaminaOnSwordBlocking,
             boolean removeGlowLichen,
-            boolean removePhantoms
+            boolean removePhantoms,
+            boolean turtleShellUpgrade
     ) {
         serverSyncedRemoveShieldBlockDelay = removeShieldBlockDelay;
         serverSyncedRequireCoalToEditSigns = requireCoalToEditSigns;
@@ -962,6 +1021,7 @@ public final class EncantationConfig {
         serverSyncedModestMealsStamina = modestMealsStaminaOnSwordBlocking;
         serverSyncedRemoveGlowLichen = removeGlowLichen;
         serverSyncedRemovePhantoms = removePhantoms;
+        serverSyncedTurtleShellUpgrade = turtleShellUpgrade;
     }
 
     public static void clearServerSync() {
@@ -971,5 +1031,6 @@ public final class EncantationConfig {
         serverSyncedModestMealsStamina = null;
         serverSyncedRemoveGlowLichen = null;
         serverSyncedRemovePhantoms = null;
+        serverSyncedTurtleShellUpgrade = null;
     }
 }

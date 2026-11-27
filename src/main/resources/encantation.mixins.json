@@ -5,6 +5,7 @@
   "plugin": "com.encantation.mixin.EncantationMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "BottleItemMixin",
     "EndDragonFightMixin",
     "EntityMixin",
     "ItemStackMixin",
@@ -15,6 +16,7 @@
     "NaturalSpawnerMixin",
     "NaturalSpawnerSpawnStateMixin",
     "PhantomSpawnerMixin",
+    "PlayerMixin",
     "ServerChunkCacheMixin",
     "ServerLevelMixin",
     "SignBlockEntityMixin",
@@ -30,6 +32,7 @@
     "client.FogControlMixin",
     "client.FogRendererMixin",
     "client.GameRendererMixin",
+    "client.GuiMixin",
     "client.LocalPlayerMixin",
     "client.ItemInHandRendererMixin",
     "client.HumanoidModelMixin",

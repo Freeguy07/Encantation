@@ -116,6 +116,14 @@ class EncantationConfigTest {
         assertEquals(List.of("gameplay", "signs", "require_coal_to_edit_signs"), EncantationConfig.REQUIRE_COAL_TO_EDIT_SIGNS.getPath());
         assertEquals(List.of("gameplay", "signs", "consume_coal_on_sign_edit"), EncantationConfig.CONSUME_COAL_ON_SIGN_EDIT.getPath());
         assertEquals(List.of("gameplay", "spawning", "compact_player_spawn_exclusion"), EncantationConfig.COMPACT_PLAYER_SPAWN_EXCLUSION.getPath());
+        assertEquals(List.of("gameplay", "oxygen", "damage_reduces_oxygen"), EncantationConfig.DAMAGE_REDUCES_OXYGEN.getPath());
+        assertEquals(List.of("gameplay", "oxygen", "bottle_restores_oxygen_underwater"), EncantationConfig.BOTTLE_RESTORES_OXYGEN_UNDERWATER.getPath());
+        assertTrue(EncantationConfig.getLocalDamageReducesOxygenEnabled());
+        assertTrue(EncantationConfig.getLocalBottleRestoresOxygenUnderwaterEnabled());
+        assertEquals(List.of("gameplay", "turtles", "turtle_scute_drops"), EncantationConfig.TURTLE_SCUTE_DROPS.getPath());
+        assertEquals(List.of("gameplay", "turtles", "turtle_shell_upgrade"), EncantationConfig.TURTLE_SHELL_UPGRADE.getPath());
+        assertTrue(EncantationConfig.getLocalTurtleScuteDropsEnabled());
+        assertTrue(EncantationConfig.getLocalTurtleShellUpgradeEnabled());
         assertEquals(List.of("gameplay", "removals", "remove_glow_lichen"), EncantationConfig.REMOVE_GLOW_LICHEN.getPath());
         assertEquals(List.of("gameplay", "removals", "remove_phantoms"), EncantationConfig.REMOVE_PHANTOMS.getPath());
         assertTrue(EncantationConfig.getLocalRemoveGlowLichen());
