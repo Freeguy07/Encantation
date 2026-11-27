@@ -5,13 +5,16 @@
   "plugin": "com.encantation.mixin.EncantationMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "EndDragonFightMixin",
     "EntityMixin",
     "ItemStackMixin",
     "LevelMixin",
     "LivingEntityMixin",
     "LocalMobCapCalculatorMobCountsMixin",
+    "MultifaceGrowthFeatureMixin",
     "NaturalSpawnerMixin",
     "NaturalSpawnerSpawnStateMixin",
+    "PhantomSpawnerMixin",
     "ServerChunkCacheMixin",
     "ServerLevelMixin",
     "SignBlockEntityMixin",
@@ -21,7 +24,9 @@
     "compat.ModestMealsShieldBlockingMixin"
   ],
   "client": [
+    "client.BossHealthOverlayMixin",
     "client.ClientLevelMixin",
+    "client.CreativeModeTabsAccessor",
     "client.FogControlMixin",
     "client.FogRendererMixin",
     "client.GameRendererMixin",

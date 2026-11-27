@@ -99,6 +99,33 @@ class BloodMoonHelperTest {
     }
 
     @Test
+    void bloodMoonDimsMostStarsAndTintsRemainingStarsRed() {
+        // Outside Blood Moon, star brightness and color are completely unchanged
+        assertEquals(1.0F, BloodMoonHelper.starVisibilityScale(0.15F, 0.0F), 1.0E-6F);
+        assertEquals(1.0F, BloodMoonHelper.starVisibilityScale(0.80F, 0.0F), 1.0E-6F);
+
+        // At full Blood Moon, faint/medium stars are heavily dimmed while bright landmark stars remain visible
+        float faintScale = BloodMoonHelper.starVisibilityScale(0.16F, 1.0F);
+        float mediumScale = BloodMoonHelper.starVisibilityScale(0.30F, 1.0F);
+        float brightScale = BloodMoonHelper.starVisibilityScale(0.60F, 1.0F);
+        assertTrue(faintScale <= 0.05F, "Faint stars should be heavily dimmed during Blood Moon, got " + faintScale);
+        assertTrue(brightScale > 0.80F, "Brightest landmark stars should remain clearly visible, got " + brightScale);
+        assertTrue(faintScale < mediumScale && mediumScale < brightScale);
+
+        // Surviving stars (including blue-white stars) are tinted vivid crimson red
+        Vector3f blueStar = new Vector3f(0.70F, 0.82F, 1.00F);
+        BloodMoonHelper.applyStarColorTint(blueStar, 1.0F);
+        assertTrue(blueStar.x > blueStar.y * 4.0F && blueStar.x > blueStar.z * 4.0F,
+                "Surviving blue star should be strongly red-tinted during Blood Moon: " + blueStar);
+
+        Vector3f whiteStar = new Vector3f(1.0F, 1.0F, 1.0F);
+        BloodMoonHelper.applyStarColorTint(whiteStar, 0.0F);
+        assertEquals(1.0F, whiteStar.x, 1.0E-6F);
+        assertEquals(1.0F, whiteStar.y, 1.0E-6F);
+        assertEquals(1.0F, whiteStar.z, 1.0E-6F);
+    }
+
+    @Test
     void moonScaleTriplesAtFullBloodMoonIntensity() {
         assertEquals(1.0F, BloodMoonHelper.moonScale(0.0F), 1.0E-6F);
         assertEquals(2.0F, BloodMoonHelper.moonScale(0.5F), 1.0E-6F);
@@ -141,8 +168,10 @@ class BloodMoonHelperTest {
         assertTrue(tinted.x > nightFog.x * 3.0D, "Red channel should rise strongly during Blood Moon: " + tinted);
         assertTrue(tinted.y < nightFog.y, "Green channel should drop during Blood Moon: " + tinted);
         assertTrue(tinted.z < nightFog.z, "Blue channel should drop during Blood Moon: " + tinted);
-        assertTrue(tinted.x > tinted.y * 4.0D && tinted.x > tinted.z * 4.0D,
-                "Tinted fog should be a clear crimson shade: " + tinted);
+        assertTrue(tinted.x > tinted.y * 6.0D && tinted.x > tinted.z * 6.0D,
+                "Tinted fog should be a pure deep crimson shade without dusty purple lift: " + tinted);
+        assertTrue(Math.abs(tinted.z - tinted.y) < 0.005D,
+                "Blood Moon fog G and B channels should stay closely matched like blood-tinted sea water: " + tinted);
     }
 
     @Test

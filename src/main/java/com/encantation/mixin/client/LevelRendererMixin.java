@@ -5,9 +5,13 @@ import com.encantation.bloodmoon.BloodMoonManager;
 import com.encantation.client.render.BloodMoonSectionReloader;
 import com.encantation.client.render.CelestialStarRenderer;
 import com.encantation.client.render.CloudNoiseManager;
+import com.encantation.client.render.EndFlashManager;
+import com.encantation.client.render.EndFlashRenderer;
 import com.encantation.client.render.GradientCloudRenderer;
 import com.encantation.client.render.HighAltitudeWeatherRenderer;
 import com.encantation.config.EncantationConfig;
+import com.encantation.lighting.EndFlashMath;
+import com.encantation.lighting.EndFlashState;
 import com.encantation.registry.ModParticles;
 import com.encantation.weather.HighAltitudeWeatherHelper;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -31,6 +35,7 @@ import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -110,10 +115,21 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
     private Matrix4f encantation$skyFrustumMatrix;
 
     @Unique
+    @Nullable
+    private Matrix4f encantation$skyProjectionMatrix;
+
+    @Unique
+    @Nullable
+    private Runnable encantation$skyFogSetup;
+
+    @Unique
     private float encantation$skyPartialTick;
 
     @Unique
     private float encantation$skyBloodMoonIntensity;
+
+    @Unique
+    private float encantation$skyEndFlashIntensity;
 
     @Unique
     private boolean encantation$drawingMoon;
@@ -351,8 +367,11 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
             CallbackInfo ci
     ) {
         this.encantation$skyFrustumMatrix = frustumMatrix;
+        this.encantation$skyProjectionMatrix = projectionMatrix;
+        this.encantation$skyFogSetup = skyFogSetup;
         this.encantation$skyPartialTick = partialTick;
         this.encantation$skyBloodMoonIntensity = BloodMoonManager.getClientIntensity(this.level, partialTick);
+        this.encantation$skyEndFlashIntensity = EndFlashManager.getClientSkyFlashIntensity(this.level, partialTick);
         this.encantation$drawingMoon = false;
     }
 
@@ -367,8 +386,70 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
             CallbackInfo ci
     ) {
         this.encantation$skyFrustumMatrix = null;
+        this.encantation$skyProjectionMatrix = null;
+        this.encantation$skyFogSetup = null;
         this.encantation$skyBloodMoonIntensity = 0.0F;
+        this.encantation$skyEndFlashIntensity = 0.0F;
         this.encantation$drawingMoon = false;
+    }
+
+    @Inject(method = "renderEndSky", at = @At("HEAD"), cancellable = true)
+    private void encantation$renderEndCelestialDome(PoseStack poseStack, CallbackInfo ci) {
+        if (this.level != null && EndFlashManager.getEndSkyVisibility(this.level, this.encantation$skyPartialTick) <= 0.001F) {
+            if (this.encantation$skyFogSetup != null) {
+                this.encantation$skyFogSetup.run();
+            }
+            ci.cancel();
+            return;
+        }
+        if (this.level != null
+                && this.encantation$skyFrustumMatrix != null
+                && this.encantation$skyProjectionMatrix != null
+                && CelestialStarRenderer.isEndSkyEnabled()) {
+            if (CelestialStarRenderer.renderEndSky(
+                    this.level,
+                    this.encantation$skyFrustumMatrix,
+                    this.encantation$skyProjectionMatrix,
+                    this.encantation$skyPartialTick
+            )) {
+                if (this.encantation$skyFogSetup != null) {
+                    this.encantation$skyFogSetup.run();
+                }
+                ci.cancel();
+            }
+        }
+    }
+
+    @ModifyConstant(method = "renderEndSky", constant = @Constant(intValue = -14145496))
+    private int encantation$tintEndSkyboxDuringFlash(int baseColor) {
+        float intensity = this.encantation$skyEndFlashIntensity;
+        return intensity > 0.0F ? EndFlashMath.endSkyboxTintArgb(intensity) : baseColor;
+    }
+
+    @Inject(method = "renderEndSky", at = @At("TAIL"))
+    private void encantation$renderEndSkyFlash(PoseStack poseStack, CallbackInfo ci) {
+        if (this.level == null) {
+            return;
+        }
+        float skyScale = EndFlashManager.getClientSkySourceScale(this.level);
+        if (skyScale <= 0.0F) {
+            return;
+        }
+        EndFlashState state = EndFlashManager.getState();
+        float partialTick = this.encantation$skyPartialTick;
+        int slotCount = state.getSlotCount();
+        for (int i = 0; i < slotCount; i++) {
+            EndFlashState.FlashSlot slot = state.getSlot(i);
+            float slotIntensity = slot.getIntensity(partialTick) * skyScale;
+            if (slotIntensity > 0.0F) {
+                EndFlashRenderer.render(
+                        poseStack,
+                        slotIntensity,
+                        slot.getXAngle(),
+                        slot.getYAngle()
+                );
+            }
+        }
     }
 
     @ModifyConstant(method = "renderSky", constant = @Constant(floatValue = 20.0F))
@@ -430,23 +511,34 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
             ShaderInstance shader,
             Operation<Void> original
     ) {
-        if (instance == this.starBuffer
-                && this.level != null
-                && this.encantation$skyFrustumMatrix != null
-                && CelestialStarRenderer.isEnabled()) {
+        if (instance == this.starBuffer && this.level != null) {
             float partialTick = this.encantation$skyPartialTick;
             float starBrightness = this.level.getStarBrightness(partialTick) * (1.0F - this.level.getRainLevel(partialTick));
-            if (CelestialStarRenderer.render(
-                    this.level,
-                    this.encantation$skyFrustumMatrix,
-                    projectionMatrix,
-                    partialTick,
-                    starBrightness
-            )) {
+            float bloodMoonIntensity = this.encantation$skyBloodMoonIntensity;
+            if (this.encantation$skyFrustumMatrix != null && CelestialStarRenderer.isEnabled()) {
+                if (CelestialStarRenderer.render(
+                        this.level,
+                        this.encantation$skyFrustumMatrix,
+                        projectionMatrix,
+                        partialTick,
+                        starBrightness,
+                        bloodMoonIntensity
+                )) {
+                    return;
+                }
+                // Restore vanilla star buffer binding if custom starfield fell back
+                instance.bind();
+            }
+            if (bloodMoonIntensity > 0.0F && starBrightness > 0.0F) {
+                float dim = Mth.lerp(bloodMoonIntensity, 1.0F, 0.35F);
+                float r = starBrightness * dim;
+                float g = starBrightness * dim * Mth.lerp(bloodMoonIntensity, 1.0F, 0.22F);
+                float b = starBrightness * dim * Mth.lerp(bloodMoonIntensity, 1.0F, 0.16F);
+                RenderSystem.setShaderColor(r, g, b, r);
+                original.call(instance, modelViewMatrix, projectionMatrix, shader);
+                RenderSystem.setShaderColor(starBrightness, starBrightness, starBrightness, starBrightness);
                 return;
             }
-            // Restore vanilla star buffer binding if custom starfield fell back
-            instance.bind();
         }
         original.call(instance, modelViewMatrix, projectionMatrix, shader);
     }

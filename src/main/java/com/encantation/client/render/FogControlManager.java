@@ -9,6 +9,7 @@ import com.encantation.fog.FogEnvironment;
 import com.encantation.fog.FogShapeMode;
 import com.encantation.fog.FogWeatherState;
 import com.encantation.fog.WaterFogTransition;
+import com.encantation.fog.WaterLightFogMath;
 import com.encantation.weather.WeatherType;
 import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -138,10 +139,10 @@ public final class FogControlManager {
             cloudyBlend = FogControlMath.approach(cloudyBlend, targetCloudy, NON_PRECIP_BLEND_STEP_PER_TICK);
         }
 
-        updateWaterFogTransitionTick(camera, farPlaneDistance);
+        updateWaterFogTransitionTick(level, camera, farPlaneDistance);
     }
 
-    private static void updateWaterFogTransitionTick(@Nullable Camera camera, float farPlaneDistance) {
+    private static void updateWaterFogTransitionTick(@Nullable ClientLevel level, @Nullable Camera camera, float farPlaneDistance) {
         FogControlSettings settings = getSettings();
         if (!settings.enabled() || !settings.water().enabled()) {
             WATER_FOG_TRANSITION.reset();
@@ -158,12 +159,16 @@ public final class FogControlManager {
             return;
         }
         boolean closerWaterFogBiome = cameraEntity instanceof LocalPlayer localPlayer && isInCloserWaterFogBiome(localPlayer);
+        double waterLightLevel = settings.isWaterLightActive()
+                ? WaterLightFogTracker.sampleEffectiveLight(camera, level, 1.0F)
+                : WaterLightFogMath.MAX_LIGHT_LEVEL;
         if (FogControlMath.computeInto(
                 settings,
                 FogEnvironment.WATER,
                 farPlaneDistance,
                 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, -1.0D,
                 closerWaterFogBiome,
+                waterLightLevel,
                 SCRATCH_TICK_WATER_RESULT
         )) {
             WATER_FOG_TRANSITION.stepUnderwaterTick(
@@ -262,6 +267,12 @@ public final class FogControlManager {
         boolean closerWaterFogBiome = environment == FogEnvironment.WATER
                 && cameraEntity instanceof LocalPlayer localPlayer
                 && isInCloserWaterFogBiome(localPlayer);
+        double waterLightLevel = environment == FogEnvironment.WATER && settings.isWaterLightActive()
+                ? WaterLightFogTracker.sampleEffectiveLight(camera, level, partialTick)
+                : WaterLightFogMath.MAX_LIGHT_LEVEL;
+        double endDragonPresence = environment == FogEnvironment.END
+                ? EndFlashManager.getDragonPresence(level, partialTick)
+                : 0.0D;
 
         if (!FogControlMath.computeInto(
                 settings,
@@ -274,6 +285,8 @@ public final class FogControlManager {
                 bloodMoon,
                 timeOfDayTicks,
                 closerWaterFogBiome,
+                waterLightLevel,
+                endDragonPresence,
                 SCRATCH_FOG_RESULT
         )) {
             if (environment != FogEnvironment.WATER) {

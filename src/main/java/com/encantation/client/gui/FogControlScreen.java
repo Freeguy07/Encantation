@@ -44,7 +44,7 @@ public final class FogControlScreen extends Screen {
     private static final int QUARTER_GAP = 3;
     private static final int QUARTER_WIDTH = (CONTENT_WIDTH - QUARTER_GAP * 3) / 4;
 
-    private static final int FULL_LAYOUT_HEIGHT = 236;
+    private static final int FULL_LAYOUT_HEIGHT = 256;
 
     private enum Tab {
         TERRAIN,
@@ -550,6 +550,18 @@ public final class FogControlScreen extends Screen {
                             FogControlManager.setLiveSettings(cur.withWater(cur.water().withLight(updated)));
                         }
                 ));
+                y += sliderH + rowGap;
+
+                this.addRenderableWidget(new LiveSlider(
+                        left, y, CONTENT_WIDTH, sliderH,
+                        WaterLightFogMath.MIN_DISTANCE_SCALE, WaterLightFogMath.MAX_DISTANCE_SCALE, light.minDistanceScale(),
+                        v -> Component.translatable("encantation.gui.fog_control.light_min_distance_scale", formatUnitPercent(v)),
+                        v -> {
+                            FogControlSettings cur = FogControlManager.getSettings();
+                            WaterLightFogSettings updated = cur.water().light().withMinDistanceScale(roundStep(v, 0.01D));
+                            FogControlManager.setLiveSettings(cur.withWater(cur.water().withLight(updated)));
+                        }
+                ));
                 y += sliderH;
             }
             case NETHER -> {
@@ -648,7 +660,20 @@ public final class FogControlScreen extends Screen {
                             FogControlManager.setLiveSettings(cur.withEnd(cur.end().withEndPercent(roundStep(v, 1.0D))));
                         }
                 ));
-                y += sliderH;
+                y += sliderH + rowGap;
+
+                this.addRenderableWidget(Button.builder(
+                                Component.translatable("encantation.gui.fog_control.end_remove_boss_fog", onOff(settings.removeEndBossFog())),
+                                button -> {
+                                    FogControlSettings cur = FogControlManager.getSettings();
+                                    FogControlSettings updated = cur.withRemoveEndBossFog(!cur.removeEndBossFog());
+                                    FogControlManager.setLiveSettings(updated);
+                                    button.setMessage(Component.translatable("encantation.gui.fog_control.end_remove_boss_fog", onOff(updated.removeEndBossFog())));
+                                    refreshStatusLine();
+                                })
+                        .bounds(left, y, CONTENT_WIDTH, buttonH)
+                        .build());
+                y += buttonH;
             }
         }
 

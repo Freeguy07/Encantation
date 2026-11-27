@@ -16,7 +16,8 @@ public record FogControlSettings(
         TimeOfDayFogSettings timeOfDay,
         WaterFogSettings water,
         DimensionFogSettings nether,
-        DimensionFogSettings end
+        DimensionFogSettings end,
+        boolean removeEndBossFog
 ) {
     public static final double MIN_START_PERCENT = 0.0D;
     public static final double MAX_START_PERCENT = 200.0D;
@@ -47,7 +48,7 @@ public record FogControlSettings(
 
     public static final boolean DEFAULT_WATER_ENABLED = true;
     public static final double DEFAULT_WATER_START_BLOCKS = -8.0D;
-    public static final double DEFAULT_WATER_END_BLOCKS = 40.0D;
+    public static final double DEFAULT_WATER_END_BLOCKS = 30.0D;
     public static final double DEFAULT_WATER_CLOSER_BIOME_END_BLOCKS = 15.0D;
     public static final FogShapeMode DEFAULT_WATER_SHAPE = FogShapeMode.SPHERE;
 
@@ -57,9 +58,10 @@ public record FogControlSettings(
     public static final FogShapeMode DEFAULT_NETHER_SHAPE = FogShapeMode.SPHERE;
 
     public static final boolean DEFAULT_END_ENABLED = true;
-    public static final double DEFAULT_END_START_PERCENT = 90.0D;
+    public static final double DEFAULT_END_START_PERCENT = 25.0D;
     public static final double DEFAULT_END_END_PERCENT = 100.0D;
     public static final FogShapeMode DEFAULT_END_SHAPE = FogShapeMode.SPHERE;
+    public static final boolean DEFAULT_END_REMOVE_BOSS_FOG = true;
 
     public static final DimensionFogSettings DEFAULT_TERRAIN = new DimensionFogSettings(
             DEFAULT_TERRAIN_ENABLED,
@@ -90,8 +92,32 @@ public record FogControlSettings(
             TimeOfDayFogSettings.DEFAULT,
             WaterFogSettings.DEFAULT,
             DEFAULT_NETHER,
-            DEFAULT_END
+            DEFAULT_END,
+            DEFAULT_END_REMOVE_BOSS_FOG
     );
+
+    public FogControlSettings(
+            boolean enabled,
+            DimensionFogSettings terrain,
+            boolean weatherMultipliersEnabled,
+            Map<FogCondition, FogMultiplier> conditionMultipliers,
+            TimeOfDayFogSettings timeOfDay,
+            WaterFogSettings water,
+            DimensionFogSettings nether,
+            DimensionFogSettings end
+    ) {
+        this(
+                enabled,
+                terrain,
+                weatherMultipliersEnabled,
+                conditionMultipliers,
+                timeOfDay,
+                water,
+                nether,
+                end,
+                DEFAULT_END_REMOVE_BOSS_FOG
+        );
+    }
 
     public FogControlSettings {
         terrain = terrain != null ? terrain : DEFAULT_TERRAIN;
@@ -120,19 +146,19 @@ public record FogControlSettings(
 
     public FogControlSettings withEnabled(boolean value) {
         return new FogControlSettings(
-                value, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end
+                value, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withTerrain(DimensionFogSettings value) {
         return new FogControlSettings(
-                enabled, value, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end
+                enabled, value, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withWeatherMultipliersEnabled(boolean value) {
         return new FogControlSettings(
-                enabled, terrain, value, conditionMultipliers, timeOfDay, water, nether, end
+                enabled, terrain, value, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
         );
     }
 
@@ -144,31 +170,37 @@ public record FogControlSettings(
         updated.putAll(this.conditionMultipliers);
         updated.put(condition, multiplier != null ? multiplier : condition.defaultMultiplier());
         return new FogControlSettings(
-                enabled, terrain, weatherMultipliersEnabled, updated, timeOfDay, water, nether, end
+                enabled, terrain, weatherMultipliersEnabled, updated, timeOfDay, water, nether, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withTimeOfDay(TimeOfDayFogSettings value) {
         return new FogControlSettings(
-                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, value, water, nether, end
+                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, value, water, nether, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withWater(WaterFogSettings value) {
         return new FogControlSettings(
-                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, value, nether, end
+                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, value, nether, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withNether(DimensionFogSettings value) {
         return new FogControlSettings(
-                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, value, end
+                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, value, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withEnd(DimensionFogSettings value) {
         return new FogControlSettings(
-                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, value
+                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, value, removeEndBossFog
+        );
+    }
+
+    public FogControlSettings withRemoveEndBossFog(boolean value) {
+        return new FogControlSettings(
+                enabled, terrain, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, value
         );
     }
 

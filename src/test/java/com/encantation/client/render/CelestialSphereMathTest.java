@@ -442,4 +442,127 @@ class CelestialSphereMathTest {
         assertTrue(CelestialSphereMath.isSphereInFrustumSidePlanes(
                 planes, -zenithEq.x * 100.0F, -zenithEq.y * 100.0F, -zenithEq.z * 100.0F, 12.0F));
     }
+
+    @Test
+    void endDomeFlipsLatitudeLongitudeAndRotatesOppositeToOverworld() {
+        double owLat = 49.9935D;
+        double owLon = 36.2304D;
+        double endLat = CelestialSphereMath.oppositeLatitude(owLat);
+        double endLon = CelestialSphereMath.oppositeLongitude(owLon);
+
+        assertEquals(-49.9935D, endLat, 1.0e-6D);
+        assertEquals(-143.7696D, endLon, 1.0e-6D);
+        assertEquals(180.0D, CelestialSphereMath.oppositeLongitude(0.0D), 1.0e-6D);
+        assertEquals(0.0D, CelestialSphereMath.oppositeLongitude(180.0D), 1.0e-6D);
+        assertEquals(0.0D, CelestialSphereMath.oppositeLongitude(-180.0D), 1.0e-6D);
+
+        // At Day 0 Noon (6000), End zenith is exact antipode (-zenith) of Overworld zenith, flipping every star's altitude
+        double owLst0 = CelestialSphereMath.localSiderealTimeRadians(6000L, 0.0F, owLon);
+        double endLst0 = CelestialSphereMath.endLocalSiderealTimeRadians(6000L, 0.0F, owLon);
+        Vector3f owZenith = CelestialSphereMath.zenithInEquatorial(owLat, owLst0);
+        Vector3f endZenith = CelestialSphereMath.zenithInEquatorial(endLat, endLst0);
+        assertEquals(-owZenith.x, endZenith.x, EPS);
+        assertEquals(-owZenith.y, endZenith.y, EPS);
+        assertEquals(-owZenith.z, endZenith.z, EPS);
+
+        // Advancing time moves Overworld LST forward and End LST backward by the exact same angular delta
+        double owLstLater = CelestialSphereMath.localSiderealTimeRadians(9000L, 0.0F, owLon);
+        double endLstLater = CelestialSphereMath.endLocalSiderealTimeRadians(9000L, 0.0F, owLon);
+        double owDelta = ((owLstLater - owLst0) + Math.PI * 2.0D) % (Math.PI * 2.0D);
+        double endBackDelta = ((endLst0 - endLstLater) + Math.PI * 2.0D) % (Math.PI * 2.0D);
+        assertEquals(owDelta, endBackDelta, 1.0e-5D);
+        assertTrue(owDelta > 0.5D, "Expected significant sidereal rotation over 3000 ticks");
+
+        // End rotation matrix remains a proper SO(3) rotation (det = +1)
+        Matrix4f endRot = CelestialSphereMath.buildCelestialRotation(endLat, endLstLater);
+        Matrix3f endRot3 = new Matrix3f();
+        endRot.get3x3(endRot3);
+        assertEquals(1.0F, endRot3.determinant(), EPS);
+    }
+
+    @Test
+    void endStarPaletteProducesPurplePinkAndRareBlueShades() {
+        int purpleCount = 0;
+        int pinkCount = 0;
+        int blueCount = 0;
+        int total = 4000;
+        float[] rgb = new float[3];
+
+        for (int i = 0; i < total; i++) {
+            float kelvin = 3000.0F + (i % 12) * 1500.0F;
+            CelestialSphereMath.endStarColor(kelvin, i, rgb);
+            float[] alloc = CelestialSphereMath.endStarColor(kelvin, i);
+            assertEquals(alloc[0], rgb[0], EPS);
+            assertEquals(alloc[1], rgb[1], EPS);
+            assertEquals(alloc[2], rgb[2], EPS);
+
+            assertTrue(rgb[0] >= 0.0F && rgb[0] <= 1.0F);
+            assertTrue(rgb[1] >= 0.0F && rgb[1] <= 1.0F);
+            assertTrue(rgb[2] >= 0.0F && rgb[2] <= 1.0F);
+
+            if (rgb[2] > rgb[1] && rgb[1] > rgb[0]) {
+                blueCount++;
+            } else if (rgb[0] >= rgb[2] && rgb[2] > rgb[1]) {
+                pinkCount++;
+            } else if (rgb[2] > rgb[0] && rgb[0] > rgb[1]) {
+                purpleCount++;
+            }
+        }
+
+        double purpleFrac = (double) purpleCount / total;
+        double pinkFrac = (double) pinkCount / total;
+        double blueFrac = (double) blueCount / total;
+
+        assertTrue(purpleFrac > 0.45D && purpleFrac < 0.60D, "Expected ~52% purple stars, got " + purpleFrac);
+        assertTrue(pinkFrac > 0.28D && pinkFrac < 0.44D, "Expected ~36% pink stars, got " + pinkFrac);
+        assertTrue(blueFrac > 0.07D && blueFrac < 0.18D, "Expected ~12% rare blue stars, got " + blueFrac);
+        assertEquals(total, purpleCount + pinkCount + blueCount, "Every End star must fall cleanly into purple, pink, or blue");
+    }
+
+    @Test
+    void cubeFaceOfMatchesSpatialSortKeyFaceBitsAcrossSphere() {
+        Vector3f unit = new Vector3f();
+        for (int ra = 0; ra < 360; ra += 15) {
+            for (int dec = -85; dec <= 85; dec += 17) {
+                CelestialSphereMath.equatorialToUnitVector(ra, dec, unit);
+                int expectedFace = CelestialSphereMath.spatialSortKey(unit.x, unit.y, unit.z) >>> 8;
+                int actualFace = CelestialSphereMath.cubeFaceOf(unit.x, unit.y, unit.z);
+                assertEquals(expectedFace, actualFace,
+                        "cubeFaceOf must match spatialSortKey >>> 8 at RA=" + ra + ", Dec=" + dec);
+            }
+        }
+    }
+
+    @Test
+    void findIsolatedBrightStarIndicesRejectsNeighborsAcrossCubeFaceSeams() {
+        // Star 0 (+X face) and Star 1 (+Y face) sit 0.15 deg apart right across the |x| == |y| cube-face seam.
+        double seamAngleA = Math.toRadians(44.925D);
+        double seamAngleB = Math.toRadians(45.075D);
+        // Star 2 is well isolated on the -Z face.
+        // Star 3 is faint (mag 6.0 > maxMagnitude 5.2), so it is excluded from candidates.
+        // Star 4 is bright on +Z face with faint Star 5 sitting 0.10 deg away (should still disqualify Star 4).
+        double poleOffset = Math.toRadians(0.10D);
+
+        float[] unitCoords = {
+                (float) Math.cos(seamAngleA), (float) Math.sin(seamAngleA), 0.0F,
+                (float) Math.cos(seamAngleB), (float) Math.sin(seamAngleB), 0.0F,
+                0.0F, 0.0F, -1.0F,
+                -1.0F, 0.0F, 0.0F,
+                0.0F, 0.0F, 1.0F,
+                (float) Math.sin(poleOffset), 0.0F, (float) Math.cos(poleOffset)
+        };
+        float[] magnitudes = {2.0F, 2.5F, 1.5F, 6.0F, 1.8F, 6.4F};
+
+        // Sanity-check that Star 0 and Star 1 truly lie on different cube faces
+        assertNotEquals(
+                CelestialSphereMath.cubeFaceOf(unitCoords[0], unitCoords[1], unitCoords[2]),
+                CelestialSphereMath.cubeFaceOf(unitCoords[3], unitCoords[4], unitCoords[5])
+        );
+
+        float cos040 = (float) Math.cos(Math.toRadians(0.40D));
+        int[] isolated = CelestialSphereMath.findIsolatedBrightStarIndices(unitCoords, magnitudes, 6, 5.2F, cos040);
+
+        assertEquals(1, isolated.length, "Only the genuinely isolated bright star (index 2) should pass");
+        assertEquals(2, isolated[0]);
+    }
 }

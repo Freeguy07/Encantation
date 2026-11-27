@@ -81,4 +81,17 @@ class FogControlSettingsTest {
         assertSame(FogCondition.THUNDER.defaultMultiplier(), partial.multiplierFor(FogCondition.THUNDER));
         assertSame(partial, partial.withConditionMultiplier(null, FogMultiplier.IDENTITY));
     }
+
+    @Test
+    void endDefaultsUseQuarterToFullRangeAndRemoveBossFogByDefault() {
+        FogControlSettings defaults = FogControlSettings.DEFAULT;
+        assertEquals(25.0D, defaults.end().startPercent(), EPS);
+        assertEquals(100.0D, defaults.end().endPercent(), EPS);
+        assertEquals(FogShapeMode.SPHERE, defaults.end().shape());
+        assertTrue(defaults.removeEndBossFog());
+
+        FogControlSettings keepBossFog = defaults.withRemoveEndBossFog(false);
+        assertFalse(keepBossFog.removeEndBossFog());
+        assertTrue(defaults.removeEndBossFog());
+    }
 }

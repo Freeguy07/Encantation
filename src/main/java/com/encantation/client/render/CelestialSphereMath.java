@@ -108,6 +108,127 @@ public final class CelestialSphereMath {
     }
 
     /**
+     * Returns the cube-map face index in {@code [0..5]} for a unit equatorial direction,
+     * matching {@code spatialSortKey(ux, uy, uz) >>> 8}.
+     */
+    public static int cubeFaceOf(float ux, float uy, float uz) {
+        float ax = Math.abs(ux);
+        float ay = Math.abs(uy);
+        float az = Math.abs(uz);
+        if (ax >= ay && ax >= az) {
+            return ux >= 0.0F ? 0 : 1;
+        }
+        if (ay >= az) {
+            return uy >= 0.0F ? 2 : 3;
+        }
+        return uz >= 0.0F ? 4 : 5;
+    }
+
+    /**
+     * Finds all catalog star indices with {@code magnitude <= maxMagnitude} that have no other
+     * catalog star within the angular separation threshold {@code dot(u_i, u_j) > isolationCos},
+     * using an O(N) uniform 3D spatial voxel grid that accurately checks across cube-face seams.
+     */
+    public static int[] findIsolatedBrightStarIndices(
+            float[] unitCoords,
+            float[] magnitudes,
+            int starCount,
+            float maxMagnitude,
+            float isolationCos
+    ) {
+        if (unitCoords == null || magnitudes == null || starCount <= 0) {
+            return new int[0];
+        }
+        int count = Math.min(starCount, Math.min(magnitudes.length, unitCoords.length / 3));
+        if (count <= 0) {
+            return new int[0];
+        }
+
+        final int gridDim = 32;
+        final int gridMask = gridDim - 1;
+        final int gridTotal = gridDim * gridDim * gridDim;
+        final float cellWidth = 2.0F / gridDim;
+        final float clampedCos = Mth.clamp(isolationCos, -1.0F, 1.0F);
+        final float maxChord = (float) Math.sqrt(Math.max(0.0D, 2.0D * (1.0D - (double) clampedCos)));
+        final int searchRadius = Math.min(gridDim - 1, Math.max(1, (int) Math.ceil(maxChord / cellWidth)));
+
+        int[] cellHead = new int[gridTotal];
+        java.util.Arrays.fill(cellHead, -1);
+        int[] starNext = new int[count];
+
+        for (int i = 0; i < count; i++) {
+            int base = i * 3;
+            int gx = voxelCoord(unitCoords[base], gridDim, gridMask);
+            int gy = voxelCoord(unitCoords[base + 1], gridDim, gridMask);
+            int gz = voxelCoord(unitCoords[base + 2], gridDim, gridMask);
+            int cell = (gx << 10) | (gy << 5) | gz;
+            starNext[i] = cellHead[cell];
+            cellHead[cell] = i;
+        }
+
+        int[] tempCandidates = new int[count];
+        int candidateCount = 0;
+
+        for (int i = 0; i < count; i++) {
+            if (magnitudes[i] > maxMagnitude) {
+                continue;
+            }
+            int base = i * 3;
+            float ux = unitCoords[base];
+            float uy = unitCoords[base + 1];
+            float uz = unitCoords[base + 2];
+
+            int gx = voxelCoord(ux, gridDim, gridMask);
+            int gy = voxelCoord(uy, gridDim, gridMask);
+            int gz = voxelCoord(uz, gridDim, gridMask);
+
+            int minX = Math.max(0, gx - searchRadius);
+            int maxX = Math.min(gridMask, gx + searchRadius);
+            int minY = Math.max(0, gy - searchRadius);
+            int maxY = Math.min(gridMask, gy + searchRadius);
+            int minZ = Math.max(0, gz - searchRadius);
+            int maxZ = Math.min(gridMask, gz + searchRadius);
+
+            boolean isolated = true;
+            outer:
+            for (int x = minX; x <= maxX; x++) {
+                int xShift = x << 10;
+                for (int y = minY; y <= maxY; y++) {
+                    int xyShift = xShift | (y << 5);
+                    for (int z = minZ; z <= maxZ; z++) {
+                        for (int other = cellHead[xyShift | z]; other != -1; other = starNext[other]) {
+                            if (other == i) {
+                                continue;
+                            }
+                            int otherBase = other * 3;
+                            float dot = ux * unitCoords[otherBase]
+                                    + uy * unitCoords[otherBase + 1]
+                                    + uz * unitCoords[otherBase + 2];
+                            if (dot > clampedCos) {
+                                isolated = false;
+                                break outer;
+                            }
+                        }
+                    }
+                }
+            }
+            if (isolated) {
+                tempCandidates[candidateCount++] = i;
+            }
+        }
+
+        return java.util.Arrays.copyOf(tempCandidates, candidateCount);
+    }
+
+    private static int voxelCoord(float unitComponent, int gridDim, int maxIndex) {
+        int coord = (int) ((unitComponent * 0.5F + 0.5F) * gridDim);
+        if (coord < 0) {
+            return 0;
+        }
+        return Math.min(coord, maxIndex);
+    }
+
+    /**
      * Extracts the 4 normalized frustum side planes (Left, Right, Bottom, Top) from a combined
      * {@code projection * modelView} matrix into {@code outPlanes16} (4 floats {@code (a, b, c, d)} per plane).
      * Omitting the near/far planes keeps culling immune to low render distance far-clipping and reverse-Z mods,
@@ -244,6 +365,21 @@ public final class CelestialSphereMath {
         return Math.toRadians(wrappedDeg);
     }
 
+    /**
+     * Computes Local Sidereal Time in radians in {@code [0, 2π)} for The End's inverted celestial dome:
+     * anchored at the antipodal longitude ({@code longitude + 180°}) and rotating in the opposite direction
+     * to the Overworld as world time advances.
+     */
+    public static double endLocalSiderealTimeRadians(long dayTime, float partialTick, double overworldLongitudeDeg) {
+        double totalDays = ((double) dayTime + (double) partialTick) / TICKS_PER_DAY;
+        double solarDaysSinceDay0Noon = totalDays - 0.25D;
+        double gmstDeg = BASE_GMST_AT_DAY0_NOON_DEG
+                - solarDaysSinceDay0Noon * SIDEREAL_DAYS_PER_SOLAR_DAY * 360.0D;
+        double lstDeg = gmstDeg + oppositeLongitude(overworldLongitudeDeg);
+        double wrappedDeg = ((lstDeg % 360.0D) + 360.0D) % 360.0D;
+        return Math.toRadians(wrappedDeg);
+    }
+
     public static final double DEFAULT_LATITUDE = 49.9935D;
     public static final double DEFAULT_LONGITUDE = 36.2304D;
 
@@ -259,6 +395,26 @@ public final class CelestialSphereMath {
             return DEFAULT_LONGITUDE;
         }
         return Mth.clamp(longitudeDeg, -180.0D, 180.0D);
+    }
+
+    /**
+     * Returns the antipodal latitude ({@code -latitude}) used by The End's inverted celestial dome,
+     * flipping every star's altitude relative to the Overworld.
+     */
+    public static double oppositeLatitude(double latitudeDeg) {
+        return -clampLatitude(latitudeDeg);
+    }
+
+    /**
+     * Returns the antipodal longitude ({@code longitude + 180°}, wrapped to {@code [-180°, 180°]})
+     * used by The End's inverted celestial dome.
+     */
+    public static double oppositeLongitude(double longitudeDeg) {
+        double shifted = clampLongitude(longitudeDeg) + 180.0D;
+        if (shifted > 180.0D) {
+            shifted -= 360.0D;
+        }
+        return shifted;
     }
 
     /**
@@ -388,6 +544,74 @@ public final class CelestialSphereMath {
         outRgb[0] = Mth.lerp(0.50F, rf, 1.0F);
         outRgb[1] = Mth.lerp(0.50F, gf, 1.0F);
         outRgb[2] = Mth.lerp(0.50F, bf, 1.0F);
+    }
+
+    /**
+     * Computes a star's cosmic RGB tint for The End's celestial dome:
+     * ~52% shades of purple, ~36% shades of pink, and ~12% rare shades of blue.
+     */
+    public static float[] endStarColor(float kelvin, int starIndex) {
+        float[] out = new float[3];
+        endStarColor(kelvin, starIndex, out);
+        return out;
+    }
+
+    /**
+     * Allocation-free overload writing The End's purple/pink/rare-blue star RGB tint into {@code outRgb[0..2]}.
+     */
+    public static void endStarColor(float kelvin, int starIndex, float[] outRgb) {
+        float family = starPhase(starIndex ^ 0x3D7F1B29);
+        float shade = starPhase(starIndex ^ 0x6C4A2F91);
+        float safeKelvin = Float.isFinite(kelvin) ? kelvin : 5800.0F;
+        float heatLift = Mth.clamp((safeKelvin - 4500.0F) / 18000.0F, 0.0F, 1.0F) * 0.14F;
+
+        float r;
+        float g;
+        float b;
+        if (family < 0.52F) {
+            // Shades of purple: deep violet -> royal amethyst -> soft lavender/lilac (B > R > G)
+            if (shade < 0.5F) {
+                float t = shade * 2.0F;
+                r = Mth.lerp(t, 0.60F, 0.74F);
+                g = Mth.lerp(t, 0.34F, 0.46F);
+                b = 1.00F;
+            } else {
+                float t = (shade - 0.5F) * 2.0F;
+                r = Mth.lerp(t, 0.74F, 0.85F);
+                g = Mth.lerp(t, 0.46F, 0.66F);
+                b = 1.00F;
+            }
+        } else if (family < 0.88F) {
+            // Shades of pink: vivid magenta-pink -> orchid pink -> pale rose-pink (R >= B > G)
+            if (shade < 0.5F) {
+                float t = shade * 2.0F;
+                r = 1.00F;
+                g = Mth.lerp(t, 0.42F, 0.56F);
+                b = Mth.lerp(t, 0.78F, 0.88F);
+            } else {
+                float t = (shade - 0.5F) * 2.0F;
+                r = 1.00F;
+                g = Mth.lerp(t, 0.56F, 0.74F);
+                b = Mth.lerp(t, 0.88F, 0.92F);
+            }
+        } else {
+            // Rare shades of blue: sapphire -> ethereal azure -> pale icy blue (B > G > R)
+            if (shade < 0.5F) {
+                float t = shade * 2.0F;
+                r = Mth.lerp(t, 0.42F, 0.54F);
+                g = Mth.lerp(t, 0.64F, 0.76F);
+                b = 1.00F;
+            } else {
+                float t = (shade - 0.5F) * 2.0F;
+                r = Mth.lerp(t, 0.54F, 0.70F);
+                g = Mth.lerp(t, 0.76F, 0.86F);
+                b = 1.00F;
+            }
+        }
+
+        outRgb[0] = Mth.clamp(Mth.lerp(heatLift, r, 1.0F), 0.0F, 1.0F);
+        outRgb[1] = Mth.clamp(Mth.lerp(heatLift, g, 1.0F), 0.0F, 1.0F);
+        outRgb[2] = Mth.clamp(Mth.lerp(heatLift, b, 1.0F), 0.0F, 1.0F);
     }
 
     /**

@@ -81,6 +81,7 @@ class EncantationConfigTest {
         assertEquals(List.of("atmosphere", "fog", "water", "light_dark_level"), EncantationConfig.FOG_WATER_LIGHT_DARK_LEVEL.getPath());
         assertEquals(List.of("atmosphere", "fog", "water", "light_max_desaturation"), EncantationConfig.FOG_WATER_LIGHT_MAX_DESATURATION.getPath());
         assertEquals(List.of("atmosphere", "fog", "water", "light_min_brightness"), EncantationConfig.FOG_WATER_LIGHT_MIN_BRIGHTNESS.getPath());
+        assertEquals(List.of("atmosphere", "fog", "water", "light_min_distance_scale"), EncantationConfig.FOG_WATER_LIGHT_MIN_DISTANCE_SCALE.getPath());
         assertEquals(List.of("atmosphere", "fog", "nether", "enabled"), EncantationConfig.FOG_NETHER_ENABLED.getPath());
         assertEquals(List.of("atmosphere", "fog", "nether", "start_percent"), EncantationConfig.FOG_NETHER_START_PERCENT.getPath());
         assertEquals(List.of("atmosphere", "fog", "nether", "end_percent"), EncantationConfig.FOG_NETHER_END_PERCENT.getPath());
@@ -89,12 +90,25 @@ class EncantationConfigTest {
         assertEquals(List.of("atmosphere", "fog", "end", "start_percent"), EncantationConfig.FOG_END_START_PERCENT.getPath());
         assertEquals(List.of("atmosphere", "fog", "end", "end_percent"), EncantationConfig.FOG_END_END_PERCENT.getPath());
         assertEquals(List.of("atmosphere", "fog", "end", "shape"), EncantationConfig.FOG_END_SHAPE.getPath());
+        assertEquals(List.of("atmosphere", "fog", "end", "remove_boss_fog"), EncantationConfig.FOG_END_REMOVE_BOSS_FOG.getPath());
+        assertTrue(EncantationConfig.getLocalFogEndRemoveBossFog());
 
         assertEquals(List.of("atmosphere", "sky", "real_celestial_stars"), EncantationConfig.REAL_CELESTIAL_STARS.getPath());
+        assertEquals(List.of("atmosphere", "sky", "end_celestial_sky"), EncantationConfig.END_CELESTIAL_SKY.getPath());
+        assertTrue(EncantationConfig.getLocalEndCelestialSkyEnabled());
         assertEquals(List.of("atmosphere", "sky", "observer_latitude"), EncantationConfig.OBSERVER_LATITUDE.getPath());
         assertEquals(List.of("atmosphere", "sky", "observer_longitude"), EncantationConfig.OBSERVER_LONGITUDE.getPath());
         assertEquals(List.of("atmosphere", "sky", "moon_phase_night_brightness"), EncantationConfig.MOON_PHASE_NIGHT_BRIGHTNESS.getPath());
         assertEquals(List.of("atmosphere", "sky", "enable_blood_moon"), EncantationConfig.ENABLE_BLOOD_MOON.getPath());
+
+        assertEquals(List.of("atmosphere", "lighting", "pitch_black_caves"), EncantationConfig.PITCH_BLACK_CAVES.getPath());
+        assertEquals(List.of("atmosphere", "lighting", "dark_maroon_nether_lighting"), EncantationConfig.DARK_MAROON_NETHER_LIGHTING.getPath());
+        assertEquals(List.of("atmosphere", "lighting", "pitch_black_end_lighting"), EncantationConfig.PITCH_BLACK_END_LIGHTING.getPath());
+        assertEquals(List.of("atmosphere", "lighting", "enable_end_flashes"), EncantationConfig.ENABLE_END_FLASHES.getPath());
+        assertEquals(List.of("atmosphere", "underwater_blur_overlay"), EncantationConfig.UNDERWATER_BLUR_OVERLAY.getPath());
+        assertTrue(EncantationConfig.getLocalUnderwaterBlurOverlayEnabled());
+        assertEquals(List.of("atmosphere", "underwater_fisheye_overlay"), EncantationConfig.UNDERWATER_FISHEYE_OVERLAY.getPath());
+        assertTrue(EncantationConfig.getLocalUnderwaterFisheyeOverlayEnabled());
 
         assertEquals(List.of("gameplay", "combat", "remove_shield_block_delay"), EncantationConfig.REMOVE_SHIELD_BLOCK_DELAY.getPath());
         assertEquals(List.of("gameplay", "sleep", "prevent_beds_from_setting_respawn_point"), EncantationConfig.PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT.getPath());
@@ -102,6 +116,10 @@ class EncantationConfigTest {
         assertEquals(List.of("gameplay", "signs", "require_coal_to_edit_signs"), EncantationConfig.REQUIRE_COAL_TO_EDIT_SIGNS.getPath());
         assertEquals(List.of("gameplay", "signs", "consume_coal_on_sign_edit"), EncantationConfig.CONSUME_COAL_ON_SIGN_EDIT.getPath());
         assertEquals(List.of("gameplay", "spawning", "compact_player_spawn_exclusion"), EncantationConfig.COMPACT_PLAYER_SPAWN_EXCLUSION.getPath());
+        assertEquals(List.of("gameplay", "removals", "remove_glow_lichen"), EncantationConfig.REMOVE_GLOW_LICHEN.getPath());
+        assertEquals(List.of("gameplay", "removals", "remove_phantoms"), EncantationConfig.REMOVE_PHANTOMS.getPath());
+        assertTrue(EncantationConfig.getLocalRemoveGlowLichen());
+        assertTrue(EncantationConfig.getLocalRemovePhantoms());
 
         assertEquals(List.of("compatibility", "modest_meals", "stamina_consumed_on_sword_blocking"), EncantationConfig.MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.getPath());
     }

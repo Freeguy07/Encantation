@@ -10,25 +10,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MoonPhaseLightHelperTest {
     @Test
-    void moonIlluminationMatchesLunarCycleSymmetrically() {
-        assertEquals(0.50F, MoonPhaseLightHelper.moonIllumination(0), 1.0E-6F); // Full Moon
-        assertEquals(0.30F, MoonPhaseLightHelper.moonIllumination(1), 1.0E-6F); // Waning Gibbous
-        assertEquals(0.15F, MoonPhaseLightHelper.moonIllumination(2), 1.0E-6F); // Last Quarter
-        assertEquals(0.05F, MoonPhaseLightHelper.moonIllumination(3), 1.0E-6F); // Waning Crescent
-        assertEquals(0.00F, MoonPhaseLightHelper.moonIllumination(4), 1.0E-6F); // New Moon
-        assertEquals(0.05F, MoonPhaseLightHelper.moonIllumination(5), 1.0E-6F); // Waxing Crescent
-        assertEquals(0.15F, MoonPhaseLightHelper.moonIllumination(6), 1.0E-6F); // First Quarter
-        assertEquals(0.30F, MoonPhaseLightHelper.moonIllumination(7), 1.0E-6F); // Waxing Gibbous
+    void moonIlluminationMatchesLunarCycleSymmetricallyWithSmoothSteps() {
+        assertEquals(0.500F, MoonPhaseLightHelper.moonIllumination(0), 1.0E-6F); // Full Moon
+        assertEquals(0.375F, MoonPhaseLightHelper.moonIllumination(1), 1.0E-6F); // Waning Gibbous
+        assertEquals(0.250F, MoonPhaseLightHelper.moonIllumination(2), 1.0E-6F); // Last Quarter
+        assertEquals(0.125F, MoonPhaseLightHelper.moonIllumination(3), 1.0E-6F); // Waning Crescent
+        assertEquals(0.000F, MoonPhaseLightHelper.moonIllumination(4), 1.0E-6F); // New Moon
+        assertEquals(0.125F, MoonPhaseLightHelper.moonIllumination(5), 1.0E-6F); // Waxing Crescent
+        assertEquals(0.250F, MoonPhaseLightHelper.moonIllumination(6), 1.0E-6F); // First Quarter
+        assertEquals(0.375F, MoonPhaseLightHelper.moonIllumination(7), 1.0E-6F); // Waxing Gibbous
+
+        for (int phase = 0; phase < 4; phase++) {
+            float delta = MoonPhaseLightHelper.moonIllumination(phase) - MoonPhaseLightHelper.moonIllumination(phase + 1);
+            assertEquals(0.125F, delta, 1.0E-6F);
+        }
     }
 
     @Test
-    void fullMoonIsHalfBrightnessAndNewMoonIsPitchBlackAtMidnight() {
+    void fullMoonIsHalfBrightnessAndNewMoonIsZeroSkyLightAtMidnight() {
         long midnight = 18000L;
-        assertEquals(0.50F, MoonPhaseLightHelper.effectiveNightScale(0, midnight, 0.0F, 0.0F), 1.0E-6F);
-        assertEquals(0.30F, MoonPhaseLightHelper.effectiveNightScale(1, midnight, 0.0F, 0.0F), 1.0E-6F);
-        assertEquals(0.15F, MoonPhaseLightHelper.effectiveNightScale(2, midnight, 0.0F, 0.0F), 1.0E-6F);
-        assertEquals(0.05F, MoonPhaseLightHelper.effectiveNightScale(3, midnight, 0.0F, 0.0F), 1.0E-6F);
-        assertEquals(0.00F, MoonPhaseLightHelper.effectiveNightScale(4, midnight, 0.0F, 0.0F), 1.0E-6F);
+        assertEquals(0.500F, MoonPhaseLightHelper.effectiveNightScale(0, midnight, 0.0F, 0.0F), 1.0E-6F);
+        assertEquals(0.375F, MoonPhaseLightHelper.effectiveNightScale(1, midnight, 0.0F, 0.0F), 1.0E-6F);
+        assertEquals(0.250F, MoonPhaseLightHelper.effectiveNightScale(2, midnight, 0.0F, 0.0F), 1.0E-6F);
+        assertEquals(0.125F, MoonPhaseLightHelper.effectiveNightScale(3, midnight, 0.0F, 0.0F), 1.0E-6F);
+        assertEquals(0.000F, MoonPhaseLightHelper.effectiveNightScale(4, midnight, 0.0F, 0.0F), 1.0E-6F);
     }
 
     @Test
@@ -57,25 +62,28 @@ class MoonPhaseLightHelperTest {
     }
 
     @Test
-    void nightDesaturationSoftensBlueNightTintWhilePreservingLuminanceAndBloodMoon() {
-        assertEquals(0.0F, MoonPhaseLightHelper.effectiveNightDesaturation(6000L, 0.0F, 0.0F), 1.0E-6F);
-        assertEquals(
-                MoonPhaseLightHelper.NIGHT_LIGHT_DESATURATION,
-                MoonPhaseLightHelper.effectiveNightDesaturation(18000L, 0.0F, 0.0F),
-                1.0E-6F
-        );
-        assertEquals(0.0F, MoonPhaseLightHelper.effectiveNightDesaturation(18000L, 0.0F, 1.0F), 1.0E-6F);
+    void nightBlueTintCoolsOverworldNightSkyLightWhilePreservingDaytimeAndBloodMoon() {
+        assertEquals(0.0F, MoonPhaseLightHelper.effectiveNightBlueTint(6000L, 0.0F, 0.0F), 1.0E-6F);
+        assertEquals(1.0F, MoonPhaseLightHelper.effectiveNightBlueTint(18000L, 0.0F, 0.0F), 1.0E-6F);
+        assertEquals(0.5F, MoonPhaseLightHelper.effectiveNightBlueTint(12750L, 0.0F, 0.0F), 1.0E-5F);
+        assertEquals(0.0F, MoonPhaseLightHelper.effectiveNightBlueTint(18000L, 0.0F, 1.0F), 1.0E-6F);
 
         Vector3f skyLight = new Vector3f(0.48F, 0.48F, 1.0F);
-        float baseLuma = 0.299F * skyLight.x + 0.587F * skyLight.y + 0.114F * skyLight.z;
-        float baseSpread = skyLight.z - skyLight.x;
+        MoonPhaseLightHelper.applyNightBlueTint(skyLight, 1.0F);
 
-        MoonPhaseLightHelper.applyNightDesaturation(skyLight, MoonPhaseLightHelper.NIGHT_LIGHT_DESATURATION);
+        assertEquals(MoonPhaseLightHelper.NIGHT_SKY_LIGHT_R, skyLight.x, 1.0E-6F);
+        assertEquals(MoonPhaseLightHelper.NIGHT_SKY_LIGHT_G, skyLight.y, 1.0E-6F);
+        assertEquals(MoonPhaseLightHelper.NIGHT_SKY_LIGHT_B, skyLight.z, 1.0E-6F);
+        // Distinct cool moonlight blue (B > G > R) rather than washed-out gray or purple
+        assertTrue(skyLight.z > skyLight.y && skyLight.y > skyLight.x, "Expected cool blue hue (B > G > R), got " + skyLight);
+        assertTrue(skyLight.z - skyLight.x > 0.70F, "Expected strong blue-over-red separation, got " + skyLight);
 
-        float afterLuma = 0.299F * skyLight.x + 0.587F * skyLight.y + 0.114F * skyLight.z;
-        float afterSpread = skyLight.z - skyLight.x;
-        assertEquals(baseLuma, afterLuma, 1.0E-5F);
-        assertTrue(afterSpread > 0.0F && afterSpread < baseSpread);
+        // Zero amount leaves daytime / Blood Moon sky light completely unchanged
+        Vector3f dayLight = new Vector3f(1.0F, 1.0F, 1.0F);
+        MoonPhaseLightHelper.applyNightBlueTint(dayLight, 0.0F);
+        assertEquals(1.0F, dayLight.x, 1.0E-6F);
+        assertEquals(1.0F, dayLight.y, 1.0E-6F);
+        assertEquals(1.0F, dayLight.z, 1.0E-6F);
     }
 
     @Test

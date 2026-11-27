@@ -6,6 +6,8 @@ import com.encantation.config.EncantationConfigMigration;
 import com.encantation.network.EncantationNetwork;
 import com.encantation.registry.ModAttachments;
 import com.encantation.registry.ModParticles;
+import com.encantation.registry.ModSounds;
+import com.encantation.removal.ContentRemovalEvents;
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -22,11 +24,13 @@ public class Encantation {
     public Encantation(IEventBus modEventBus, ModContainer container) {
         ModAttachments.ATTACHMENT_TYPES.register(modEventBus);
         ModParticles.PARTICLE_TYPES.register(modEventBus);
+        ModSounds.SOUND_EVENTS.register(modEventBus);
         EncantationConfigMigration.migrateDefaultCommonConfig();
         container.registerConfig(ModConfig.Type.COMMON, EncantationConfig.SPEC);
         modEventBus.addListener(Encantation::onConfigLoading);
         modEventBus.addListener(Encantation::onConfigReloading);
         EncantationNetwork.register(modEventBus);
+        ContentRemovalEvents.register(modEventBus);
     }
 
     private static void onConfigLoading(ModConfigEvent.Loading event) {

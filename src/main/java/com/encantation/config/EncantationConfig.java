@@ -69,6 +69,7 @@ public final class EncantationConfig {
     public static final ModConfigSpec.DoubleValue FOG_WATER_LIGHT_DARK_LEVEL;
     public static final ModConfigSpec.DoubleValue FOG_WATER_LIGHT_MAX_DESATURATION;
     public static final ModConfigSpec.DoubleValue FOG_WATER_LIGHT_MIN_BRIGHTNESS;
+    public static final ModConfigSpec.DoubleValue FOG_WATER_LIGHT_MIN_DISTANCE_SCALE;
     public static final ModConfigSpec.BooleanValue FOG_NETHER_ENABLED;
     public static final ModConfigSpec.DoubleValue FOG_NETHER_START_PERCENT;
     public static final ModConfigSpec.DoubleValue FOG_NETHER_END_PERCENT;
@@ -77,14 +78,24 @@ public final class EncantationConfig {
     public static final ModConfigSpec.DoubleValue FOG_END_START_PERCENT;
     public static final ModConfigSpec.DoubleValue FOG_END_END_PERCENT;
     public static final ModConfigSpec.EnumValue<FogShapeMode> FOG_END_SHAPE;
+    public static final ModConfigSpec.BooleanValue FOG_END_REMOVE_BOSS_FOG;
     public static final ModConfigSpec.BooleanValue REAL_CELESTIAL_STARS;
+    public static final ModConfigSpec.BooleanValue END_CELESTIAL_SKY;
     public static final ModConfigSpec.DoubleValue OBSERVER_LATITUDE;
     public static final ModConfigSpec.DoubleValue OBSERVER_LONGITUDE;
     public static final ModConfigSpec.BooleanValue MOON_PHASE_NIGHT_BRIGHTNESS;
     public static final ModConfigSpec.BooleanValue PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT;
     public static final ModConfigSpec.BooleanValue ENABLE_SLEEP_NIGHTMARES;
     public static final ModConfigSpec.BooleanValue ENABLE_BLOOD_MOON;
+    public static final ModConfigSpec.BooleanValue PITCH_BLACK_CAVES;
+    public static final ModConfigSpec.BooleanValue DARK_MAROON_NETHER_LIGHTING;
+    public static final ModConfigSpec.BooleanValue PITCH_BLACK_END_LIGHTING;
+    public static final ModConfigSpec.BooleanValue ENABLE_END_FLASHES;
+    public static final ModConfigSpec.BooleanValue UNDERWATER_BLUR_OVERLAY;
+    public static final ModConfigSpec.BooleanValue UNDERWATER_FISHEYE_OVERLAY;
     public static final ModConfigSpec.BooleanValue COMPACT_PLAYER_SPAWN_EXCLUSION;
+    public static final ModConfigSpec.BooleanValue REMOVE_GLOW_LICHEN;
+    public static final ModConfigSpec.BooleanValue REMOVE_PHANTOMS;
     public static final ModConfigSpec.BooleanValue MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING;
 
     private static final boolean DEFAULT_ENABLE_DAILY_WEATHER_CYCLE = true;
@@ -103,18 +114,29 @@ public final class EncantationConfig {
     private static final boolean DEFAULT_NOISE_CLOUDS = true;
     private static final boolean DEFAULT_WEATHER_CLOUD_COVERAGE = true;
     private static final boolean DEFAULT_REAL_CELESTIAL_STARS = true;
+    private static final boolean DEFAULT_END_CELESTIAL_SKY = true;
     private static final double DEFAULT_OBSERVER_LATITUDE = 49.9935D;
     private static final double DEFAULT_OBSERVER_LONGITUDE = 36.2304D;
     private static final boolean DEFAULT_MOON_PHASE_NIGHT_BRIGHTNESS = true;
     private static final boolean DEFAULT_PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT = false;
     private static final boolean DEFAULT_ENABLE_SLEEP_NIGHTMARES = true;
     private static final boolean DEFAULT_ENABLE_BLOOD_MOON = true;
+    private static final boolean DEFAULT_PITCH_BLACK_CAVES = true;
+    private static final boolean DEFAULT_DARK_MAROON_NETHER_LIGHTING = true;
+    private static final boolean DEFAULT_PITCH_BLACK_END_LIGHTING = true;
+    private static final boolean DEFAULT_ENABLE_END_FLASHES = true;
+    private static final boolean DEFAULT_UNDERWATER_BLUR_OVERLAY = true;
+    private static final boolean DEFAULT_UNDERWATER_FISHEYE_OVERLAY = true;
     private static final boolean DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION = true;
+    private static final boolean DEFAULT_REMOVE_GLOW_LICHEN = true;
+    private static final boolean DEFAULT_REMOVE_PHANTOMS = true;
 
     private static volatile Boolean serverSyncedRemoveShieldBlockDelay;
     private static volatile Boolean serverSyncedRequireCoalToEditSigns;
     private static volatile Boolean serverSyncedSnowAboveClouds;
     private static volatile Boolean serverSyncedModestMealsStamina;
+    private static volatile Boolean serverSyncedRemoveGlowLichen;
+    private static volatile Boolean serverSyncedRemovePhantoms;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -318,7 +340,7 @@ public final class EncantationConfig {
                 .defineInRange("start_blocks", FogControlSettings.DEFAULT_WATER_START_BLOCKS, FogControlSettings.MIN_WATER_START_BLOCKS, FogControlSettings.MAX_WATER_START_BLOCKS);
 
         FOG_WATER_END_BLOCKS = builder
-                .comment("Maximum underwater fog end distance in blocks for normal biomes (default 40.0; vanilla is 96.0).")
+                .comment("Maximum underwater fog end distance in blocks for normal biomes (default 30.0; vanilla is 96.0).")
                 .defineInRange("end_blocks", FogControlSettings.DEFAULT_WATER_END_BLOCKS, FogControlSettings.MIN_WATER_END_BLOCKS, FogControlSettings.MAX_WATER_END_BLOCKS);
 
         FOG_WATER_CLOSER_BIOME_END_BLOCKS = builder
@@ -330,15 +352,15 @@ public final class EncantationConfig {
                 .defineEnum("shape", FogControlSettings.DEFAULT_WATER_SHAPE);
 
         FOG_WATER_LIGHT_ENABLED = builder
-                .comment("If true, gradually desaturates and darkens underwater fog based on the effective light level (combining time/weather/moon-adjusted sky light and block light).")
+                .comment("If true, gradually desaturates, darkens, and pulls underwater fog closer as the effective light level drops (combining time/weather/moon-adjusted sky light and block light).")
                 .define("light_fog_enabled", WaterLightFogMath.DEFAULT_ENABLED);
 
         FOG_WATER_LIGHT_BRIGHT_LEVEL = builder
-                .comment("Effective light level at or above which underwater fog keeps its full vibrant biome color (default 14.0, matching sunlit surface water).")
+                .comment("Effective light level at or above which underwater fog keeps its full vibrant biome color and full distance (default 14.0, matching sunlit surface water).")
                 .defineInRange("light_bright_level", WaterLightFogMath.DEFAULT_BRIGHT_LIGHT_LEVEL, WaterLightFogMath.MIN_BRIGHT_LIGHT_LEVEL, WaterLightFogMath.MAX_BRIGHT_LIGHT_LEVEL);
 
         FOG_WATER_LIGHT_DARK_LEVEL = builder
-                .comment("Effective light level at or below which underwater fog reaches maximum desaturation and minimum brightness (default 0.0).")
+                .comment("Effective light level at or below which underwater fog reaches maximum desaturation, minimum brightness, and minimum distance scale (default 0.0).")
                 .defineInRange("light_dark_level", WaterLightFogMath.DEFAULT_DARK_LIGHT_LEVEL, WaterLightFogMath.MIN_DARK_LIGHT_LEVEL, WaterLightFogMath.MAX_DARK_LIGHT_LEVEL);
 
         FOG_WATER_LIGHT_MAX_DESATURATION = builder
@@ -348,6 +370,10 @@ public final class EncantationConfig {
         FOG_WATER_LIGHT_MIN_BRIGHTNESS = builder
                 .comment("Minimum brightness multiplier applied to underwater fog in complete darkness (0.0 = pitch black, 1.0 = unchanged, default 0.12).")
                 .defineInRange("light_min_brightness", WaterLightFogMath.DEFAULT_MIN_BRIGHTNESS, 0.0D, 1.0D);
+
+        FOG_WATER_LIGHT_MIN_DISTANCE_SCALE = builder
+                .comment("Minimum underwater fog distance multiplier in complete darkness (0.10 = 10% of bright-water distance, 1.0 = unchanged, default 0.40).")
+                .defineInRange("light_min_distance_scale", WaterLightFogMath.DEFAULT_MIN_DISTANCE_SCALE, WaterLightFogMath.MIN_DISTANCE_SCALE, WaterLightFogMath.MAX_DISTANCE_SCALE);
 
         builder.pop();
 
@@ -378,7 +404,7 @@ public final class EncantationConfig {
                 .define("enabled", FogControlSettings.DEFAULT_END_ENABLED);
 
         FOG_END_START_PERCENT = builder
-                .comment("The End fog start distance as a percentage of render distance (default 90%).")
+                .comment("The End fog start distance as a percentage of render distance (default 25%).")
                 .defineInRange("start_percent", FogControlSettings.DEFAULT_END_START_PERCENT, FogControlSettings.MIN_START_PERCENT, FogControlSettings.MAX_START_PERCENT);
 
         FOG_END_END_PERCENT = builder
@@ -389,6 +415,10 @@ public final class EncantationConfig {
                 .comment("The End fog geometry shape: SPHERE (default) or CYLINDER.")
                 .defineEnum("shape", FogControlSettings.DEFAULT_END_SHAPE);
 
+        FOG_END_REMOVE_BOSS_FOG = builder
+                .comment("If true, removes vanilla's forced Ender Dragon boss fog around the central End island so the End celestial dome and normal End fog remain unobstructed.")
+                .define("remove_boss_fog", FogControlSettings.DEFAULT_END_REMOVE_BOSS_FOG);
+
         builder.pop();
         builder.pop();
 
@@ -397,6 +427,10 @@ public final class EncantationConfig {
         REAL_CELESTIAL_STARS = builder
                 .comment("If true, replaces vanilla random stars with real stars from the Yale Bright Star Catalog (BSC5), each rendered as an individual shimmering square.")
                 .define("real_celestial_stars", DEFAULT_REAL_CELESTIAL_STARS);
+
+        END_CELESTIAL_SKY = builder
+                .comment("If true, replaces The End's vanilla skybox with an inverted, counter-rotating purple/pink/blue celestial dome where End flashes originate from exploding stars.")
+                .define("end_celestial_sky", DEFAULT_END_CELESTIAL_SKY);
 
         OBSERVER_LATITUDE = builder
                 .comment("Observer latitude in degrees (-90 = South Pole, 0 = Equator, +90 = North Pole). Controls the tilt of the celestial sphere and pole star altitude. Defaults to Kharkiv, Ukraine (49.9935).")
@@ -407,7 +441,7 @@ public final class EncantationConfig {
                 .defineInRange("observer_longitude", DEFAULT_OBSERVER_LONGITUDE, -180.0D, 180.0D);
 
         MOON_PHASE_NIGHT_BRIGHTNESS = builder
-                .comment("If true, Overworld night brightness depends on the moon phase (0.50 on full moons down to 0.00 pitch black on new moons) and night lighting is slightly desaturated.")
+                .comment("If true, Overworld night brightness depends on the moon phase (0.50 on full moons down to 0.00 on new moons) and sky-lit night lighting has a cool blue moonlight tint while caves stay neutral.")
                 .define("moon_phase_night_brightness", DEFAULT_MOON_PHASE_NIGHT_BRIGHTNESS);
 
         ENABLE_BLOOD_MOON = builder
@@ -415,6 +449,35 @@ public final class EncantationConfig {
                 .define("enable_blood_moon", DEFAULT_ENABLE_BLOOD_MOON);
 
         builder.pop();
+
+        builder.comment("Dimension lighting overhaul and End Flash settings").push("lighting");
+
+        PITCH_BLACK_CAVES = builder
+                .comment("If true, removes vanilla's ambient lightmap floor in Overworld caves so zero-light caves are truly pitch black (while preserving Night Vision and moonlit surfaces).")
+                .define("pitch_black_caves", DEFAULT_PITCH_BLACK_CAVES);
+
+        DARK_MAROON_NETHER_LIGHTING = builder
+                .comment("If true, makes Nether lighting darker with a deep maroon tint while keeping lava, glowstone, and torches bright.")
+                .define("dark_maroon_nether_lighting", DEFAULT_DARK_MAROON_NETHER_LIGHTING);
+
+        PITCH_BLACK_END_LIGHTING = builder
+                .comment("If true, removes The End's bright ambient lightmap so unlit End terrain is pitch black when no End flash is active.")
+                .define("pitch_black_end_lighting", DEFAULT_PITCH_BLACK_END_LIGHTING);
+
+        ENABLE_END_FLASHES = builder
+                .comment("If true, periodically triggers End sky flashes with a lavender sky flare, delayed distant rumble, and lavender world illumination.")
+                .define("enable_end_flashes", DEFAULT_ENABLE_END_FLASHES);
+
+        builder.pop();
+
+        UNDERWATER_BLUR_OVERLAY = builder
+                .comment("If true, applies a subtle softening blur overlay to the 3D world while the camera is submerged in water (keeping HUD and menus sharp).")
+                .define("underwater_blur_overlay", DEFAULT_UNDERWATER_BLUR_OVERLAY);
+
+        UNDERWATER_FISHEYE_OVERLAY = builder
+                .comment("If true, applies a subtle convex fisheye lens distortion to the 3D world while the camera is submerged in water (keeping HUD and menus undistorted).")
+                .define("underwater_fisheye_overlay", DEFAULT_UNDERWATER_FISHEYE_OVERLAY);
+
         builder.pop();
 
         builder.comment("Survival, combat, sleep, and sign gameplay mechanics").push("gameplay");
@@ -456,6 +519,18 @@ public final class EncantationConfig {
         COMPACT_PLAYER_SPAWN_EXCLUSION = builder
                 .comment("If true, replaces vanilla's 24-block spherical player no-spawn radius with a compact 3x3x3 block box centered on each player and disables the 24-block world spawn safe zone so small unlit caves remain dangerous.")
                 .define("compact_player_spawn_exclusion", DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION);
+
+        builder.pop();
+
+        builder.comment("Toggles to completely remove specific vanilla content and spawning mechanics").push("removals");
+
+        REMOVE_GLOW_LICHEN = builder
+                .comment("If true, completely removes Glow Lichen from world generation, Creative tabs, player and container inventories, drops, placement, and bonemeal spreading.")
+                .define("remove_glow_lichen", DEFAULT_REMOVE_GLOW_LICHEN);
+
+        REMOVE_PHANTOMS = builder
+                .comment("If true, completely removes Phantoms, Phantom Spawn Eggs, and vanilla's insomnia/nightmare phantom spawning mechanic.")
+                .define("remove_phantoms", DEFAULT_REMOVE_PHANTOMS);
 
         builder.pop();
         builder.pop();
@@ -667,7 +742,8 @@ public final class EncantationConfig {
                                 FOG_WATER_LIGHT_BRIGHT_LEVEL.get(),
                                 FOG_WATER_LIGHT_DARK_LEVEL.get(),
                                 FOG_WATER_LIGHT_MAX_DESATURATION.get(),
-                                FOG_WATER_LIGHT_MIN_BRIGHTNESS.get()
+                                FOG_WATER_LIGHT_MIN_BRIGHTNESS.get(),
+                                FOG_WATER_LIGHT_MIN_DISTANCE_SCALE.get()
                         )
                 ),
                 new DimensionFogSettings(
@@ -681,8 +757,15 @@ public final class EncantationConfig {
                         FOG_END_START_PERCENT.get(),
                         FOG_END_END_PERCENT.get(),
                         FOG_END_SHAPE.get()
-                )
+                ),
+                FOG_END_REMOVE_BOSS_FOG.get()
         );
+    }
+
+    public static boolean getLocalFogEndRemoveBossFog() {
+        return SPEC.isLoaded()
+                ? FOG_END_REMOVE_BOSS_FOG.get()
+                : FogControlSettings.DEFAULT_END_REMOVE_BOSS_FOG;
     }
 
     public static void saveFogControlConfig(FogControlSettings settings) {
@@ -724,6 +807,7 @@ public final class EncantationConfig {
         FOG_WATER_LIGHT_DARK_LEVEL.set(waterLight.darkLightLevel());
         FOG_WATER_LIGHT_MAX_DESATURATION.set(waterLight.maxDesaturation());
         FOG_WATER_LIGHT_MIN_BRIGHTNESS.set(waterLight.minBrightness());
+        FOG_WATER_LIGHT_MIN_DISTANCE_SCALE.set(waterLight.minDistanceScale());
         DimensionFogSettings nether = settings.nether();
         FOG_NETHER_ENABLED.set(nether.enabled());
         FOG_NETHER_START_PERCENT.set(nether.startPercent());
@@ -734,11 +818,16 @@ public final class EncantationConfig {
         FOG_END_START_PERCENT.set(end.startPercent());
         FOG_END_END_PERCENT.set(end.endPercent());
         FOG_END_SHAPE.set(end.shape());
+        FOG_END_REMOVE_BOSS_FOG.set(settings.removeEndBossFog());
         SPEC.save();
     }
 
     public static boolean getLocalRealCelestialStarsEnabled() {
         return SPEC.isLoaded() ? REAL_CELESTIAL_STARS.get() : DEFAULT_REAL_CELESTIAL_STARS;
+    }
+
+    public static boolean getLocalEndCelestialSkyEnabled() {
+        return SPEC.isLoaded() ? END_CELESTIAL_SKY.get() : DEFAULT_END_CELESTIAL_SKY;
     }
 
     public static double getLocalObserverLatitude() {
@@ -771,10 +860,78 @@ public final class EncantationConfig {
                 : DEFAULT_ENABLE_BLOOD_MOON;
     }
 
+    public static boolean getLocalPitchBlackCavesEnabled() {
+        return SPEC.isLoaded()
+                ? PITCH_BLACK_CAVES.get()
+                : DEFAULT_PITCH_BLACK_CAVES;
+    }
+
+    public static boolean getLocalDarkMaroonNetherLightingEnabled() {
+        return SPEC.isLoaded()
+                ? DARK_MAROON_NETHER_LIGHTING.get()
+                : DEFAULT_DARK_MAROON_NETHER_LIGHTING;
+    }
+
+    public static boolean getLocalPitchBlackEndLightingEnabled() {
+        return SPEC.isLoaded()
+                ? PITCH_BLACK_END_LIGHTING.get()
+                : DEFAULT_PITCH_BLACK_END_LIGHTING;
+    }
+
+    public static boolean getLocalEnableEndFlashes() {
+        return SPEC.isLoaded()
+                ? ENABLE_END_FLASHES.get()
+                : DEFAULT_ENABLE_END_FLASHES;
+    }
+
+    public static boolean getLocalUnderwaterBlurOverlayEnabled() {
+        return SPEC.isLoaded()
+                ? UNDERWATER_BLUR_OVERLAY.get()
+                : DEFAULT_UNDERWATER_BLUR_OVERLAY;
+    }
+
+    public static boolean getLocalUnderwaterFisheyeOverlayEnabled() {
+        return SPEC.isLoaded()
+                ? UNDERWATER_FISHEYE_OVERLAY.get()
+                : DEFAULT_UNDERWATER_FISHEYE_OVERLAY;
+    }
+
     public static boolean getLocalCompactPlayerSpawnExclusionEnabled() {
         return SPEC.isLoaded()
                 ? COMPACT_PLAYER_SPAWN_EXCLUSION.get()
                 : DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION;
+    }
+
+    public static boolean getLocalRemoveGlowLichen() {
+        return SPEC.isLoaded()
+                ? REMOVE_GLOW_LICHEN.get()
+                : DEFAULT_REMOVE_GLOW_LICHEN;
+    }
+
+    public static boolean isRemoveGlowLichenEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedRemoveGlowLichen;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalRemoveGlowLichen();
+    }
+
+    public static boolean getLocalRemovePhantoms() {
+        return SPEC.isLoaded()
+                ? REMOVE_PHANTOMS.get()
+                : DEFAULT_REMOVE_PHANTOMS;
+    }
+
+    public static boolean isRemovePhantomsEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedRemovePhantoms;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalRemovePhantoms();
     }
 
     public static boolean getLocalModestMealsSwordBlockingStaminaEnabled() {
@@ -795,12 +952,16 @@ public final class EncantationConfig {
             boolean removeShieldBlockDelay,
             boolean requireCoalToEditSigns,
             boolean snowAboveClouds,
-            boolean modestMealsStaminaOnSwordBlocking
+            boolean modestMealsStaminaOnSwordBlocking,
+            boolean removeGlowLichen,
+            boolean removePhantoms
     ) {
         serverSyncedRemoveShieldBlockDelay = removeShieldBlockDelay;
         serverSyncedRequireCoalToEditSigns = requireCoalToEditSigns;
         serverSyncedSnowAboveClouds = snowAboveClouds;
         serverSyncedModestMealsStamina = modestMealsStaminaOnSwordBlocking;
+        serverSyncedRemoveGlowLichen = removeGlowLichen;
+        serverSyncedRemovePhantoms = removePhantoms;
     }
 
     public static void clearServerSync() {
@@ -808,5 +969,7 @@ public final class EncantationConfig {
         serverSyncedRequireCoalToEditSigns = null;
         serverSyncedSnowAboveClouds = null;
         serverSyncedModestMealsStamina = null;
+        serverSyncedRemoveGlowLichen = null;
+        serverSyncedRemovePhantoms = null;
     }
 }

@@ -2,11 +2,14 @@ package com.encantation.mixin.client;
 
 import com.encantation.bloodmoon.BloodMoonHelper;
 import com.encantation.bloodmoon.BloodMoonManager;
+import com.encantation.client.render.DimensionLightingConfig;
+import com.encantation.client.render.EndFlashManager;
 import com.encantation.client.render.FogControlManager;
 import com.encantation.client.render.MoonPhaseLightHelper;
 import com.encantation.client.render.WaterLightFogTracker;
 import com.encantation.fog.FogControlSettings;
 import com.encantation.fog.WaterLightFogMath;
+import com.encantation.lighting.DimensionLightingMath;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Camera;
@@ -17,6 +20,7 @@ import net.minecraft.util.CubicSampler;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
@@ -115,24 +119,19 @@ public abstract class FogRendererMixin {
         if (nightScale >= 1.0F) {
             return fogColor;
         }
-        float nightVision = 0.0F;
-        Camera camera = encantation$fogCamera;
-        if (camera != null) {
-            Entity entity = camera.getEntity();
-            if (entity instanceof LivingEntity living
-                    && living.hasEffect(MobEffects.NIGHT_VISION)
-                    && !living.hasEffect(MobEffects.DARKNESS)) {
-                nightVision = GameRenderer.getNightVisionScale(living, encantation$fogPartialTick);
-            }
-        }
+        float nightVision = encantation$sampleNightVision(encantation$fogCamera, encantation$fogPartialTick);
         float effectiveScale = MoonPhaseLightHelper.ambientFloorScale(nightScale, nightVision);
         return effectiveScale < 1.0F ? fogColor.scale(effectiveScale) : fogColor;
     }
 
     /**
-     * Applies light-level underwater fog desaturation &amp; darkening strictly AFTER vanilla's
-     * {@code waterVision} normalization and {@code ClientHooks.getFogColor}, updating both
-     * {@code RenderSystem.clearColor} and {@link FogRenderer}'s static fog color fields in lockstep.
+     * Applies post-hook fog color adjustments strictly AFTER vanilla's {@code waterVision}
+     * normalization and {@code ClientHooks.getFogColor}, updating both {@code RenderSystem.clearColor}
+     * and {@link FogRenderer}'s static fog color fields in lockstep:
+     * <ul>
+     *     <li>Light-level underwater fog desaturation &amp; darkening</li>
+     *     <li>Pitch-black End void fog darkening &amp; lavender End flash horizon glow</li>
+     * </ul>
      */
     @WrapOperation(
             method = "setupColor",
@@ -150,18 +149,48 @@ public abstract class FogRendererMixin {
     ) {
         Camera camera = encantation$fogCamera;
         ClientLevel level = encantation$fogLevel;
-        if (camera != null && level != null && camera.getFluidInCamera() == FogType.WATER) {
-            FogControlSettings settings = FogControlManager.getSettings();
-            if (settings.isWaterLightActive()) {
-                double effectiveLight = WaterLightFogTracker.sampleEffectiveLight(camera, level, encantation$fogPartialTick);
-                WaterLightFogMath.applyLightTintInto(r, g, b, effectiveLight, settings.water().light(), encantation$waterLightRgb);
-                fogRed = encantation$waterLightRgb[0];
-                fogGreen = encantation$waterLightRgb[1];
-                fogBlue = encantation$waterLightRgb[2];
-                original.call(fogRed, fogGreen, fogBlue, a);
-                return;
+        if (camera != null && level != null) {
+            FogType fogType = camera.getFluidInCamera();
+            if (fogType == FogType.WATER) {
+                FogControlSettings settings = FogControlManager.getSettings();
+                if (settings.isWaterLightActive()) {
+                    double effectiveLight = WaterLightFogTracker.sampleEffectiveLight(camera, level, encantation$fogPartialTick);
+                    WaterLightFogMath.applyLightTintInto(r, g, b, effectiveLight, settings.water().light(), encantation$waterLightRgb);
+                    fogRed = encantation$waterLightRgb[0];
+                    fogGreen = encantation$waterLightRgb[1];
+                    fogBlue = encantation$waterLightRgb[2];
+                    original.call(fogRed, fogGreen, fogBlue, a);
+                    return;
+                }
+            } else if (fogType == FogType.NONE && level.dimension() == Level.END) {
+                boolean pitchBlackEnd = DimensionLightingConfig.isPitchBlackEndEnabled();
+                float flashIntensity = EndFlashManager.getClientWorldLightIntensity(level, encantation$fogPartialTick);
+                if (pitchBlackEnd || flashIntensity > 0.0F) {
+                    float nightVision = encantation$sampleNightVision(camera, encantation$fogPartialTick);
+                    DimensionLightingMath.applyEndFogColor(
+                            r, g, b, pitchBlackEnd, flashIntensity, nightVision, encantation$waterLightRgb
+                    );
+                    fogRed = encantation$waterLightRgb[0];
+                    fogGreen = encantation$waterLightRgb[1];
+                    fogBlue = encantation$waterLightRgb[2];
+                    original.call(fogRed, fogGreen, fogBlue, a);
+                    return;
+                }
             }
         }
         original.call(r, g, b, a);
+    }
+
+    @Unique
+    private static float encantation$sampleNightVision(@Nullable Camera camera, float partialTick) {
+        if (camera != null) {
+            Entity entity = camera.getEntity();
+            if (entity instanceof LivingEntity living
+                    && living.hasEffect(MobEffects.NIGHT_VISION)
+                    && !living.hasEffect(MobEffects.DARKNESS)) {
+                return GameRenderer.getNightVisionScale(living, partialTick);
+            }
+        }
+        return 0.0F;
     }
 }

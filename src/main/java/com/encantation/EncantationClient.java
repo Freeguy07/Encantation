@@ -10,14 +10,20 @@ import com.encantation.client.render.BloodMoonSectionReloader;
 import com.encantation.client.render.BloodMoonWaterTintCache;
 import com.encantation.client.render.CelestialStarRenderer;
 import com.encantation.client.render.CloudNoiseManager;
+import com.encantation.client.render.DimensionLightingConfig;
 import com.encantation.client.render.EncantationGammaOptions;
+import com.encantation.client.render.EndFlashManager;
 import com.encantation.client.render.FogControlManager;
 import com.encantation.client.render.GameplayGammaRenderer;
 import com.encantation.client.render.GradientCloudRenderer;
 import com.encantation.client.render.MoonPhaseLightHelper;
+import com.encantation.client.render.UnderwaterBlurRenderer;
 import com.encantation.client.render.WaterLightFogTracker;
 import com.encantation.config.EncantationConfig;
+import com.encantation.mixin.client.CreativeModeTabsAccessor;
 import com.encantation.network.SyncBloodMoonPayload;
+import com.encantation.network.SyncConfigPayload;
+import com.encantation.network.SyncEndDragonPayload;
 import com.encantation.network.SyncWeatherCloudPayload;
 import com.encantation.registry.ModParticles;
 import com.encantation.weather.HighAltitudeWeatherHelper;
@@ -70,11 +76,17 @@ public class EncantationClient {
         modEventBus.addListener(EncantationClient::onConfigReloading);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onClientTick);
+        SyncConfigPayload.setClientSyncCallback(EncantationClient::invalidateCreativeTabsCache);
         SyncWeatherCloudPayload.setClientHandler(CloudNoiseManager::setSyncedWeather);
         SyncBloodMoonPayload.setClientHandler(BloodMoonManager::setClientSyncedState);
+        SyncEndDragonPayload.setClientHandler(EndFlashManager::setServerSyncedDragonAlive);
         HighAltitudeWeatherHelper.setClientCloudHeightResolver(level ->
                 level instanceof ClientLevel clientLevel ? clientLevel.effects().getCloudHeight() : null
         );
+    }
+
+    private static void invalidateCreativeTabsCache() {
+        CreativeModeTabsAccessor.encantation$setCachedParameters(null);
     }
 
     private static void onRegisterParticleProviders(RegisterParticleProvidersEvent event) {
@@ -131,6 +143,20 @@ public class EncantationClient {
             Encantation.LOGGER.error("Failed to register gamma_blit shader; gameplay gamma correction will be disabled.", ex);
             GameplayGammaRenderer.setShader(null);
         }
+
+        try {
+            event.registerShader(
+                    new ShaderInstance(
+                            event.getResourceProvider(),
+                            UnderwaterBlurRenderer.SHADER_LOCATION,
+                            DefaultVertexFormat.BLIT_SCREEN
+                    ),
+                    UnderwaterBlurRenderer::setShader
+            );
+        } catch (IOException ex) {
+            Encantation.LOGGER.error("Failed to register underwater_blur shader; underwater blur overlay will be disabled.", ex);
+            UnderwaterBlurRenderer.setShader(null);
+        }
     }
 
     private static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
@@ -143,6 +169,10 @@ public class EncantationClient {
             FogControlManager.reloadFromConfig();
             CelestialStarRenderer.reloadConfig();
             MoonPhaseLightHelper.reloadConfig();
+            DimensionLightingConfig.reloadConfig();
+            EndFlashManager.reloadConfig();
+            UnderwaterBlurRenderer.reloadConfig();
+            invalidateCreativeTabsCache();
         }
     }
 
@@ -152,6 +182,10 @@ public class EncantationClient {
             FogControlManager.reloadFromConfig();
             CelestialStarRenderer.reloadConfig();
             MoonPhaseLightHelper.reloadConfig();
+            DimensionLightingConfig.reloadConfig();
+            EndFlashManager.reloadConfig();
+            UnderwaterBlurRenderer.reloadConfig();
+            invalidateCreativeTabsCache();
         }
     }
 
@@ -160,12 +194,13 @@ public class EncantationClient {
         if (minecraft.options instanceof EncantationGammaOptions gammaOptions) {
             gammaOptions.encantation$flushBrightnessMigrationSave();
         }
+        EndFlashManager.onClientTick(minecraft.level, minecraft.gameRenderer.getMainCamera());
+        WaterLightFogTracker.onClientTick(minecraft.level, minecraft.gameRenderer.getMainCamera());
         FogControlManager.onClientTick(
                 minecraft.level,
                 minecraft.gameRenderer.getMainCamera(),
                 minecraft.gameRenderer.getRenderDistance()
         );
-        WaterLightFogTracker.onClientTick(minecraft.level, minecraft.gameRenderer.getMainCamera());
         if (minecraft.level == null) {
             return;
         }
@@ -194,9 +229,13 @@ public class EncantationClient {
 
     private static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         EncantationConfig.clearServerSync();
+        invalidateCreativeTabsCache();
         CloudNoiseManager.clearSyncedWeather();
         FogControlManager.resetTransientState();
         WaterLightFogTracker.reset();
+        UnderwaterBlurRenderer.reset();
+        EndFlashManager.reset();
+        EndFlashManager.clearServerSyncedDragonAlive();
         BloodMoonManager.clearClientSyncedState();
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.levelRenderer instanceof BloodMoonSectionReloader reloader) {

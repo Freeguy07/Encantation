@@ -2,6 +2,7 @@ package com.encantation.client.render;
 
 import com.encantation.Encantation;
 import com.encantation.config.EncantationConfig;
+import com.encantation.lighting.EndFlashState;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -13,6 +14,7 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -31,9 +33,18 @@ import java.util.List;
  * as individual tangent-aligned square quads, oriented by configurable observer
  * latitude and longitude, with GPU-driven twinkling and intermittent fading.
  *
+ * <p>Reused for both:</p>
+ * <ul>
+ *     <li><b>Overworld night sky</b>: physical blackbody spectral tints, horizon fade,
+ *         normal observer coordinates and sidereal rotation.</li>
+ *     <li><b>The End skybox replacement</b>: full 360° sphere in purple, pink, and rare blue
+ *         shades at antipodal coordinates ({@code -latitude}, {@code longitude + 180°}) rotating
+ *         in reverse, with per-star suppression/reappearance and exploding supernova End Flashes.</li>
+ * </ul>
+ *
  * <p>Stars are partitioned into 6 cube-face static VBOs (~1,500 quads each so Minecraft's global
  * sequential quad index buffer stays in 16-bit {@code SHORT} mode) and 96 Morton-ordered sky
- * patches culled on the CPU each frame against the horizon plane and 4 frustum side planes.</p>
+ * patches culled on the CPU each frame against the horizon plane (Overworld) and 4 frustum side planes.</p>
  */
 public final class CelestialStarRenderer extends SimplePreparableReloadListener<List<CelestialStarCatalog.StarEntry>> {
     public static final CelestialStarRenderer INSTANCE = new CelestialStarRenderer();
@@ -47,6 +58,13 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
     private static final float QUAD_CORNER_PADDING = 1.45F;
     private static final int MAX_SPANS_PER_FACE = CelestialSphereMath.PATCHES_PER_FACE / 2;
 
+    // Candidate selection constraints for exploding End Flash stars
+    private static final float FLASH_CANDIDATE_MAX_MAG = 5.2F;
+    private static final float FLASH_ISOLATION_COS = 0.9999756F; // cos(0.40 deg)
+    private static final float FLASH_MIN_ALT_SIN = 0.25881904F;  // sin(15 deg)
+    private static final float FLASH_MAX_ALT_SIN = 0.9659258F;   // sin(75 deg)
+    private static final float FLASH_SEPARATION_COS = 0.9396926F; // cos(20 deg)
+
     @Nullable
     private static ShaderInstance shaderInstance;
     @Nullable
@@ -54,6 +72,7 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
 
     private static volatile boolean configLoaded;
     private static volatile boolean cachedStarsEnabled = true;
+    private static volatile boolean cachedEndSkyEnabled = true;
     private static volatile double cachedObserverLatitude = 49.9935D;
     private static volatile double cachedObserverLongitude = 36.2304D;
 
@@ -61,10 +80,17 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
     private volatile boolean loadFailed;
     @Nullable
     private volatile List<CelestialStarCatalog.StarEntry> cachedCatalog;
-    private boolean hasStars;
+    private volatile boolean hasStars;
+    private volatile int catalogVersion;
 
     // 6 cube-face VBOs (~1.5k quads each) keep sharedSequentialQuad within 16-bit SHORT indices.
+    // Built lazily per dimension on first render so Overworld-only or End-only sessions use half the VRAM.
     private final VertexBuffer[] faceBuffers = new VertexBuffer[CelestialSphereMath.CUBE_FACE_COUNT];
+    private final VertexBuffer[] endFaceBuffers = new VertexBuffer[CelestialSphereMath.CUBE_FACE_COUNT];
+    private boolean overworldBuffersUploaded;
+    private boolean endBuffersUploaded;
+    private final int[] faceStarts = new int[CelestialSphereMath.CUBE_FACE_COUNT];
+    private final int[] faceEnds = new int[CelestialSphereMath.CUBE_FACE_COUNT];
     private final int[] faceIndexCounts = new int[CelestialSphereMath.CUBE_FACE_COUNT];
     private final float[] faceCenterX = new float[CelestialSphereMath.CUBE_FACE_COUNT];
     private final float[] faceCenterY = new float[CelestialSphereMath.CUBE_FACE_COUNT];
@@ -79,6 +105,22 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
     private final float[] patchCenterZ = new float[CelestialSphereMath.TOTAL_PATCH_COUNT];
     private final float[] patchRadius = new float[CelestialSphereMath.TOTAL_PATCH_COUNT];
 
+    // Compact CPU catalog metadata for lazy mesh builds & deterministic End Flash star binding
+    @Nullable
+    private int[] sortedStarIndices;
+    @Nullable
+    private float[] starUnitCoords;
+    @Nullable
+    private float[] starHalfSizes;
+    @Nullable
+    private float[] starRolls;
+    @Nullable
+    private float[] starEndRgb;
+    @Nullable
+    private int[] flashCandidateIndices;
+    @Nullable
+    private int[] candidateSelectionScratch;
+
     private long lastFrameNanos;
     private float shimmerTimeSeconds;
 
@@ -87,17 +129,35 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
     private final Matrix4f modelViewScratch = new Matrix4f();
     private final Matrix4f clipMatrixScratch = new Matrix4f();
     private final Vector3f horizonUpScratch = new Vector3f();
+    private final Vector3f selectionZenithScratch = new Vector3f();
     private final float[] frustumPlanesScratch = new float[16];
     private final int[] faceSpanCounts = new int[CelestialSphereMath.CUBE_FACE_COUNT];
     private final int[] spanStarts = new int[CelestialSphereMath.CUBE_FACE_COUNT * MAX_SPANS_PER_FACE];
     private final int[] spanCounts = new int[CelestialSphereMath.CUBE_FACE_COUNT * MAX_SPANS_PER_FACE];
+    private final int[] faceDeadStarCountsScratch = new int[CelestialSphereMath.CUBE_FACE_COUNT];
+    private final Matrix4f[][] faceDeadStarBlocksScratch = createFaceDeadStarBlocks();
+    private final Matrix4f[] lastUploadedDeadBlocks = {
+            new Matrix4f(), new Matrix4f(), new Matrix4f(), new Matrix4f()
+    };
+    private final boolean[] deadBlockUploadValid = new boolean[4];
 
     private CelestialStarRenderer() {
+    }
+
+    private static Matrix4f[][] createFaceDeadStarBlocks() {
+        Matrix4f[][] blocks = new Matrix4f[CelestialSphereMath.CUBE_FACE_COUNT][4];
+        for (int f = 0; f < CelestialSphereMath.CUBE_FACE_COUNT; f++) {
+            for (int b = 0; b < 4; b++) {
+                blocks[f][b] = new Matrix4f();
+            }
+        }
+        return blocks;
     }
 
     public static void setShader(@Nullable ShaderInstance shader) {
         shaderInstance = shader;
         shaderUniforms = shader != null ? new ShaderUniforms(shader) : null;
+        Arrays.fill(INSTANCE.deadBlockUploadValid, false);
     }
 
     @Nullable
@@ -105,8 +165,17 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         return shaderInstance;
     }
 
+    public static boolean hasStars() {
+        return INSTANCE.hasStars;
+    }
+
+    public static int getCatalogVersion() {
+        return INSTANCE.catalogVersion;
+    }
+
     public static void reloadConfig() {
         cachedStarsEnabled = EncantationConfig.getLocalRealCelestialStarsEnabled();
+        cachedEndSkyEnabled = EncantationConfig.getLocalEndCelestialSkyEnabled();
         cachedObserverLatitude = EncantationConfig.getLocalObserverLatitude();
         cachedObserverLongitude = EncantationConfig.getLocalObserverLongitude();
         configLoaded = true;
@@ -121,6 +190,11 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
     public static boolean isEnabled() {
         ensureConfigLoaded();
         return cachedStarsEnabled;
+    }
+
+    public static boolean isEndSkyEnabled() {
+        ensureConfigLoaded();
+        return cachedEndSkyEnabled;
     }
 
     @Override
@@ -159,18 +233,175 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
                 this.faceBuffers[f].close();
                 this.faceBuffers[f] = null;
             }
+            if (this.endFaceBuffers[f] != null) {
+                this.endFaceBuffers[f].close();
+                this.endFaceBuffers[f] = null;
+            }
+            this.faceStarts[f] = 0;
+            this.faceEnds[f] = 0;
             this.faceIndexCounts[f] = 0;
         }
+        this.overworldBuffersUploaded = false;
+        this.endBuffersUploaded = false;
         Arrays.fill(this.patchIndexCount, 0);
+        Arrays.fill(this.deadBlockUploadValid, false);
         this.cachedCatalog = null;
+        this.sortedStarIndices = null;
+        this.starUnitCoords = null;
+        this.starHalfSizes = null;
+        this.starRolls = null;
+        this.starEndRgb = null;
+        this.flashCandidateIndices = null;
+        this.candidateSelectionScratch = null;
         this.hasStars = false;
+        this.catalogVersion++;
         this.meshDirty = true;
         this.loadFailed = false;
         this.lastFrameNanos = 0L;
     }
 
     /**
-     * Renders the real-world celestial starfield if enabled and ready.
+     * Computes The End's inverted, counter-rotating celestial rotation matrix and equatorial zenith vector.
+     */
+    public static boolean computeEndCelestialRotation(
+            ClientLevel level,
+            float partialTick,
+            Matrix4f outRotation,
+            Vector3f outZenithEq
+    ) {
+        ensureConfigLoaded();
+        double endLat = CelestialSphereMath.oppositeLatitude(cachedObserverLatitude);
+        double endLst = CelestialSphereMath.endLocalSiderealTimeRadians(
+                level.getDayTime(),
+                partialTick,
+                cachedObserverLongitude
+        );
+        CelestialSphereMath.buildCelestialRotation(endLat, endLst, outRotation);
+        CelestialSphereMath.zenithInEquatorial(endLat, endLst, outZenithEq);
+        return true;
+    }
+
+    /**
+     * Deterministically binds an active End flash slot to an isolated upper-hemisphere catalog star
+     * on The End's inverted celestial dome, keeping simultaneous exploding stars well separated.
+     */
+    public static boolean bindEndFlashStar(
+            ClientLevel level,
+            EndFlashState state,
+            EndFlashState.FlashSlot slot
+    ) {
+        return INSTANCE.bindEndFlashStarInternal(level, state, slot);
+    }
+
+    private boolean bindEndFlashStarInternal(
+            ClientLevel level,
+            EndFlashState state,
+            EndFlashState.FlashSlot slot
+    ) {
+        int[] candidates = this.flashCandidateIndices;
+        int[] scratch = this.candidateSelectionScratch;
+        float[] units = this.starUnitCoords;
+        float[] halfSizes = this.starHalfSizes;
+        float[] rolls = this.starRolls;
+        float[] endRgb = this.starEndRgb;
+        if (!this.hasStars
+                || candidates == null
+                || scratch == null
+                || units == null
+                || halfSizes == null
+                || rolls == null
+                || endRgb == null
+                || candidates.length == 0) {
+            return false;
+        }
+
+        ensureConfigLoaded();
+        double endLat = CelestialSphereMath.oppositeLatitude(cachedObserverLatitude);
+        double endLst = CelestialSphereMath.endLocalSiderealTimeRadians(
+                level.getDayTime(),
+                0.0F,
+                cachedObserverLongitude
+        );
+        CelestialSphereMath.zenithInEquatorial(endLat, endLst, this.selectionZenithScratch);
+        float zx = this.selectionZenithScratch.x;
+        float zy = this.selectionZenithScratch.y;
+        float zz = this.selectionZenithScratch.z;
+
+        int chosen = pickCandidate(candidates, scratch, units, zx, zy, zz, state, true);
+        if (chosen <= 0) {
+            chosen = pickCandidate(candidates, scratch, units, zx, zy, zz, state, false);
+        }
+        if (chosen <= 0) {
+            return false;
+        }
+
+        int starIdx = scratch[(int) Long.remainderUnsigned(slot.getFlashSeed(), chosen)];
+        int base = starIdx * 3;
+        slot.bindStar(
+                starIdx,
+                units[base],
+                units[base + 1],
+                units[base + 2],
+                halfSizes[starIdx],
+                rolls[starIdx],
+                endRgb[base],
+                endRgb[base + 1],
+                endRgb[base + 2]
+        );
+        return true;
+    }
+
+    private static int pickCandidate(
+            int[] candidates,
+            int[] outValid,
+            float[] units,
+            float zx,
+            float zy,
+            float zz,
+            EndFlashState state,
+            boolean enforceSeparation
+    ) {
+        int validCount = 0;
+        int slotCount = state.getSlotCount();
+        for (int starIdx : candidates) {
+            if (state.isStarSuppressed(starIdx)) {
+                continue;
+            }
+            int base = starIdx * 3;
+            float ux = units[base];
+            float uy = units[base + 1];
+            float uz = units[base + 2];
+
+            float altSin = ux * zx + uy * zy + uz * zz;
+            if (altSin < FLASH_MIN_ALT_SIN || altSin > FLASH_MAX_ALT_SIN) {
+                continue;
+            }
+
+            if (enforceSeparation) {
+                boolean tooClose = false;
+                for (int s = 0; s < slotCount; s++) {
+                    EndFlashState.FlashSlot other = state.getSlot(s);
+                    if (!other.isScheduled() || !other.isStarBound()) {
+                        continue;
+                    }
+                    float dot = ux * other.getUx() + uy * other.getUy() + uz * other.getUz();
+                    if (dot > FLASH_SEPARATION_COS) {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (tooClose) {
+                    continue;
+                }
+            }
+
+            outValid[validCount++] = starIdx;
+        }
+        return validCount;
+    }
+
+    /**
+     * Renders the Overworld real-world celestial starfield if enabled and ready.
      *
      * @return {@code true} if handled, {@code false} to fall back to vanilla stars.
      */
@@ -179,21 +410,44 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
             Matrix4f frustumMatrix,
             Matrix4f projectionMatrix,
             float partialTick,
-            float vanillaStarBrightness
+            float vanillaStarBrightness,
+            float bloodMoonIntensity
     ) {
-        return INSTANCE.renderInternal(level, frustumMatrix, projectionMatrix, partialTick, vanillaStarBrightness);
+        return INSTANCE.renderOverworldInternal(
+                level,
+                frustumMatrix,
+                projectionMatrix,
+                partialTick,
+                vanillaStarBrightness,
+                bloodMoonIntensity
+        );
     }
 
-    private boolean renderInternal(
+    /**
+     * Renders The End's inverted, counter-rotating purple/pink/rare-blue celestial dome
+     * and any active exploding-star End Flashes.
+     *
+     * @return {@code true} if handled (caller should cancel vanilla's tiled End skybox),
+     *         {@code false} to fall back to vanilla's End skybox.
+     */
+    public static boolean renderEndSky(
+            ClientLevel level,
+            Matrix4f frustumMatrix,
+            Matrix4f projectionMatrix,
+            float partialTick
+    ) {
+        return INSTANCE.renderEndSkyInternal(level, frustumMatrix, projectionMatrix, partialTick);
+    }
+
+    private boolean renderOverworldInternal(
             ClientLevel level,
             Matrix4f frustumMatrix,
             Matrix4f projectionMatrix,
             float partialTick,
-            float vanillaStarBrightness
+            float vanillaStarBrightness,
+            float bloodMoonIntensity
     ) {
-        ShaderInstance shader = shaderInstance;
-        ShaderUniforms uniforms = shaderUniforms;
-        if (shader == null || uniforms == null) {
+        if (shaderInstance == null || shaderUniforms == null) {
             return false;
         }
 
@@ -205,27 +459,10 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         }
 
         Minecraft minecraft = Minecraft.getInstance();
-        if (this.meshDirty && !this.loadFailed) {
-            List<CelestialStarCatalog.StarEntry> prepared = this.cachedCatalog;
-            if (prepared != null && !prepared.isEmpty()) {
-                uploadStarMesh(prepared);
-            } else {
-                rebuildStarMesh(minecraft.getResourceManager());
-            }
-        }
-        if (!this.hasStars) {
+        if (!ensureMeshReady(minecraft) || !ensureOverworldBuffersUploaded()) {
             return false;
         }
-
-        long nowNanos = System.nanoTime();
-        if (this.lastFrameNanos != 0L && !minecraft.isPaused()) {
-            float dtSeconds = Math.min((nowNanos - this.lastFrameNanos) * 1.0E-9F, MAX_DT_SECONDS);
-            this.shimmerTimeSeconds += dtSeconds;
-            if (this.shimmerTimeSeconds > 86400.0F) {
-                this.shimmerTimeSeconds -= 86400.0F;
-            }
-        }
-        this.lastFrameNanos = nowNanos;
+        advanceShimmerTime(minecraft);
 
         ensureConfigLoaded();
         double latitudeDeg = cachedObserverLatitude;
@@ -235,6 +472,118 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         CelestialSphereMath.buildCelestialRotation(latitudeDeg, lstRadians, this.celestialRotationScratch);
         this.modelViewScratch.set(frustumMatrix).mul(this.celestialRotationScratch);
         CelestialSphereMath.zenithInEquatorial(latitudeDeg, lstRadians, this.horizonUpScratch);
+
+        drawStarDome(minecraft, this.faceBuffers, projectionMatrix, starVisibility, true, bloodMoonIntensity, false);
+        return true;
+    }
+
+    private boolean renderEndSkyInternal(
+            ClientLevel level,
+            Matrix4f frustumMatrix,
+            Matrix4f projectionMatrix,
+            float partialTick
+    ) {
+        float skyVisibility = EndFlashManager.getEndSkyVisibility(level, partialTick);
+        if (skyVisibility <= 0.001F) {
+            return true;
+        }
+        if (shaderInstance == null || shaderUniforms == null) {
+            return false;
+        }
+
+        Minecraft minecraft = Minecraft.getInstance();
+        if (!ensureMeshReady(minecraft) || !ensureEndBuffersUploaded()) {
+            return false;
+        }
+        advanceShimmerTime(minecraft);
+
+        computeEndCelestialRotation(level, partialTick, this.celestialRotationScratch, this.horizonUpScratch);
+        this.modelViewScratch.set(frustumMatrix).mul(this.celestialRotationScratch);
+
+        EndFlashManager.ensureActiveStarsBound(level);
+        int totalDeadStars = EndFlashManager.packSuppressedStarsByFace(
+                level,
+                partialTick,
+                this.faceDeadStarBlocksScratch,
+                this.faceDeadStarCountsScratch
+        );
+
+        RenderSystem.enableBlend();
+        RenderSystem.blendFuncSeparate(
+                GlStateManager.SourceFactor.SRC_ALPHA,
+                GlStateManager.DestFactor.ONE,
+                GlStateManager.SourceFactor.ONE,
+                GlStateManager.DestFactor.ZERO
+        );
+        RenderSystem.depthMask(false);
+        FogRenderer.setupNoFog();
+        try {
+            drawStarDome(
+                    minecraft,
+                    this.endFaceBuffers,
+                    projectionMatrix,
+                    skyVisibility,
+                    false,
+                    0.0F,
+                    totalDeadStars > 0
+            );
+
+            float skyScale = EndFlashManager.getClientSkySourceScale(level);
+            if (skyScale > 0.0F) {
+                EndFlashRenderer.renderExplodingStars(
+                        this.modelViewScratch,
+                        EndFlashManager.getState(),
+                        partialTick,
+                        skyScale
+                );
+            }
+        } finally {
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+            RenderSystem.depthMask(true);
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.disableBlend();
+        }
+        return true;
+    }
+
+    private boolean ensureMeshReady(Minecraft minecraft) {
+        if (this.meshDirty && !this.loadFailed) {
+            List<CelestialStarCatalog.StarEntry> prepared = this.cachedCatalog;
+            if (prepared != null && !prepared.isEmpty()) {
+                uploadStarMesh(prepared);
+            } else {
+                rebuildStarMesh(minecraft.getResourceManager());
+            }
+        }
+        return this.hasStars;
+    }
+
+    private void advanceShimmerTime(Minecraft minecraft) {
+        long nowNanos = System.nanoTime();
+        if (this.lastFrameNanos != 0L && !minecraft.isPaused()) {
+            float dtSeconds = Math.min((nowNanos - this.lastFrameNanos) * 1.0E-9F, MAX_DT_SECONDS);
+            this.shimmerTimeSeconds += dtSeconds;
+            if (this.shimmerTimeSeconds > 86400.0F) {
+                this.shimmerTimeSeconds -= 86400.0F;
+            }
+        }
+        this.lastFrameNanos = nowNanos;
+    }
+
+    private void drawStarDome(
+            Minecraft minecraft,
+            VertexBuffer[] buffers,
+            Matrix4f projectionMatrix,
+            float starVisibility,
+            boolean horizonFadeEnabled,
+            float bloodMoonIntensity,
+            boolean hasPerFaceDeadStars
+    ) {
+        ShaderInstance shader = shaderInstance;
+        ShaderUniforms uniforms = shaderUniforms;
+        if (shader == null || uniforms == null) {
+            return;
+        }
 
         // Extract 4 frustum side planes (Left, Right, Bottom, Top) in equatorial mesh space.
         this.clipMatrixScratch.set(projectionMatrix).mul(this.modelViewScratch);
@@ -248,13 +597,15 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         int totalSpans = 0;
         for (int f = 0; f < CelestialSphereMath.CUBE_FACE_COUNT; f++) {
             this.faceSpanCounts[f] = 0;
-            if (this.faceIndexCounts[f] == 0 || this.faceBuffers[f] == null) {
+            if (this.faceIndexCounts[f] == 0 || buffers[f] == null) {
                 continue;
             }
 
-            float faceAlt = this.faceCenterX[f] * hx + this.faceCenterY[f] * hy + this.faceCenterZ[f] * hz;
-            if (faceAlt + this.faceRadius[f] < HORIZON_CULL_PLANE) {
-                continue;
+            if (horizonFadeEnabled) {
+                float faceAlt = this.faceCenterX[f] * hx + this.faceCenterY[f] * hy + this.faceCenterZ[f] * hz;
+                if (faceAlt + this.faceRadius[f] < HORIZON_CULL_PLANE) {
+                    continue;
+                }
             }
             if (!CelestialSphereMath.isSphereInFrustumSidePlanes(
                     this.frustumPlanesScratch,
@@ -277,11 +628,13 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
                     continue;
                 }
 
-                float patchAlt = this.patchCenterX[patchIdx] * hx
-                        + this.patchCenterY[patchIdx] * hy
-                        + this.patchCenterZ[patchIdx] * hz;
-                if (patchAlt + this.patchRadius[patchIdx] < HORIZON_CULL_PLANE) {
-                    continue;
+                if (horizonFadeEnabled) {
+                    float patchAlt = this.patchCenterX[patchIdx] * hx
+                            + this.patchCenterY[patchIdx] * hy
+                            + this.patchCenterZ[patchIdx] * hz;
+                    if (patchAlt + this.patchRadius[patchIdx] < HORIZON_CULL_PLANE) {
+                        continue;
+                    }
                 }
                 if (!CelestialSphereMath.isSphereInFrustumSidePlanes(
                         this.frustumPlanesScratch,
@@ -312,7 +665,7 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         }
 
         if (totalSpans == 0) {
-            return true;
+            return;
         }
 
         if (uniforms.horizonUpEq != null) {
@@ -324,6 +677,15 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         if (uniforms.starVisibility != null) {
             uniforms.starVisibility.set(starVisibility);
         }
+        if (uniforms.horizonFadeEnabled != null) {
+            uniforms.horizonFadeEnabled.set(horizonFadeEnabled ? 1.0F : 0.0F);
+        }
+        if (uniforms.bloodMoonIntensity != null) {
+            uniforms.bloodMoonIntensity.set(Mth.clamp(bloodMoonIntensity, 0.0F, 1.0F));
+        }
+        if (uniforms.deadStarCount != null) {
+            uniforms.deadStarCount.set(0.0F);
+        }
 
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         RenderSystem.AutoStorageIndexBuffer sequentialIndices = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS);
@@ -331,16 +693,42 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
 
         shader.setDefaultUniforms(VertexFormat.Mode.QUADS, this.modelViewScratch, projectionMatrix, minecraft.getWindow());
         shader.apply();
+        int gpuDeadStarCount = 0;
         try {
             for (int f = 0; f < CelestialSphereMath.CUBE_FACE_COUNT; f++) {
                 int spanCount = this.faceSpanCounts[f];
                 if (spanCount == 0) {
                     continue;
                 }
-                VertexBuffer faceBuffer = this.faceBuffers[f];
+                VertexBuffer faceBuffer = buffers[f];
                 if (faceBuffer == null) {
                     continue;
                 }
+
+                if (hasPerFaceDeadStars) {
+                    int faceDeadCount = this.faceDeadStarCountsScratch[f];
+                    if (faceDeadCount != gpuDeadStarCount) {
+                        if (uniforms.deadStarCount != null) {
+                            uniforms.deadStarCount.set((float) faceDeadCount);
+                            uniforms.deadStarCount.upload();
+                        }
+                        gpuDeadStarCount = faceDeadCount;
+                    }
+                    if (faceDeadCount > 0) {
+                        Matrix4f[] faceBlocks = this.faceDeadStarBlocksScratch[f];
+                        uploadDeadStarBlockIfChanged(uniforms.deadStars0, 0, faceBlocks[0]);
+                        if (faceDeadCount > 4) {
+                            uploadDeadStarBlockIfChanged(uniforms.deadStars1, 1, faceBlocks[1]);
+                        }
+                        if (faceDeadCount > 8) {
+                            uploadDeadStarBlockIfChanged(uniforms.deadStars2, 2, faceBlocks[2]);
+                        }
+                        if (faceDeadCount > 12) {
+                            uploadDeadStarBlockIfChanged(uniforms.deadStars3, 3, faceBlocks[3]);
+                        }
+                    }
+                }
+
                 faceBuffer.bind();
                 int faceIndices = this.faceIndexCounts[f];
                 if (!sequentialIndices.hasStorage(faceIndices)) {
@@ -365,7 +753,82 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
             VertexBuffer.unbind();
             shader.clear();
         }
-        return true;
+    }
+
+    private void uploadDeadStarBlockIfChanged(@Nullable Uniform uniform, int blockIndex, Matrix4f block) {
+        if (uniform == null) {
+            return;
+        }
+        if (this.deadBlockUploadValid[blockIndex] && this.lastUploadedDeadBlocks[blockIndex].equals(block)) {
+            return;
+        }
+        uniform.set(block);
+        uniform.upload();
+        this.lastUploadedDeadBlocks[blockIndex].set(block);
+        this.deadBlockUploadValid[blockIndex] = true;
+    }
+
+    private boolean ensureOverworldBuffersUploaded() {
+        if (this.overworldBuffersUploaded) {
+            return true;
+        }
+        this.overworldBuffersUploaded = uploadDimensionBuffers(this.faceBuffers, false);
+        return this.overworldBuffersUploaded;
+    }
+
+    private boolean ensureEndBuffersUploaded() {
+        if (this.endBuffersUploaded) {
+            return true;
+        }
+        this.endBuffersUploaded = uploadDimensionBuffers(this.endFaceBuffers, true);
+        return this.endBuffersUploaded;
+    }
+
+    private boolean uploadDimensionBuffers(VertexBuffer[] targetBuffers, boolean useEndPalette) {
+        List<CelestialStarCatalog.StarEntry> stars = this.cachedCatalog;
+        int[] sortedIndices = this.sortedStarIndices;
+        float[] unitCoords = this.starUnitCoords;
+        float[] halfSizes = this.starHalfSizes;
+        float[] rolls = this.starRolls;
+        float[] endRgb = this.starEndRgb;
+        if (!this.hasStars
+                || stars == null
+                || sortedIndices == null
+                || unitCoords == null
+                || halfSizes == null
+                || rolls == null
+                || endRgb == null) {
+            return false;
+        }
+
+        Tesselator tesselator = Tesselator.getInstance();
+        Vector3f rightAxis = new Vector3f();
+        Vector3f upAxis = new Vector3f();
+        float[] rgbScratch = new float[3];
+        boolean anyUploaded = false;
+
+        for (int f = 0; f < CelestialSphereMath.CUBE_FACE_COUNT; f++) {
+            int faceStart = this.faceStarts[f];
+            int faceEnd = this.faceEnds[f];
+            if (faceEnd <= faceStart) {
+                continue;
+            }
+            MeshData mesh = buildFaceMesh(
+                    tesselator, stars, sortedIndices, faceStart, faceEnd,
+                    unitCoords, halfSizes, rolls, endRgb, rightAxis, upAxis, rgbScratch, useEndPalette
+            );
+            if (mesh == null) {
+                continue;
+            }
+            if (targetBuffers[f] == null) {
+                targetBuffers[f] = new VertexBuffer(VertexBuffer.Usage.STATIC);
+            }
+            targetBuffers[f].bind();
+            targetBuffers[f].upload(mesh);
+            anyUploaded = true;
+        }
+        VertexBuffer.unbind();
+        return anyUploaded;
     }
 
     private void rebuildStarMesh(ResourceManager resourceManager) {
@@ -389,14 +852,23 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
             return;
         }
 
-        // Pass 1: compute equatorial unit vectors + half-sizes once and O(N) counting-sort by
-        // cube-map Morton key so faces and their 16 patches are strictly contiguous.
+        // Invalidate existing GPU VBOs so each dimension rebuilds lazily on next render
+        this.overworldBuffersUploaded = false;
+        this.endBuffersUploaded = false;
+        Arrays.fill(this.deadBlockUploadValid, false);
+
+        // Pass 1: compute equatorial unit vectors, half-sizes, rolls, End RGB, magnitudes, and O(N) counting-sort
+        // by cube-map Morton key so faces and their 16 patches are strictly contiguous.
         float[] unitCoords = new float[count * 3];
+        float[] magnitudes = new float[count];
         float[] halfSizes = new float[count];
+        float[] rolls = new float[count];
+        float[] endRgb = new float[count * 3];
         int[] keys = new int[count];
         int[] bucketOffsets = new int[CelestialSphereMath.SPATIAL_BUCKET_COUNT];
         int[] patchStarCounts = new int[CelestialSphereMath.TOTAL_PATCH_COUNT];
         Vector3f unitScratch = new Vector3f();
+        float[] rgbScratch = new float[3];
 
         for (int i = 0; i < count; i++) {
             CelestialStarCatalog.StarEntry star = stars.get(i);
@@ -405,7 +877,14 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
             unitCoords[base] = unitScratch.x;
             unitCoords[base + 1] = unitScratch.y;
             unitCoords[base + 2] = unitScratch.z;
-            halfSizes[i] = CelestialSphereMath.starHalfSize(star.magnitude());
+            float mag = star.magnitude();
+            magnitudes[i] = mag;
+            halfSizes[i] = CelestialSphereMath.starHalfSize(mag);
+            rolls[i] = CelestialSphereMath.starPhase(i) * Mth.TWO_PI;
+            CelestialSphereMath.endStarColor(star.kelvin(), i, rgbScratch);
+            endRgb[base] = rgbScratch[0];
+            endRgb[base + 1] = rgbScratch[1];
+            endRgb[base + 2] = rgbScratch[2];
 
             int key = CelestialSphereMath.spatialSortKey(unitScratch.x, unitScratch.y, unitScratch.z);
             keys[i] = key;
@@ -425,12 +904,7 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
             sortedIndices[bucketOffsets[keys[i]]++] = i;
         }
 
-        Tesselator tesselator = Tesselator.getInstance();
-        Vector3f rightAxis = new Vector3f();
-        Vector3f upAxis = new Vector3f();
-        float[] rgbScratch = new float[3];
-
-        boolean anyUploaded = false;
+        boolean anyFaceHasStars = false;
         int cursor = 0;
 
         for (int f = 0; f < CelestialSphereMath.CUBE_FACE_COUNT; f++) {
@@ -461,6 +935,8 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
             }
 
             int faceEnd = cursor;
+            this.faceStarts[f] = faceStart;
+            this.faceEnds[f] = faceEnd;
             int faceStars = faceEnd - faceStart;
             if (faceStars == 0) {
                 this.faceIndexCounts[f] = 0;
@@ -481,79 +957,112 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
                     f
             );
 
-            BufferBuilder buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-            for (int slot = faceStart; slot < faceEnd; slot++) {
-                int origIdx = sortedIndices[slot];
-                CelestialStarCatalog.StarEntry star = stars.get(origIdx);
-                int base = origIdx * 3;
-                float ux = unitCoords[base];
-                float uy = unitCoords[base + 1];
-                float uz = unitCoords[base + 2];
-
-                float cx = ux * CelestialSphereMath.STAR_SPHERE_RADIUS;
-                float cy = uy * CelestialSphereMath.STAR_SPHERE_RADIUS;
-                float cz = uz * CelestialSphereMath.STAR_SPHERE_RADIUS;
-
-                float halfSize = halfSizes[origIdx];
-                float brightness = CelestialSphereMath.starBaseBrightness(star.magnitude());
-                CelestialSphereMath.starColorFromKelvin(star.kelvin(), rgbScratch);
-                // Preserve original catalog index so every star keeps identical phase, roll, and dropout behavior
-                float phase = CelestialSphereMath.starPhase(origIdx);
-                float dropout = CelestialSphereMath.starDropoutSusceptibility(star.magnitude(), origIdx);
-
-                float roll = phase * Mth.TWO_PI;
-                CelestialSphereMath.buildStarTangentAxes(ux, uy, uz, roll, rightAxis, upAxis);
-
-                float rx = rightAxis.x * halfSize;
-                float ry = rightAxis.y * halfSize;
-                float rz = rightAxis.z * halfSize;
-                float upX = upAxis.x * halfSize;
-                float upY = upAxis.y * halfSize;
-                float upZ = upAxis.z * halfSize;
-
-                float r = rgbScratch[0];
-                float g = rgbScratch[1];
-                float b = rgbScratch[2];
-
-                buffer.addVertex(cx + rx - upX, cy + ry - upY, cz + rz - upZ)
-                        .setUv(phase, dropout)
-                        .setColor(r, g, b, brightness);
-                buffer.addVertex(cx + rx + upX, cy + ry + upY, cz + rz + upZ)
-                        .setUv(phase, dropout)
-                        .setColor(r, g, b, brightness);
-                buffer.addVertex(cx - rx + upX, cy - ry + upY, cz - rz + upZ)
-                        .setUv(phase, dropout)
-                        .setColor(r, g, b, brightness);
-                buffer.addVertex(cx - rx - upX, cy - ry - upY, cz - rz - upZ)
-                        .setUv(phase, dropout)
-                        .setColor(r, g, b, brightness);
-            }
-
-            MeshData mesh = buffer.build();
-            if (mesh == null) {
-                this.faceIndexCounts[f] = 0;
-                continue;
-            }
-
-            if (this.faceBuffers[f] == null) {
-                this.faceBuffers[f] = new VertexBuffer(VertexBuffer.Usage.STATIC);
-            }
-            this.faceBuffers[f].bind();
-            this.faceBuffers[f].upload(mesh);
             this.faceIndexCounts[f] = faceStars * 6;
-            anyUploaded = true;
+            anyFaceHasStars = true;
         }
-        VertexBuffer.unbind();
 
-        this.hasStars = anyUploaded;
-        if (anyUploaded) {
+        // O(N) 3D spatial voxel-grid isolation check across all cube faces (including seams)
+        int[] candidates = CelestialSphereMath.findIsolatedBrightStarIndices(
+                unitCoords,
+                magnitudes,
+                count,
+                FLASH_CANDIDATE_MAX_MAG,
+                FLASH_ISOLATION_COS
+        );
+
+        this.sortedStarIndices = sortedIndices;
+        this.starUnitCoords = unitCoords;
+        this.starHalfSizes = halfSizes;
+        this.starRolls = rolls;
+        this.starEndRgb = endRgb;
+        this.flashCandidateIndices = candidates;
+        this.candidateSelectionScratch = new int[Math.max(1, candidates.length)];
+
+        this.hasStars = anyFaceHasStars;
+        this.catalogVersion++;
+        if (anyFaceHasStars) {
             Encantation.LOGGER.info(
-                    "Loaded {} real celestial stars across {} cube faces from {}",
+                    "Prepared {} real celestial stars across {} cube faces ({} End flash candidates) from {}",
                     count,
                     CelestialSphereMath.CUBE_FACE_COUNT,
+                    candidates.length,
                     CelestialStarCatalog.CATALOG_LOCATION
             );
         }
+    }
+
+    @Nullable
+    private static MeshData buildFaceMesh(
+            Tesselator tesselator,
+            List<CelestialStarCatalog.StarEntry> stars,
+            int[] sortedIndices,
+            int faceStart,
+            int faceEnd,
+            float[] unitCoords,
+            float[] halfSizes,
+            float[] rolls,
+            float[] endRgb,
+            Vector3f rightAxis,
+            Vector3f upAxis,
+            float[] rgbScratch,
+            boolean useEndPalette
+    ) {
+        BufferBuilder buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        for (int slot = faceStart; slot < faceEnd; slot++) {
+            int origIdx = sortedIndices[slot];
+            CelestialStarCatalog.StarEntry star = stars.get(origIdx);
+            int base = origIdx * 3;
+            float ux = unitCoords[base];
+            float uy = unitCoords[base + 1];
+            float uz = unitCoords[base + 2];
+
+            float cx = ux * CelestialSphereMath.STAR_SPHERE_RADIUS;
+            float cy = uy * CelestialSphereMath.STAR_SPHERE_RADIUS;
+            float cz = uz * CelestialSphereMath.STAR_SPHERE_RADIUS;
+
+            float halfSize = halfSizes[origIdx];
+            float brightness = CelestialSphereMath.starBaseBrightness(star.magnitude());
+            // Preserve original catalog index so every star keeps identical phase, roll, and dropout behavior
+            float phase = CelestialSphereMath.starPhase(origIdx);
+            float dropout = CelestialSphereMath.starDropoutSusceptibility(star.magnitude(), origIdx);
+
+            CelestialSphereMath.buildStarTangentAxes(ux, uy, uz, rolls[origIdx], rightAxis, upAxis);
+
+            float rx = rightAxis.x * halfSize;
+            float ry = rightAxis.y * halfSize;
+            float rz = rightAxis.z * halfSize;
+            float upX = upAxis.x * halfSize;
+            float upY = upAxis.y * halfSize;
+            float upZ = upAxis.z * halfSize;
+
+            float r;
+            float g;
+            float b;
+            if (useEndPalette) {
+                r = endRgb[base];
+                g = endRgb[base + 1];
+                b = endRgb[base + 2];
+            } else {
+                CelestialSphereMath.starColorFromKelvin(star.kelvin(), rgbScratch);
+                r = rgbScratch[0];
+                g = rgbScratch[1];
+                b = rgbScratch[2];
+            }
+
+            buffer.addVertex(cx + rx - upX, cy + ry - upY, cz + rz - upZ)
+                    .setUv(phase, dropout)
+                    .setColor(r, g, b, brightness);
+            buffer.addVertex(cx + rx + upX, cy + ry + upY, cz + rz + upZ)
+                    .setUv(phase, dropout)
+                    .setColor(r, g, b, brightness);
+            buffer.addVertex(cx - rx + upX, cy - ry + upY, cz - rz + upZ)
+                    .setUv(phase, dropout)
+                    .setColor(r, g, b, brightness);
+            buffer.addVertex(cx - rx - upX, cy - ry - upY, cz - rz - upZ)
+                    .setUv(phase, dropout)
+                    .setColor(r, g, b, brightness);
+        }
+        return buffer.build();
     }
 
     private static void computeBoundingSphere(
@@ -607,11 +1116,25 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         @Nullable final Uniform horizonUpEq;
         @Nullable final Uniform starTime;
         @Nullable final Uniform starVisibility;
+        @Nullable final Uniform horizonFadeEnabled;
+        @Nullable final Uniform bloodMoonIntensity;
+        @Nullable final Uniform deadStarCount;
+        @Nullable final Uniform deadStars0;
+        @Nullable final Uniform deadStars1;
+        @Nullable final Uniform deadStars2;
+        @Nullable final Uniform deadStars3;
 
         private ShaderUniforms(ShaderInstance shader) {
             this.horizonUpEq = shader.getUniform("HorizonUpEq");
             this.starTime = shader.getUniform("StarTime");
             this.starVisibility = shader.getUniform("StarVisibility");
+            this.horizonFadeEnabled = shader.getUniform("HorizonFadeEnabled");
+            this.bloodMoonIntensity = shader.getUniform("BloodMoonIntensity");
+            this.deadStarCount = shader.getUniform("DeadStarCount");
+            this.deadStars0 = shader.getUniform("DeadStars0");
+            this.deadStars1 = shader.getUniform("DeadStars1");
+            this.deadStars2 = shader.getUniform("DeadStars2");
+            this.deadStars3 = shader.getUniform("DeadStars3");
         }
     }
 }

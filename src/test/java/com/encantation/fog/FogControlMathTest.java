@@ -50,7 +50,7 @@ class FogControlMathTest {
         FogControlMath.FogResult water = FogControlMath.compute(defaults, FogEnvironment.WATER, 192.0F, FogWeatherState.CLEAR);
         assertNotNull(water);
         assertEquals(-8.0F, water.start(), EPS);
-        assertEquals(40.0F, water.end(), EPS);
+        assertEquals(30.0F, water.end(), EPS);
         assertEquals(FogShapeMode.SPHERE, water.shape());
 
         FogControlMath.FogResult nether = FogControlMath.compute(defaults, FogEnvironment.NETHER, 192.0F, FogWeatherState.CLEAR);
@@ -61,7 +61,7 @@ class FogControlMathTest {
 
         FogControlMath.FogResult end = FogControlMath.compute(defaults, FogEnvironment.END, 192.0F, FogWeatherState.CLEAR);
         assertNotNull(end);
-        assertEquals(172.8F, end.start(), EPS);
+        assertEquals(48.0F, end.start(), EPS);
         assertEquals(192.0F, end.end(), EPS);
         assertEquals(FogShapeMode.SPHERE, end.shape());
     }
@@ -223,7 +223,7 @@ class FogControlMathTest {
         FogControlMath.FogResult water = FogControlMath.compute(settings, FogEnvironment.WATER, 200.0F, rainNight);
         assertNotNull(water);
         assertEquals(-8.0F, water.start(), EPS);
-        assertEquals(40.0F, water.end(), EPS);
+        assertEquals(30.0F, water.end(), EPS);
 
         FogControlMath.FogResult nether = FogControlMath.compute(settings, FogEnvironment.NETHER, 200.0F, rainNight);
         assertNotNull(nether);
@@ -262,11 +262,11 @@ class FogControlMathTest {
     void waterFogUsesBiomeTargetsWithoutWaterVisionScalingAndClampsToRenderDistance() {
         FogControlSettings defaults = FogControlSettings.DEFAULT;
 
-        // Normal biome: always targets 40 blocks (no vanilla waterVision expansion)
+        // Normal biome: always targets 30 blocks (no vanilla waterVision expansion)
         FogControlMath.FogResult normal = FogControlMath.compute(defaults, FogEnvironment.WATER, 192.0F, FogWeatherState.CLEAR, false);
         assertNotNull(normal);
         assertEquals(-8.0F, normal.start(), EPS);
-        assertEquals(40.0F, normal.end(), EPS);
+        assertEquals(30.0F, normal.end(), EPS);
 
         // HAS_CLOSER_WATER_FOG biome (e.g. swamp): always targets 15 blocks
         FogControlMath.FogResult swamp = FogControlMath.compute(defaults, FogEnvironment.WATER, 192.0F, FogWeatherState.CLEAR, true);
@@ -274,10 +274,48 @@ class FogControlMathTest {
         assertEquals(-8.0F, swamp.start(), EPS);
         assertEquals(15.0F, swamp.end(), EPS);
 
-        // Small render distance (2 chunks = 32m) clamps normal water end cleanly to farPlaneDistance
-        FogControlMath.FogResult lowRenderDist = FogControlMath.compute(defaults, FogEnvironment.WATER, 32.0F, FogWeatherState.CLEAR, false);
+        // Small farPlaneDistance (20m) clamps normal water end cleanly to farPlaneDistance
+        FogControlMath.FogResult lowRenderDist = FogControlMath.compute(defaults, FogEnvironment.WATER, 20.0F, FogWeatherState.CLEAR, false);
         assertNotNull(lowRenderDist);
-        assertEquals(32.0F, lowRenderDist.end(), EPS);
+        assertEquals(20.0F, lowRenderDist.end(), EPS);
+    }
+
+    @Test
+    void waterFogPullsCloserAsLightLevelDrops() {
+        FogControlSettings defaults = FogControlSettings.DEFAULT;
+
+        // Normal biome: bright (14) -> 30m, mid (7) -> 21m, dark (0) -> 12m
+        FogControlMath.FogResult bright = FogControlMath.compute(defaults, FogEnvironment.WATER, 192.0F, FogWeatherState.CLEAR, false, 14.0D);
+        FogControlMath.FogResult dim = FogControlMath.compute(defaults, FogEnvironment.WATER, 192.0F, FogWeatherState.CLEAR, false, 7.0D);
+        FogControlMath.FogResult dark = FogControlMath.compute(defaults, FogEnvironment.WATER, 192.0F, FogWeatherState.CLEAR, false, 0.0D);
+        assertNotNull(bright);
+        assertNotNull(dim);
+        assertNotNull(dark);
+        assertEquals(-8.0F, bright.start(), EPS);
+        assertEquals(30.0F, bright.end(), EPS);
+        assertEquals(-8.0F, dim.start(), EPS);
+        assertEquals(21.0F, dim.end(), EPS);
+        assertEquals(-8.0F, dark.start(), EPS);
+        assertEquals(12.0F, dark.end(), EPS);
+
+        // Closer water fog biome (e.g. swamp): bright (14) -> 15m, dark (0) -> 6m
+        FogControlMath.FogResult darkSwamp = FogControlMath.compute(defaults, FogEnvironment.WATER, 192.0F, FogWeatherState.CLEAR, true, 0.0D);
+        assertNotNull(darkSwamp);
+        assertEquals(-8.0F, darkSwamp.start(), EPS);
+        assertEquals(6.0F, darkSwamp.end(), EPS);
+
+        // Positive startBlocks also pulls closer with light drop
+        FogControlSettings positiveStart = defaults.withWater(defaults.water().withStartBlocks(10.0D));
+        FogControlMath.FogResult darkPositiveStart = FogControlMath.compute(positiveStart, FogEnvironment.WATER, 192.0F, FogWeatherState.CLEAR, false, 0.0D);
+        assertNotNull(darkPositiveStart);
+        assertEquals(4.0F, darkPositiveStart.start(), EPS);
+        assertEquals(12.0F, darkPositiveStart.end(), EPS);
+
+        // Disabling water light leaves distance unchanged at light 0
+        FogControlSettings lightOff = defaults.withWater(defaults.water().withLight(defaults.water().light().withEnabled(false)));
+        FogControlMath.FogResult darkLightOff = FogControlMath.compute(lightOff, FogEnvironment.WATER, 192.0F, FogWeatherState.CLEAR, false, 0.0D);
+        assertNotNull(darkLightOff);
+        assertEquals(30.0F, darkLightOff.end(), EPS);
     }
 
     @Test
@@ -286,14 +324,15 @@ class FogControlMathTest {
                 .withConditionMultiplier(FogCondition.BLOOD_MOON, new FogMultiplier(0.75D, 0.85D));
         FogWeatherState state = new FogWeatherState(0.2D, 0.5D, 0.4D, 0.1D, 0.8D, 23100.0D);
         FogControlMath.MutableFogResult out = new FogControlMath.MutableFogResult();
+        double waterLight = 5.0D;
 
         for (FogEnvironment env : FogEnvironment.values()) {
-            FogControlMath.FogResult expected = FogControlMath.compute(settings, env, 192.0F, state, true);
+            FogControlMath.FogResult expected = FogControlMath.compute(settings, env, 192.0F, state, true, waterLight);
             boolean active = FogControlMath.computeInto(
                     settings, env, 192.0F,
                     state.sunny(), state.cloudy(), state.rain(), state.thunder(),
                     state.bloodMoon(), state.timeOfDayTicks(),
-                    true, out
+                    true, waterLight, out
             );
             assertNotNull(expected);
             assertTrue(active);
@@ -301,5 +340,35 @@ class FogControlMathTest {
             assertEquals(expected.end(), out.end, EPS);
             assertEquals(expected.shape(), out.shape);
         }
+    }
+
+    @Test
+    void endDragonPresencePullsEndFogEndTo75PercentAndTransitionsSmoothly() {
+        FogControlSettings defaults = FogControlSettings.DEFAULT;
+
+        // Dragon alive (presence = 1.0): 25% start (48m), 75% end (144m) at farPlane = 192m
+        FogControlMath.FogResult dragonAlive = FogControlMath.compute(
+                defaults, FogEnvironment.END, 192.0F, FogWeatherState.CLEAR, false, WaterLightFogMath.MAX_LIGHT_LEVEL, 1.0D
+        );
+        assertNotNull(dragonAlive);
+        assertEquals(48.0F, dragonAlive.start(), EPS);
+        assertEquals(144.0F, dragonAlive.end(), EPS);
+        assertEquals(FogShapeMode.SPHERE, dragonAlive.shape());
+
+        // Halfway transition after dragon death (presence = 0.5): 25% start (48m), 87.5% end (168m)
+        FogControlMath.FogResult fading = FogControlMath.compute(
+                defaults, FogEnvironment.END, 192.0F, FogWeatherState.CLEAR, false, WaterLightFogMath.MAX_LIGHT_LEVEL, 0.5D
+        );
+        assertNotNull(fading);
+        assertEquals(48.0F, fading.start(), EPS);
+        assertEquals(168.0F, fading.end(), EPS);
+
+        // User-configured closer End fog (50%) is not pushed farther out by dragon presence
+        FogControlSettings closerEnd = defaults.withEnd(defaults.end().withEndPercent(50.0D));
+        FogControlMath.FogResult closerDragon = FogControlMath.compute(
+                closerEnd, FogEnvironment.END, 192.0F, FogWeatherState.CLEAR, false, WaterLightFogMath.MAX_LIGHT_LEVEL, 1.0D
+        );
+        assertNotNull(closerDragon);
+        assertEquals(96.0F, closerDragon.end(), EPS);
     }
 }

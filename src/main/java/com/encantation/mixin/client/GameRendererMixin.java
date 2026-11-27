@@ -1,6 +1,7 @@
 package com.encantation.mixin.client;
 
 import com.encantation.client.render.GameplayGammaRenderer;
+import com.encantation.client.render.UnderwaterBlurRenderer;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -27,11 +28,14 @@ public abstract class GameRendererMixin {
             )
     )
     private void encantation$applyGameplayGamma(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo ci) {
-        GameplayGammaRenderer.applyGameplayGamma(this.minecraft);
+        if (!UnderwaterBlurRenderer.applyUnderwaterBlur(this.minecraft, renderLevel)) {
+            GameplayGammaRenderer.applyGameplayGamma(this.minecraft);
+        }
     }
 
     @Inject(method = "close", at = @At("HEAD"))
     private void encantation$closeGameplayGamma(CallbackInfo ci) {
+        UnderwaterBlurRenderer.close();
         GameplayGammaRenderer.close();
     }
 }

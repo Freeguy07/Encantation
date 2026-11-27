@@ -13,6 +13,7 @@ public final class FogControlMath {
     public static final float MIN_FOG_SPAN = 1.0F;
     public static final double MIN_COMBINED_MULTIPLIER = 0.05D;
     public static final double MAX_COMBINED_MULTIPLIER = 4.0D;
+    public static final double END_DRAGON_FOG_END_PERCENT = 75.0D;
 
     // Overworld time-of-day transition boundaries (in ticks within [0, 24000)).
     public static final double MORNING_PEAK_END_TICK = 1000.0D;
@@ -104,7 +105,7 @@ public final class FogControlMath {
             float farPlaneDistance,
             FogWeatherState weatherState
     ) {
-        return compute(settings, environment, farPlaneDistance, weatherState, false);
+        return compute(settings, environment, farPlaneDistance, weatherState, false, WaterLightFogMath.MAX_LIGHT_LEVEL);
     }
 
     /**
@@ -121,6 +122,46 @@ public final class FogControlMath {
             FogWeatherState weatherState,
             boolean closerWaterFogBiome
     ) {
+        return compute(settings, environment, farPlaneDistance, weatherState, closerWaterFogBiome, WaterLightFogMath.MAX_LIGHT_LEVEL);
+    }
+
+    /**
+     * Computes the authoritative fog distances and shape for the given environment.
+     *
+     * @param closerWaterFogBiome whether the camera is in a biome tagged {@code minecraft:has_closer_water_fog}
+     * @param waterLightLevel     effective underwater light level in {@code [0.0, 15.0]}
+     * @return the computed {@link FogResult}, or {@code null} if fog control is disabled for this environment.
+     */
+    @Nullable
+    public static FogResult compute(
+            FogControlSettings settings,
+            FogEnvironment environment,
+            float farPlaneDistance,
+            FogWeatherState weatherState,
+            boolean closerWaterFogBiome,
+            double waterLightLevel
+    ) {
+        return compute(settings, environment, farPlaneDistance, weatherState, closerWaterFogBiome, waterLightLevel, 0.0D);
+    }
+
+    /**
+     * Computes the authoritative fog distances and shape for the given environment.
+     *
+     * @param closerWaterFogBiome whether the camera is in a biome tagged {@code minecraft:has_closer_water_fog}
+     * @param waterLightLevel     effective underwater light level in {@code [0.0, 15.0]}
+     * @param endDragonPresence   Ender Dragon atmosphere presence in {@code [0.0, 1.0]} ({@code 1.0} pulls End fog end to {@code 75%})
+     * @return the computed {@link FogResult}, or {@code null} if fog control is disabled for this environment.
+     */
+    @Nullable
+    public static FogResult compute(
+            FogControlSettings settings,
+            FogEnvironment environment,
+            float farPlaneDistance,
+            FogWeatherState weatherState,
+            boolean closerWaterFogBiome,
+            double waterLightLevel,
+            double endDragonPresence
+    ) {
         FogWeatherState safeState = weatherState != null ? weatherState : FogWeatherState.CLEAR;
         MutableFogResult scratch = new MutableFogResult();
         boolean active = computeInto(
@@ -134,6 +175,8 @@ public final class FogControlMath {
                 safeState.bloodMoon(),
                 safeState.timeOfDayTicks(),
                 closerWaterFogBiome,
+                waterLightLevel,
+                endDragonPresence,
                 scratch
         );
         return active ? new FogResult(scratch.start, scratch.end, scratch.shape) : null;
@@ -155,6 +198,45 @@ public final class FogControlMath {
             double bloodMoon,
             double timeOfDayTicks,
             boolean closerWaterFogBiome,
+            double waterLightLevel,
+            MutableFogResult out
+    ) {
+        return computeInto(
+                settings,
+                environment,
+                farPlaneDistance,
+                sunny,
+                cloudy,
+                rain,
+                thunder,
+                bloodMoon,
+                timeOfDayTicks,
+                closerWaterFogBiome,
+                waterLightLevel,
+                0.0D,
+                out
+        );
+    }
+
+    /**
+     * Zero-allocation variant of {@link #compute} for hot render-frame paths.
+     *
+     * @param endDragonPresence Ender Dragon atmosphere presence in {@code [0.0, 1.0]}
+     * @return {@code true} if fog control is active and {@code out} was populated; {@code false} if disabled.
+     */
+    public static boolean computeInto(
+            @Nullable FogControlSettings settings,
+            @Nullable FogEnvironment environment,
+            float farPlaneDistance,
+            double sunny,
+            double cloudy,
+            double rain,
+            double thunder,
+            double bloodMoon,
+            double timeOfDayTicks,
+            boolean closerWaterFogBiome,
+            double waterLightLevel,
+            double endDragonPresence,
             MutableFogResult out
     ) {
         if (settings == null || environment == null || out == null || !settings.enabled()) {
@@ -204,8 +286,10 @@ public final class FogControlMath {
                     yield false;
                 }
                 double maxEndBlocks = closerWaterFogBiome ? water.closerBiomeEndBlocks() : water.endBlocks();
-                double clampedEnd = Math.min(safeFarPlane, maxEndBlocks);
-                writeFinalizedResult(water.startBlocks(), clampedEnd, water.shape(), out);
+                double lightScale = WaterLightFogMath.distanceScale(waterLightLevel, water.light());
+                double scaledStart = water.startBlocks() > 0.0D ? water.startBlocks() * lightScale : water.startBlocks();
+                double clampedEnd = Math.min(safeFarPlane, maxEndBlocks * lightScale);
+                writeFinalizedResult(scaledStart, clampedEnd, water.shape(), out);
                 yield true;
             }
             case NETHER -> {
@@ -223,8 +307,15 @@ public final class FogControlMath {
                 if (!endCfg.enabled()) {
                     yield false;
                 }
+                double dragonPresence = clamp01(endDragonPresence);
+                double baseEndPercent = endCfg.endPercent();
+                double effectiveEndPercent = lerp(
+                        dragonPresence,
+                        baseEndPercent,
+                        Math.min(baseEndPercent, END_DRAGON_FOG_END_PERCENT)
+                );
                 double start = safeFarPlane * (endCfg.startPercent() / 100.0D);
-                double end = safeFarPlane * (endCfg.endPercent() / 100.0D);
+                double end = safeFarPlane * (effectiveEndPercent / 100.0D);
                 writeFinalizedResult(start, end, endCfg.shape(), out);
                 yield true;
             }
