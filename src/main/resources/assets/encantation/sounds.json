@@ -1,0 +1,32 @@
+{
+  "weather.end_flash": {
+    "subtitle": "subtitles.encantation.weather.end_flash",
+    "sounds": [
+      {
+        "name": "minecraft:ambient/weather/thunder1",
+        "pitch": 0.46,
+        "volume": 0.8
+      },
+      {
+        "name": "minecraft:ambient/weather/thunder2",
+        "pitch": 0.52,
+        "volume": 0.8
+      },
+      {
+        "name": "minecraft:ambient/weather/thunder3",
+        "pitch": 0.58,
+        "volume": 0.8
+      },
+      {
+        "name": "minecraft:ambient/weather/thunder1",
+        "pitch": 0.62,
+        "volume": 0.75
+      },
+      {
+        "name": "minecraft:ambient/weather/thunder2",
+        "pitch": 0.44,
+        "volume": 0.85
+      }
+    ]
+  }
+}
