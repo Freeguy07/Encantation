@@ -24,6 +24,9 @@ public final class WaterLightFogMath {
     public static final double DEFAULT_DARK_LIGHT_LEVEL = 0.0D;
     public static final double DEFAULT_MAX_DESATURATION = 0.80D;
     public static final double DEFAULT_MIN_BRIGHTNESS = 0.12D;
+    public static final double MIN_DISTANCE_SCALE = 0.10D;
+    public static final double MAX_DISTANCE_SCALE = 1.0D;
+    public static final double DEFAULT_MIN_DISTANCE_SCALE = 0.40D;
 
     private WaterLightFogMath() {
     }
@@ -56,7 +59,7 @@ public final class WaterLightFogMath {
     /**
      * Computes a smooth normalized darkness progression in {@code [0.0, 1.0]} as {@code lightLevel}
      * falls from {@code brightLightLevel} (0.0 = unchanged vibrant color) down to {@code darkLightLevel}
-     * (1.0 = maximum desaturation and minimum brightness).
+     * (1.0 = maximum desaturation, minimum brightness, and closest fog distance).
      */
     public static double darknessFactor(double lightLevel, double brightLightLevel, double darkLightLevel) {
         if (!Double.isFinite(lightLevel) || lightLevel >= brightLightLevel) {
@@ -66,6 +69,38 @@ public final class WaterLightFogMath {
         double linear = clamp01((brightLightLevel - lightLevel) / span);
         double smooth = linear * linear * (3.0D - 2.0D * linear);
         return clamp01(0.5D * linear + 0.5D * smooth);
+    }
+
+    /**
+     * Computes the underwater fog distance scale in {@code [minDistanceScale, 1.0]} as light drops
+     * from {@code brightLightLevel} ({@code 1.0}) down to {@code darkLightLevel} ({@code minDistanceScale}).
+     */
+    public static double distanceScale(
+            double lightLevel,
+            double brightLightLevel,
+            double darkLightLevel,
+            double minDistanceScale
+    ) {
+        double t = darknessFactor(lightLevel, brightLightLevel, darkLightLevel);
+        if (t <= 0.0D) {
+            return 1.0D;
+        }
+        double safeMin = Double.isFinite(minDistanceScale)
+                ? Math.max(MIN_DISTANCE_SCALE, Math.min(MAX_DISTANCE_SCALE, minDistanceScale))
+                : DEFAULT_MIN_DISTANCE_SCALE;
+        return lerp(t, 1.0D, safeMin);
+    }
+
+    public static double distanceScale(double lightLevel, WaterLightFogSettings settings) {
+        if (settings == null || !settings.enabled()) {
+            return 1.0D;
+        }
+        return distanceScale(
+                lightLevel,
+                settings.brightLightLevel(),
+                settings.darkLightLevel(),
+                settings.minDistanceScale()
+        );
     }
 
     /**

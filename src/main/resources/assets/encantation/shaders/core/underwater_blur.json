@@ -1,0 +1,13 @@
+{
+  "vertex": "encantation:underwater_blur",
+  "fragment": "encantation:underwater_blur",
+  "samplers": [
+    { "name": "DiffuseSampler" }
+  ],
+  "uniforms": [
+    { "name": "InvScreenSize", "type": "float", "count": 2, "values": [ 0.00052083333, 0.0009259259 ] },
+    { "name": "BlurRadiusPx", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "FisheyeParams", "type": "float", "count": 4, "values": [ 3.1604939, 0.24035608, 0.0, 1.0 ] },
+    { "name": "GammaExponent", "type": "float", "count": 1, "values": [ 1.0 ] }
+  ]
+}

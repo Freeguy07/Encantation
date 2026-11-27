@@ -97,22 +97,42 @@ class WaterLightFogMathTest {
     }
 
     @Test
+    void distanceScaleScalesWaterFogCloserAsLightDrops() {
+        WaterLightFogSettings settings = WaterLightFogSettings.DEFAULT;
+        assertEquals(1.0D, WaterLightFogMath.distanceScale(15.0D, settings), EPS_D);
+        assertEquals(1.0D, WaterLightFogMath.distanceScale(settings.brightLightLevel(), settings), EPS_D);
+        assertEquals(0.70D, WaterLightFogMath.distanceScale(7.0D, settings), EPS_D);
+        assertEquals(settings.minDistanceScale(), WaterLightFogMath.distanceScale(0.0D, settings), EPS_D);
+        assertEquals(1.0D, WaterLightFogMath.distanceScale(0.0D, settings.withEnabled(false)), EPS_D);
+
+        double prev = 1.0D;
+        for (double light = settings.brightLightLevel(); light >= settings.darkLightLevel(); light -= 0.5D) {
+            double current = WaterLightFogMath.distanceScale(light, settings);
+            assertTrue(current <= prev + 1.0E-9D, "Distance scale should not increase as light drops at light=" + light);
+            prev = current;
+        }
+    }
+
+    @Test
     void settingsSanitizeInvalidRangesAndKeepDarkBelowBright() {
-        WaterLightFogSettings sanitized = new WaterLightFogSettings(true, 4.0D, 10.0D, 2.0D, -1.0D);
+        WaterLightFogSettings sanitized = new WaterLightFogSettings(true, 4.0D, 10.0D, 2.0D, -1.0D, 0.01D);
         assertEquals(4.0D, sanitized.brightLightLevel(), EPS_D);
         assertEquals(3.5D, sanitized.darkLightLevel(), EPS_D);
         assertEquals(1.0D, sanitized.maxDesaturation(), EPS_D);
         assertEquals(0.0D, sanitized.minBrightness(), EPS_D);
+        assertEquals(WaterLightFogMath.MIN_DISTANCE_SCALE, sanitized.minDistanceScale(), EPS_D);
 
         WaterLightFogSettings updated = WaterLightFogSettings.DEFAULT
                 .withBrightLightLevel(12.0D)
                 .withDarkLightLevel(2.0D)
                 .withMaxDesaturation(0.5D)
-                .withMinBrightness(0.25D);
+                .withMinBrightness(0.25D)
+                .withMinDistanceScale(0.55D);
         assertEquals(12.0D, updated.brightLightLevel(), EPS_D);
         assertEquals(2.0D, updated.darkLightLevel(), EPS_D);
         assertEquals(0.5D, updated.maxDesaturation(), EPS_D);
         assertEquals(0.25D, updated.minBrightness(), EPS_D);
+        assertEquals(0.55D, updated.minDistanceScale(), EPS_D);
     }
 
     @Test

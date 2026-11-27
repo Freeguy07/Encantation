@@ -44,6 +44,15 @@ public final class WaterLightFogTracker {
     private static double prevRawBlockLight;
     private static double trackedRawBlockLight;
 
+    private static boolean hasFrameCache;
+    @Nullable
+    private static ClientLevel cachedFrameLevel;
+    private static long cachedFrameGameTime = Long.MIN_VALUE;
+    private static int cachedFramePartialBits;
+    @Nullable
+    private static Entity cachedFrameEntity;
+    private static double cachedFrameEffectiveLight;
+
     private WaterLightFogTracker() {
     }
 
@@ -55,9 +64,20 @@ public final class WaterLightFogTracker {
         trackedRawSkyLight = WaterLightFogMath.MAX_LIGHT_LEVEL;
         prevRawBlockLight = 0.0D;
         trackedRawBlockLight = 0.0D;
+        invalidateFrameCache();
+    }
+
+    private static void invalidateFrameCache() {
+        hasFrameCache = false;
+        cachedFrameLevel = null;
+        cachedFrameGameTime = Long.MIN_VALUE;
+        cachedFramePartialBits = 0;
+        cachedFrameEntity = null;
+        cachedFrameEffectiveLight = WaterLightFogMath.MAX_LIGHT_LEVEL;
     }
 
     public static void onClientTick(@Nullable ClientLevel level, @Nullable Camera camera) {
+        invalidateFrameCache();
         FogControlSettings settings = FogControlManager.getSettings();
         if (!settings.isWaterLightActive() || level == null || camera == null || camera.getFluidInCamera() != FogType.WATER) {
             reset();
@@ -69,7 +89,8 @@ public final class WaterLightFogTracker {
 
     /**
      * Returns the smoothed effective light level in {@code [0.0, 15.0]} at the camera while underwater.
-     * Seeds immediately on the first underwater frame so there is never a 1-frame flash.
+     * Seeds immediately on the first underwater frame so there is never a 1-frame flash, and caches
+     * the computed result within the same render frame across fog color and fog distance hooks.
      */
     public static double sampleEffectiveLight(@Nullable Camera camera, @Nullable ClientLevel level, float partialTick) {
         if (camera == null || level == null || camera.getFluidInCamera() != FogType.WATER) {
@@ -80,6 +101,17 @@ public final class WaterLightFogTracker {
             updateTrackedLight(level, camera.getPosition(), true);
         }
         float clampedPartial = Mth.clamp(partialTick, 0.0F, 1.0F);
+        long gameTime = level.getGameTime();
+        int partialBits = Float.floatToRawIntBits(clampedPartial);
+        Entity entity = camera.getEntity();
+        if (hasFrameCache
+                && cachedFrameLevel == level
+                && cachedFrameGameTime == gameTime
+                && cachedFramePartialBits == partialBits
+                && cachedFrameEntity == entity) {
+            return cachedFrameEffectiveLight;
+        }
+
         double skyLight = Mth.lerp(clampedPartial, prevRawSkyLight, trackedRawSkyLight);
         double blockLight = Mth.lerp(clampedPartial, prevRawBlockLight, trackedRawBlockLight);
 
@@ -91,14 +123,20 @@ public final class WaterLightFogTracker {
         }
 
         double nightVision = 0.0D;
-        Entity entity = camera.getEntity();
         if (entity instanceof LivingEntity living
                 && living.hasEffect(MobEffects.NIGHT_VISION)
                 && !living.hasEffect(MobEffects.DARKNESS)) {
             nightVision = GameRenderer.getNightVisionScale(living, clampedPartial);
         }
 
-        return WaterLightFogMath.combineLightLevel(skyLight, skyBrightness, blockLight, nightVision);
+        double result = WaterLightFogMath.combineLightLevel(skyLight, skyBrightness, blockLight, nightVision);
+        hasFrameCache = true;
+        cachedFrameLevel = level;
+        cachedFrameGameTime = gameTime;
+        cachedFramePartialBits = partialBits;
+        cachedFrameEntity = entity;
+        cachedFrameEffectiveLight = result;
+        return result;
     }
 
     private static void resetIfDimensionChanged(ClientLevel level) {
