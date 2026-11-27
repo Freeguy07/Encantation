@@ -35,9 +35,6 @@ public final class FogControlMath {
         public static final TimeOfDayOffset ZERO = new TimeOfDayOffset(0.0D, 0.0D);
     }
 
-    public record FogResult(float start, float end, FogShapeMode shape) {
-    }
-
     /**
      * Reusable render-thread output struct for zero-allocation per-frame fog evaluation.
      */
@@ -98,128 +95,8 @@ public final class FogControlMath {
         return new TimeOfDayOffset(startOffset, endOffset);
     }
 
-    @Nullable
-    public static FogResult compute(
-            FogControlSettings settings,
-            FogEnvironment environment,
-            float farPlaneDistance,
-            FogWeatherState weatherState
-    ) {
-        return compute(settings, environment, farPlaneDistance, weatherState, false, WaterLightFogMath.MAX_LIGHT_LEVEL);
-    }
-
     /**
-     * Computes the authoritative fog distances and shape for the given environment.
-     *
-     * @param closerWaterFogBiome whether the camera is in a biome tagged {@code minecraft:has_closer_water_fog}
-     * @return the computed {@link FogResult}, or {@code null} if fog control is disabled for this environment.
-     */
-    @Nullable
-    public static FogResult compute(
-            FogControlSettings settings,
-            FogEnvironment environment,
-            float farPlaneDistance,
-            FogWeatherState weatherState,
-            boolean closerWaterFogBiome
-    ) {
-        return compute(settings, environment, farPlaneDistance, weatherState, closerWaterFogBiome, WaterLightFogMath.MAX_LIGHT_LEVEL);
-    }
-
-    /**
-     * Computes the authoritative fog distances and shape for the given environment.
-     *
-     * @param closerWaterFogBiome whether the camera is in a biome tagged {@code minecraft:has_closer_water_fog}
-     * @param waterLightLevel     effective underwater light level in {@code [0.0, 15.0]}
-     * @return the computed {@link FogResult}, or {@code null} if fog control is disabled for this environment.
-     */
-    @Nullable
-    public static FogResult compute(
-            FogControlSettings settings,
-            FogEnvironment environment,
-            float farPlaneDistance,
-            FogWeatherState weatherState,
-            boolean closerWaterFogBiome,
-            double waterLightLevel
-    ) {
-        return compute(settings, environment, farPlaneDistance, weatherState, closerWaterFogBiome, waterLightLevel, 0.0D);
-    }
-
-    /**
-     * Computes the authoritative fog distances and shape for the given environment.
-     *
-     * @param closerWaterFogBiome whether the camera is in a biome tagged {@code minecraft:has_closer_water_fog}
-     * @param waterLightLevel     effective underwater light level in {@code [0.0, 15.0]}
-     * @param endDragonPresence   Ender Dragon atmosphere presence in {@code [0.0, 1.0]} ({@code 1.0} pulls End fog end to {@code 75%})
-     * @return the computed {@link FogResult}, or {@code null} if fog control is disabled for this environment.
-     */
-    @Nullable
-    public static FogResult compute(
-            FogControlSettings settings,
-            FogEnvironment environment,
-            float farPlaneDistance,
-            FogWeatherState weatherState,
-            boolean closerWaterFogBiome,
-            double waterLightLevel,
-            double endDragonPresence
-    ) {
-        FogWeatherState safeState = weatherState != null ? weatherState : FogWeatherState.CLEAR;
-        MutableFogResult scratch = new MutableFogResult();
-        boolean active = computeInto(
-                settings,
-                environment,
-                farPlaneDistance,
-                safeState.sunny(),
-                safeState.cloudy(),
-                safeState.rain(),
-                safeState.thunder(),
-                safeState.bloodMoon(),
-                safeState.timeOfDayTicks(),
-                closerWaterFogBiome,
-                waterLightLevel,
-                endDragonPresence,
-                scratch
-        );
-        return active ? new FogResult(scratch.start, scratch.end, scratch.shape) : null;
-    }
-
-    /**
-     * Zero-allocation variant of {@link #compute} for hot render-frame paths.
-     *
-     * @return {@code true} if fog control is active and {@code out} was populated; {@code false} if disabled.
-     */
-    public static boolean computeInto(
-            @Nullable FogControlSettings settings,
-            @Nullable FogEnvironment environment,
-            float farPlaneDistance,
-            double sunny,
-            double cloudy,
-            double rain,
-            double thunder,
-            double bloodMoon,
-            double timeOfDayTicks,
-            boolean closerWaterFogBiome,
-            double waterLightLevel,
-            MutableFogResult out
-    ) {
-        return computeInto(
-                settings,
-                environment,
-                farPlaneDistance,
-                sunny,
-                cloudy,
-                rain,
-                thunder,
-                bloodMoon,
-                timeOfDayTicks,
-                closerWaterFogBiome,
-                waterLightLevel,
-                0.0D,
-                out
-        );
-    }
-
-    /**
-     * Zero-allocation variant of {@link #compute} for hot render-frame paths.
+     * Zero-allocation per-frame evaluation of authoritative fog distances and shape.
      *
      * @param endDragonPresence Ender Dragon atmosphere presence in {@code [0.0, 1.0]}
      * @return {@code true} if fog control is active and {@code out} was populated; {@code false} if disabled.

@@ -32,22 +32,16 @@ class GammaHelperTest {
         assertFalse(GammaHelper.isNeutralSlider(51));
 
         assertEquals(2.2D, GammaHelper.sliderToDisplayGamma(50), 1e-9);
-        assertEquals(1.0D, GammaHelper.sliderToRelativeGamma(50), 1e-9);
-        assertEquals(1.0D, GammaHelper.sliderToExponent(50), 1e-9);
-        assertTrue(GammaHelper.isNeutralRelativeGamma(GammaHelper.sliderToRelativeGamma(50)));
-
-        for (int i = 0; i <= 10; i++) {
-            float c = i / 10.0F;
-            assertEquals(c, GammaHelper.applyGamma(c, 50), 1e-6F);
-        }
+        assertEquals(1.0F, GammaHelper.sliderToExponentFloat(50), 0.0F);
     }
 
     @Test
-    void pureBlackAndPureWhiteAreAlwaysPreserved() {
+    void pureBlackAndPureWhiteAreAlwaysPreservedByExponentCurve() {
         int[] sliders = {0, 15, 35, 50, 75, 100};
         for (int slider : sliders) {
-            assertEquals(0.0F, GammaHelper.applyGamma(0.0F, slider), 1e-6F, "Pure black must stay black at slider=" + slider);
-            assertEquals(1.0F, GammaHelper.applyGamma(1.0F, slider), 1e-6F, "Pure white must stay white at slider=" + slider);
+            float exponent = GammaHelper.sliderToExponentFloat(slider);
+            assertEquals(0.0F, (float) Math.pow(0.0D, exponent), 1e-6F, "Pure black must stay black at slider=" + slider);
+            assertEquals(1.0F, (float) Math.pow(1.0D, exponent), 1e-6F, "Pure white must stay white at slider=" + slider);
         }
     }
 
@@ -59,14 +53,14 @@ class GammaHelperTest {
 
         float prevMidtone = -1.0F;
         for (int slider = 0; slider <= 100; slider += 5) {
-            float midtone = GammaHelper.applyGamma(0.5F, slider);
+            float midtone = (float) Math.pow(0.5D, GammaHelper.sliderToExponentFloat(slider));
             assertTrue(midtone > prevMidtone, "Midtone should increase strictly with slider=" + slider);
             prevMidtone = midtone;
         }
 
-        // Below 50 darkens midtones; above 50 brightens midtones.
-        assertTrue(GammaHelper.applyGamma(0.5F, 0) < 0.5F);
-        assertTrue(GammaHelper.applyGamma(0.5F, 100) > 0.5F);
+        // Below 50 darkens midtones (exponent > 1); above 50 brightens midtones (exponent < 1).
+        assertTrue(GammaHelper.sliderToExponentFloat(0) > 1.0F);
+        assertTrue(GammaHelper.sliderToExponentFloat(100) < 1.0F);
     }
 
     @Test
@@ -79,8 +73,11 @@ class GammaHelperTest {
     @Test
     void sliderToExponentFloatMatchesDoubleFormulaAcrossRange() {
         for (int slider = -10; slider <= 110; slider++) {
+            float expected = GammaHelper.isNeutralSlider(slider)
+                    ? 1.0F
+                    : (float) (GammaHelper.BASELINE_DISPLAY_GAMMA / GammaHelper.sliderToDisplayGamma(slider));
             assertEquals(
-                    (float) GammaHelper.sliderToExponent(slider),
+                    expected,
                     GammaHelper.sliderToExponentFloat(slider),
                     0.0F,
                     "Exponent LUT mismatch at slider=" + slider

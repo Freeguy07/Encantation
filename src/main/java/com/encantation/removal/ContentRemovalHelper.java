@@ -1,7 +1,6 @@
 package com.encantation.removal;
 
 import com.encantation.config.EncantationConfig;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -17,46 +16,11 @@ import net.minecraft.world.item.Items;
 import javax.annotation.Nullable;
 
 /**
- * Pure decision predicates and inventory/container scrubbing helpers for Encantation's
+ * Decision predicates and inventory/container scrubbing helpers for Encantation's
  * Glow Lichen and Phantom removal toggles.
  */
 public final class ContentRemovalHelper {
-    public static final ResourceLocation GLOW_LICHEN_ID = ResourceLocation.withDefaultNamespace("glow_lichen");
-    public static final ResourceLocation PHANTOM_ID = ResourceLocation.withDefaultNamespace("phantom");
-    public static final ResourceLocation PHANTOM_SPAWN_EGG_ID = ResourceLocation.withDefaultNamespace("phantom_spawn_egg");
-
     private ContentRemovalHelper() {
-    }
-
-    /**
-     * Pure ID-based item removal predicate (safe to call in unit tests without Minecraft bootstrap).
-     */
-    public static boolean isItemIdRemoved(
-            @Nullable ResourceLocation itemId,
-            boolean removeGlowLichen,
-            boolean removePhantoms
-    ) {
-        if (itemId == null) {
-            return false;
-        }
-        if (removeGlowLichen && GLOW_LICHEN_ID.equals(itemId)) {
-            return true;
-        }
-        return removePhantoms && PHANTOM_SPAWN_EGG_ID.equals(itemId);
-    }
-
-    /**
-     * Pure ID-based entity removal predicate (safe to call in unit tests without Minecraft bootstrap).
-     */
-    public static boolean isEntityIdRemoved(@Nullable ResourceLocation entityId, boolean removePhantoms) {
-        return removePhantoms && PHANTOM_ID.equals(entityId);
-    }
-
-    /**
-     * Pure ID-based worldgen/block predicate for Glow Lichen.
-     */
-    public static boolean isGlowLichenBlockId(@Nullable ResourceLocation blockId, boolean removeGlowLichen) {
-        return removeGlowLichen && GLOW_LICHEN_ID.equals(blockId);
     }
 
     public static boolean isItemRemoved(@Nullable Item item, boolean removeGlowLichen, boolean removePhantoms) {

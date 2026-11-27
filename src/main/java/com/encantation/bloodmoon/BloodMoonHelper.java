@@ -8,7 +8,6 @@ public final class BloodMoonHelper {
     public static final long TICKS_PER_DAY = 24000L;
     public static final int MOON_PHASE_COUNT = 8;
     public static final int FULL_MOON_PHASE = 0;
-    public static final int NEW_MOON_PHASE = 4;
     public static final double BLOOD_MOON_CHANCE = 0.5D;
     public static final int BLOOD_MOON_SPAWN_MULTIPLIER = 2;
     /** Matches {@code NaturalSpawner.MAGIC_NUMBER} ({@code 17 * 17 = 289}). */
@@ -47,8 +46,7 @@ public final class BloodMoonHelper {
     public static final float BLOOD_MOON_SIZE_MULTIPLIER = 3.0F;
     public static final int WATER_TINT_STEPS = 3;
 
-    // Moon disc tint during a Blood Moon.
-    private static final float BLOOD_MOON_R = 1.0F;
+    // Moon disc tint during a Blood Moon (red channel stays 1.0F).
     private static final float BLOOD_MOON_G = 0.18F;
     private static final float BLOOD_MOON_B = 0.14F;
 
@@ -66,10 +64,6 @@ public final class BloodMoonHelper {
 
     public static long timeOfDay(long dayTime) {
         return Math.floorMod(dayTime, TICKS_PER_DAY);
-    }
-
-    public static int moonPhase(long dayTime) {
-        return (int) Math.floorMod(dayIndex(dayTime), MOON_PHASE_COUNT);
     }
 
     /**
@@ -229,7 +223,7 @@ public final class BloodMoonHelper {
     }
 
     public static float moonRed(float intensity) {
-        return Mth.lerp(Mth.clamp(intensity, 0.0F, 1.0F), 1.0F, BLOOD_MOON_R);
+        return 1.0F;
     }
 
     public static float moonGreen(float intensity) {

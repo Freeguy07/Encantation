@@ -73,8 +73,8 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
     private static volatile boolean configLoaded;
     private static volatile boolean cachedStarsEnabled = true;
     private static volatile boolean cachedEndSkyEnabled = true;
-    private static volatile double cachedObserverLatitude = 49.9935D;
-    private static volatile double cachedObserverLongitude = 36.2304D;
+    private static volatile double cachedObserverLatitude = CelestialSphereMath.DEFAULT_LATITUDE;
+    private static volatile double cachedObserverLongitude = CelestialSphereMath.DEFAULT_LONGITUDE;
 
     private volatile boolean meshDirty = true;
     private volatile boolean loadFailed;
@@ -158,11 +158,6 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         shaderInstance = shader;
         shaderUniforms = shader != null ? new ShaderUniforms(shader) : null;
         Arrays.fill(INSTANCE.deadBlockUploadValid, false);
-    }
-
-    @Nullable
-    public static ShaderInstance getShader() {
-        return shaderInstance;
     }
 
     public static boolean hasStars() {
@@ -261,13 +256,12 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
     }
 
     /**
-     * Computes The End's inverted, counter-rotating celestial rotation matrix and equatorial zenith vector.
+     * Computes The End's inverted, counter-rotating celestial rotation matrix.
      */
-    public static boolean computeEndCelestialRotation(
+    public static void computeEndCelestialRotation(
             ClientLevel level,
             float partialTick,
-            Matrix4f outRotation,
-            Vector3f outZenithEq
+            Matrix4f outRotation
     ) {
         ensureConfigLoaded();
         double endLat = CelestialSphereMath.oppositeLatitude(cachedObserverLatitude);
@@ -277,8 +271,6 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
                 cachedObserverLongitude
         );
         CelestialSphereMath.buildCelestialRotation(endLat, endLst, outRotation);
-        CelestialSphereMath.zenithInEquatorial(endLat, endLst, outZenithEq);
-        return true;
     }
 
     /**
@@ -497,7 +489,7 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         }
         advanceShimmerTime(minecraft);
 
-        computeEndCelestialRotation(level, partialTick, this.celestialRotationScratch, this.horizonUpScratch);
+        computeEndCelestialRotation(level, partialTick, this.celestialRotationScratch);
         this.modelViewScratch.set(frustumMatrix).mul(this.celestialRotationScratch);
 
         EndFlashManager.ensureActiveStarsBound(level);
@@ -528,13 +520,11 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
                     totalDeadStars > 0
             );
 
-            float skyScale = EndFlashManager.getClientSkySourceScale(level);
-            if (skyScale > 0.0F) {
+            if (EndFlashManager.getClientSkySourceScale(level) > 0.0F) {
                 EndFlashRenderer.renderExplodingStars(
                         this.modelViewScratch,
                         EndFlashManager.getState(),
-                        partialTick,
-                        skyScale
+                        partialTick
                 );
             }
         } finally {

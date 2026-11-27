@@ -24,10 +24,6 @@ public final class EndFlashSoundInstance extends AbstractTickableSoundInstance {
     private final double dirY;
     private final double dirZ;
 
-    public EndFlashSoundInstance(SoundEvent soundEvent, Camera camera, float dirX, float dirY, float dirZ) {
-        this(soundEvent, camera, dirX, dirY, dirZ, 1.0F, 1.0F);
-    }
-
     public EndFlashSoundInstance(
             SoundEvent soundEvent,
             Camera camera,

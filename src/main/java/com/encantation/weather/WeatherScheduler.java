@@ -71,14 +71,5 @@ public final class WeatherScheduler {
             double rainAfterRainMultiplier,
             double thunderAfterRainMultiplier
     ) {
-        public Weights(
-                double clear,
-                double rain,
-                double thunder,
-                double rainAfterRainMultiplier,
-                double thunderAfterRainMultiplier
-        ) {
-            this(clear, 0.0D, 0.0D, rain, thunder, rainAfterRainMultiplier, thunderAfterRainMultiplier);
-        }
     }
 }

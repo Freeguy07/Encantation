@@ -165,28 +165,25 @@ public class EncantationClient {
 
     private static void onConfigLoading(ModConfigEvent.Loading event) {
         if (event.getConfig().getSpec() == EncantationConfig.SPEC) {
-            CloudNoiseManager.reloadFromConfig();
-            FogControlManager.reloadFromConfig();
-            CelestialStarRenderer.reloadConfig();
-            MoonPhaseLightHelper.reloadConfig();
-            DimensionLightingConfig.reloadConfig();
-            EndFlashManager.reloadConfig();
-            UnderwaterBlurRenderer.reloadConfig();
-            invalidateCreativeTabsCache();
+            reloadClientConfigCaches();
         }
     }
 
     private static void onConfigReloading(ModConfigEvent.Reloading event) {
         if (event.getConfig().getSpec() == EncantationConfig.SPEC) {
-            CloudNoiseManager.reloadFromConfig();
-            FogControlManager.reloadFromConfig();
-            CelestialStarRenderer.reloadConfig();
-            MoonPhaseLightHelper.reloadConfig();
-            DimensionLightingConfig.reloadConfig();
-            EndFlashManager.reloadConfig();
-            UnderwaterBlurRenderer.reloadConfig();
-            invalidateCreativeTabsCache();
+            reloadClientConfigCaches();
         }
+    }
+
+    private static void reloadClientConfigCaches() {
+        CloudNoiseManager.reloadFromConfig();
+        FogControlManager.reloadFromConfig();
+        CelestialStarRenderer.reloadConfig();
+        MoonPhaseLightHelper.reloadConfig();
+        DimensionLightingConfig.reloadConfig();
+        EndFlashManager.reloadConfig();
+        UnderwaterBlurRenderer.reloadConfig();
+        invalidateCreativeTabsCache();
     }
 
     private static void onClientTick(ClientTickEvent.Post event) {

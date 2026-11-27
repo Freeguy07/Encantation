@@ -45,15 +45,18 @@ class EndFlashMathTest {
 
     @Test
     void deadStarReappearVisibilityStaysZeroDuringDarkWindowThenSmoothlyRamps() {
-        assertEquals(0.0F, EndFlashMath.deadStarReappearVisibility(-5L, 100, 50), EPS);
-        assertEquals(0.0F, EndFlashMath.deadStarReappearVisibility(0L, 100, 50), EPS);
-        assertEquals(0.0F, EndFlashMath.deadStarReappearVisibility(99L, 100, 50), EPS);
-        assertEquals(0.0F, EndFlashMath.deadStarReappearVisibility(100L, 100, 50), EPS);
+        EndFlashState.DeadStar dead = new EndFlashState.DeadStar(0, 0.0F, 1.0F, 0.0F, 100L, 100, 50);
+        assertEquals(1.0F, dead.visibilityAt(95L, 0.0F), EPS);
+        assertEquals(0.0F, dead.visibilityAt(100L, 0.0F), EPS);
+        assertEquals(0.0F, dead.visibilityAt(199L, 0.0F), EPS);
+        assertEquals(0.0F, dead.visibilityAt(200L, 0.0F), EPS);
 
-        float mid = EndFlashMath.deadStarReappearVisibility(125L, 100, 50);
+        float mid = dead.visibilityAt(225L, 0.0F);
         assertEquals(0.5F, mid, EPS);
-        assertEquals(1.0F, EndFlashMath.deadStarReappearVisibility(150L, 100, 50), EPS);
-        assertEquals(1.0F, EndFlashMath.deadStarReappearVisibility(100L, 100, 0), EPS);
+        assertEquals(1.0F, dead.visibilityAt(250L, 0.0F), EPS);
+
+        EndFlashState.DeadStar instantFade = new EndFlashState.DeadStar(0, 0.0F, 1.0F, 0.0F, 100L, 100, 0);
+        assertEquals(1.0F, instantFade.visibilityAt(200L, 0.0F), EPS);
     }
 
     @Test

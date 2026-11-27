@@ -82,11 +82,6 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         shaderUniforms = shader != null ? new ShaderUniforms(shader) : null;
     }
 
-    @Nullable
-    public static ShaderInstance getShader() {
-        return shaderInstance;
-    }
-
     public static void markMeshDirty() {
         INSTANCE.primaryLayer.markMeshDirty();
         INSTANCE.highLayer.markMeshDirty();

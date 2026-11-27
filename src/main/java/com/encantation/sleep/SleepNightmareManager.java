@@ -72,10 +72,6 @@ public final class SleepNightmareManager {
         return true;
     }
 
-    public static int findLowestSurroundingLight(ServerLevel level, BlockPos headPos, @Nullable BlockPos footPos) {
-        return scanLowestSurroundingLight(level, headPos, footPos, 0);
-    }
-
     private static boolean hasSurroundingLightAtOrBelow(
             ServerLevel level,
             BlockPos headPos,

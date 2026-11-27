@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BloodMoonHelperTest {
     @Test
     void excludesDayZeroEvenThoughItIsFullMoon() {
-        assertEquals(BloodMoonHelper.FULL_MOON_PHASE, BloodMoonHelper.moonPhase(0L));
         assertFalse(BloodMoonHelper.isEligibleDay(0L));
         assertFalse(BloodMoonHelper.shouldStartBloodMoon(0L, 0.0D));
     }

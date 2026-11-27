@@ -169,39 +169,17 @@ public final class CloudNoiseManager {
         }
     }
 
-    public static void applyAndSave(CloudNoiseSettings settings) {
-        setLiveSettings(settings);
-        saveToConfig();
+    public static void randomizeSeed() {
+        setLiveSettings(getSettings().withSeed(CloudNoiseSettings.randomSeed()));
     }
 
-    public static long randomizeSeed(boolean save) {
-        long newSeed = CloudNoiseSettings.randomSeed();
-        CloudNoiseSettings updated = getSettings().withSeed(newSeed);
-        if (save) {
-            applyAndSave(updated);
-        } else {
-            setLiveSettings(updated);
-        }
-        return newSeed;
-    }
-
-    public static void resetToDefaults(boolean save) {
+    public static void resetToDefaults() {
         setLiveWeatherCoverageEnabled(true);
-        CloudNoiseSettings defaults = CloudNoiseSettings.defaultWithRandomSeed();
-        if (save) {
-            applyAndSave(defaults);
-        } else {
-            setLiveSettings(defaults);
-        }
+        setLiveSettings(CloudNoiseSettings.defaultWithRandomSeed());
     }
 
-    public static void setType(CloudNoiseType type, boolean save) {
-        CloudNoiseSettings updated = getSettings().withType(type);
-        if (save) {
-            applyAndSave(updated);
-        } else {
-            setLiveSettings(updated);
-        }
+    public static void setType(CloudNoiseType type) {
+        setLiveSettings(getSettings().withType(type));
     }
 
     public static void saveToConfig() {

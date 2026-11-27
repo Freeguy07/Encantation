@@ -55,13 +55,13 @@ class WaterLightFogMathTest {
         float g = 0.62F;
         float b = 1.00F;
 
-        WaterLightFogMath.Rgb bright = WaterLightFogMath.applyLightTint(r, g, b, 14.0D, settings);
-        assertEquals(r, bright.r(), EPS);
-        assertEquals(g, bright.g(), EPS);
-        assertEquals(b, bright.b(), EPS);
+        float[] bright = applyTint(r, g, b, 14.0D, settings);
+        assertEquals(r, bright[0], EPS);
+        assertEquals(g, bright[1], EPS);
+        assertEquals(b, bright[2], EPS);
 
-        WaterLightFogMath.Rgb dim = WaterLightFogMath.applyLightTint(r, g, b, 7.0D, settings);
-        WaterLightFogMath.Rgb dark = WaterLightFogMath.applyLightTint(r, g, b, 0.0D, settings);
+        float[] dim = applyTint(r, g, b, 7.0D, settings);
+        float[] dark = applyTint(r, g, b, 0.0D, settings);
 
         // Brightness strictly decreases as light drops
         assertTrue(luminance(dim) < luminance(bright));
@@ -76,23 +76,23 @@ class WaterLightFogMathTest {
         assertTrue(darkSpread < dimSpread);
 
         // Hue ordering (b > g > r) is preserved rather than collapsing to an unrelated tint
-        assertTrue(dark.b() > dark.g() && dark.g() > dark.r());
+        assertTrue(dark[2] > dark[1] && dark[1] > dark[0]);
     }
 
     @Test
     void disabledSettingsLeaveFogColorUntouched() {
         WaterLightFogSettings disabled = WaterLightFogSettings.DEFAULT.withEnabled(false);
-        WaterLightFogMath.Rgb result = WaterLightFogMath.applyLightTint(0.2F, 0.6F, 0.9F, 0.0D, disabled);
-        assertEquals(0.2F, result.r(), EPS);
-        assertEquals(0.6F, result.g(), EPS);
-        assertEquals(0.9F, result.b(), EPS);
+        float[] result = applyTint(0.2F, 0.6F, 0.9F, 0.0D, disabled);
+        assertEquals(0.2F, result[0], EPS);
+        assertEquals(0.6F, result[1], EPS);
+        assertEquals(0.9F, result[2], EPS);
     }
 
     @Test
     void bloodMoonRedWaterDarkensCleanlyWithoutHueInversion() {
         WaterLightFogSettings settings = WaterLightFogSettings.DEFAULT;
-        WaterLightFogMath.Rgb darkCrimson = WaterLightFogMath.applyLightTint(0.85F, 0.10F, 0.12F, 0.0D, settings);
-        assertTrue(darkCrimson.r() > darkCrimson.b() && darkCrimson.r() > darkCrimson.g());
+        float[] darkCrimson = applyTint(0.85F, 0.10F, 0.12F, 0.0D, settings);
+        assertTrue(darkCrimson[0] > darkCrimson[2] && darkCrimson[0] > darkCrimson[1]);
         assertTrue(luminance(darkCrimson) < 0.15D);
     }
 
@@ -135,31 +135,19 @@ class WaterLightFogMathTest {
         assertEquals(0.55D, updated.minDistanceScale(), EPS_D);
     }
 
-    @Test
-    void zeroAllocationApplyIntoMatchesApplyLightTint() {
-        WaterLightFogSettings settings = WaterLightFogSettings.DEFAULT;
+    private static float[] applyTint(float r, float g, float b, double light, WaterLightFogSettings settings) {
         float[] out = new float[3];
-        for (double light : new double[]{15.0D, 14.0D, 10.0D, 5.0D, 1.5D, 0.0D}) {
-            WaterLightFogMath.Rgb expected = WaterLightFogMath.applyLightTint(0.22F, 0.54F, 0.91F, light, settings);
-            WaterLightFogMath.applyLightTintInto(0.22F, 0.54F, 0.91F, light, settings, out);
-            assertEquals(expected.r(), out[0], EPS);
-            assertEquals(expected.g(), out[1], EPS);
-            assertEquals(expected.b(), out[2], EPS);
-        }
-
-        WaterLightFogMath.applyLightTintInto(0.22F, 0.54F, 0.91F, 0.0D, settings.withEnabled(false), out);
-        assertEquals(0.22F, out[0], EPS);
-        assertEquals(0.54F, out[1], EPS);
-        assertEquals(0.91F, out[2], EPS);
+        WaterLightFogMath.applyLightTintInto(r, g, b, light, settings, out);
+        return out;
     }
 
-    private static double luminance(WaterLightFogMath.Rgb rgb) {
-        return 0.299D * rgb.r() + 0.587D * rgb.g() + 0.114D * rgb.b();
+    private static double luminance(float[] rgb) {
+        return 0.299D * rgb[0] + 0.587D * rgb[1] + 0.114D * rgb[2];
     }
 
-    private static double relativeSpread(WaterLightFogMath.Rgb rgb) {
-        double max = Math.max(rgb.r(), Math.max(rgb.g(), rgb.b()));
-        double min = Math.min(rgb.r(), Math.min(rgb.g(), rgb.b()));
+    private static double relativeSpread(float[] rgb) {
+        double max = Math.max(rgb[0], Math.max(rgb[1], rgb[2]));
+        double min = Math.min(rgb[0], Math.min(rgb[1], rgb[2]));
         return max > 1.0E-6D ? (max - min) / max : 0.0D;
     }
 }

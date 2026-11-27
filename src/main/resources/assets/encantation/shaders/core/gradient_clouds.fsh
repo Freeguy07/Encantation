@@ -16,7 +16,6 @@ uniform vec3 MoonHighlightColor;
 in float vertexDistance;
 in vec4 vertexColor;
 in float cloudLocalY;
-in float playerRelY;
 in vec3 worldRelPos;
 
 out vec4 fragColor;
@@ -73,8 +72,8 @@ void main() {
     // Camera-relative vertical gradient fade for Fancy volumetric clouds
     // (keep constants 5.0, 10.0, 40.0 in sync with GradientCloudMath.verticalFadeAlpha)
     if (VerticalGradientEnabled > 0.5) {
-        float fadeDirection = clamp((playerRelY + 5.0) / 10.0, 0.0, 1.0);
-        float fadeIntensity = clamp(abs(playerRelY / 40.0), 0.0, 1.0);
+        float fadeDirection = clamp((worldRelPos.y + 5.0) / 10.0, 0.0, 1.0);
+        float fadeIntensity = clamp(abs(worldRelPos.y / 40.0), 0.0, 1.0);
 
         float topFadeHeight = clamp(cloudLocalY / max(CloudThickness, 0.001), 0.0, 1.0);
         float bottomFadeHeight = 1.0 - topFadeHeight;

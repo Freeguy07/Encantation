@@ -33,9 +33,6 @@ public final class DimensionLightingMath {
     public static final float END_PURPLE_AMBIENT_G = 0.076F;
     public static final float END_PURPLE_AMBIENT_B = 0.201F;
 
-    // Neutral floor used to keep Night Vision clear instead of oversaturated in the Nether / End
-    private static final float NIGHT_VISION_NEUTRAL_AMBIENT = 0.04F;
-
     // Dark #34244F-hued End idle void fog scales when dark End lighting is enabled
     public static final float END_IDLE_FOG_SCALE_R = 0.38F;
     public static final float END_IDLE_FOG_SCALE_G = 0.33F;
@@ -111,9 +108,9 @@ public final class DimensionLightingMath {
         out.mul(tintR, tintG, tintB);
 
         // Deep maroon ambient gloom at zero light, blended toward neutral under Night Vision
-        float ambR = lerp(nv, NETHER_MAROON_AMBIENT_R, NIGHT_VISION_NEUTRAL_AMBIENT);
-        float ambG = lerp(nv, NETHER_MAROON_AMBIENT_G, NIGHT_VISION_NEUTRAL_AMBIENT);
-        float ambB = lerp(nv, NETHER_MAROON_AMBIENT_B, NIGHT_VISION_NEUTRAL_AMBIENT);
+        float ambR = lerp(nv, NETHER_MAROON_AMBIENT_R, VANILLA_AMBIENT_FLOOR);
+        float ambG = lerp(nv, NETHER_MAROON_AMBIENT_G, VANILLA_AMBIENT_FLOOR);
+        float ambB = lerp(nv, NETHER_MAROON_AMBIENT_B, VANILLA_AMBIENT_FLOOR);
         out.add(ambR, ambG, ambB);
 
         applyDarkenWorldAmount(out, darkenWorldAmount);
@@ -155,9 +152,9 @@ public final class DimensionLightingMath {
             out.mul(tintR, tintG, tintB);
 
             // Deep cosmic purple ambient gloom at zero light, blended toward neutral under Night Vision
-            float ambR = lerp(nv, END_PURPLE_AMBIENT_R, NIGHT_VISION_NEUTRAL_AMBIENT);
-            float ambG = lerp(nv, END_PURPLE_AMBIENT_G, NIGHT_VISION_NEUTRAL_AMBIENT);
-            float ambB = lerp(nv, END_PURPLE_AMBIENT_B, NIGHT_VISION_NEUTRAL_AMBIENT);
+            float ambR = lerp(nv, END_PURPLE_AMBIENT_R, VANILLA_AMBIENT_FLOOR);
+            float ambG = lerp(nv, END_PURPLE_AMBIENT_G, VANILLA_AMBIENT_FLOOR);
+            float ambB = lerp(nv, END_PURPLE_AMBIENT_B, VANILLA_AMBIENT_FLOOR);
             out.add(ambR, ambG, ambB);
 
             applyDarkenWorldAmount(out, darkenWorldAmount);

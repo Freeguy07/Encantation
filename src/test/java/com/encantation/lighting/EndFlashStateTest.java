@@ -143,12 +143,12 @@ class EndFlashStateTest {
 
         // Core and halo peak together at 1.0 and fade out together without the core outlasting the halo
         assertEquals(1.0F, EndFlashMath.starCoreAlpha(0.36F, 1.0F), EPS);
-        assertEquals(1.0F, EndFlashMath.haloAlpha(0.36F, 1.0F), EPS);
-        float lateHalo = EndFlashMath.haloAlpha(0.85F, 0.08F);
+        assertEquals(1.0F, EndFlashMath.haloAlpha(1.0F), EPS);
+        float lateHalo = EndFlashMath.haloAlpha(0.08F);
         float lateCore = EndFlashMath.starCoreAlpha(0.85F, 0.08F);
         assertTrue(lateCore > 0.0F && lateCore <= lateHalo,
                 "Star core should not outlast its additive halo during fadeout (core=" + lateCore + ", halo=" + lateHalo + ")");
-        assertEquals(0.0F, EndFlashMath.haloAlpha(1.0F, 0.0F), EPS);
+        assertEquals(0.0F, EndFlashMath.haloAlpha(0.0F), EPS);
         assertEquals(0.0F, EndFlashMath.starCoreAlpha(1.0F, 0.0F), EPS);
 
         // Bind a catalog star to an active flash and tick past completion into dark window and reappearance
@@ -185,25 +185,19 @@ class EndFlashStateTest {
     }
 
     @Test
-    void bossFogAndHideSkyFlashesFollowMinecraft1219Rules() {
+    void hideSkyFlashesFollowsMinecraft1219Rules() {
         // Exact vanilla 1.21.9 #E580FF lavender sky light color
         assertEquals(229.0F / 255.0F, EndFlashMath.LAVENDER_LIGHT_R, EPS);
         assertEquals(128.0F / 255.0F, EndFlashMath.LAVENDER_LIGHT_G, EPS);
         assertEquals(1.0F, EndFlashMath.LAVENDER_LIGHT_B, EPS);
 
         // Normal: full world light and full sky source
-        assertEquals(0.8F, EndFlashMath.worldLightIntensity(0.8F, false, false), EPS);
-        assertEquals(0.8F, EndFlashMath.skySourceIntensity(0.8F, false), EPS);
-
-        // Ender Dragon boss fog: sky source hidden, world light reduced to one-third
-        assertEquals(1.0F / 3.0F, EndFlashMath.BOSS_FOG_WORLD_LIGHT_SCALE, EPS);
-        assertEquals(0.8F / 3.0F,
-                EndFlashMath.worldLightIntensity(0.8F, true, false), EPS);
-        assertEquals(0.0F, EndFlashMath.skySourceIntensity(0.8F, true), EPS);
+        assertEquals(0.8F, EndFlashMath.worldLightIntensity(0.8F, false), EPS);
+        assertEquals(0.8F, EndFlashMath.skySourceIntensity(0.8F), EPS);
 
         // Hide Sky Flashes accessibility option: world light disabled, sky source still visible
-        assertEquals(0.0F, EndFlashMath.worldLightIntensity(0.8F, false, true), EPS);
-        assertEquals(0.8F, EndFlashMath.skySourceIntensity(0.8F, false), EPS);
+        assertEquals(0.0F, EndFlashMath.worldLightIntensity(0.8F, true), EPS);
+        assertEquals(0.8F, EndFlashMath.skySourceIntensity(0.8F), EPS);
     }
 
     @Test

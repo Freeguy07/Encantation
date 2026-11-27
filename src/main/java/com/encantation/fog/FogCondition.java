@@ -70,8 +70,4 @@ public enum FogCondition {
     public Component displayName() {
         return Component.translatable(translationKey());
     }
-
-    public FogCondition next() {
-        return VALUES[(this.ordinal() + 1) % VALUES.length];
-    }
 }

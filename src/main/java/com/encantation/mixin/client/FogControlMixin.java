@@ -25,6 +25,6 @@ public abstract class FogControlMixin {
             float partialTick,
             CallbackInfo ci
     ) {
-        FogControlManager.applyFogOverride(activeRenderInfo, fogMode, farPlaneDistance, shouldCreateFog, partialTick);
+        FogControlManager.applyFogOverride(activeRenderInfo, fogMode, farPlaneDistance, partialTick);
     }
 }

@@ -7,6 +7,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.Level;
 
 import javax.annotation.Nullable;
@@ -188,8 +189,11 @@ public final class BloodMoonManager {
         spawningUnderBloodMoon = previous;
     }
 
-    public static boolean isSpawningUnderBloodMoon() {
-        return spawningUnderBloodMoon;
+    public static int scaleMobCap(MobCategory category, int baseCap) {
+        if (spawningUnderBloodMoon && !category.isFriendly()) {
+            return baseCap * BloodMoonHelper.BLOOD_MOON_SPAWN_MULTIPLIER;
+        }
+        return baseCap;
     }
 
     public static void setClientSyncedState(long day, boolean bloodMoonDay) {

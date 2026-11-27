@@ -37,8 +37,6 @@ public final class EndFlashRenderer {
     private static final float END_FLASH_SCALE = 60.0F;
     private static final float MIN_EXPANDED_CORE_HALF_SIZE = 0.36F;
 
-    private static final Matrix4f IDENTITY_MATRIX = new Matrix4f();
-    private static final Vector3f CENTER_VIEW_SCRATCH = new Vector3f();
     private static final Vector3f RIGHT_SCRATCH = new Vector3f();
     private static final Vector3f UP_SCRATCH = new Vector3f();
 
@@ -46,19 +44,14 @@ public final class EndFlashRenderer {
     }
 
     /**
-     * Renders all active exploding stars and their bright camera-facing supernova halos in The End's
+     * Renders all active exploding stars and their bright supernova halos in The End's
      * equatorial celestial coordinate frame ({@code equatorialPose = frustum * endCelestialRotation}).
      */
     public static void renderExplodingStars(
             Matrix4f equatorialPose,
             EndFlashState state,
-            float partialTick,
-            float skyScale
+            float partialTick
     ) {
-        if (!Float.isFinite(skyScale) || skyScale <= 0.001F) {
-            return;
-        }
-
         int slotCount = state.getSlotCount();
         boolean anyActive = false;
         for (int i = 0; i < slotCount; i++) {
@@ -73,12 +66,13 @@ public final class EndFlashRenderer {
         }
 
         // Caller (CelestialStarRenderer.renderEndSkyInternal) already enables additive blending and depthMask(false)
-        // in a try/finally scope; only toggle face culling locally for camera-facing billboards.
+        // in a try/finally scope; toggle face culling locally for the halo and star core quads.
         RenderSystem.disableCull();
         try {
             Tesselator tesselator = Tesselator.getInstance();
 
-            // Pass 1: Smooth camera-facing billboard supernova halos (textured with end_flash.png, always facing player).
+            // Pass 1: Smooth supernova halos locked to each star's celestial-sphere tangent plane
+            // (so the cross arms stay fixed to the star on the dome instead of spinning with the camera).
             // Uses position_tex (discard only at alpha == 0.0) instead of position_tex_color (which hard-discards
             // at alpha < 0.1 and creates a visible cutoff ring around the soft outer glow and during fadeout).
             RenderSystem.setShader(GameRenderer::getPositionTexShader);
@@ -99,18 +93,14 @@ public final class EndFlashRenderer {
                     continue;
                 }
 
-                float cx = slot.getUx() * CelestialSphereMath.STAR_SPHERE_RADIUS;
-                float cy = slot.getUy() * CelestialSphereMath.STAR_SPHERE_RADIUS;
-                float cz = slot.getUz() * CelestialSphereMath.STAR_SPHERE_RADIUS;
+                float ux = slot.getUx();
+                float uy = slot.getUy();
+                float uz = slot.getUz();
+                float cx = ux * CelestialSphereMath.STAR_SPHERE_RADIUS;
+                float cy = uy * CelestialSphereMath.STAR_SPHERE_RADIUS;
+                float cz = uz * CelestialSphereMath.STAR_SPHERE_RADIUS;
 
-                // Transform star center into view space (camera at origin) and align halo billboard toward the player
-                CENTER_VIEW_SCRATCH.set(cx, cy, cz);
-                equatorialPose.transformPosition(CENTER_VIEW_SCRATCH);
-                float vx = CENTER_VIEW_SCRATCH.x;
-                float vy = CENTER_VIEW_SCRATCH.y;
-                float vz = CENTER_VIEW_SCRATCH.z;
-
-                EndFlashMath.buildCameraBillboardAxes(vx, vy, vz, RIGHT_SCRATCH, UP_SCRATCH);
+                CelestialSphereMath.buildStarTangentAxes(ux, uy, uz, slot.getRollRad(), RIGHT_SCRATCH, UP_SCRATCH);
                 float rx = RIGHT_SCRATCH.x * haloSize;
                 float ry = RIGHT_SCRATCH.y * haloSize;
                 float rz = RIGHT_SCRATCH.z * haloSize;
@@ -122,14 +112,14 @@ public final class EndFlashRenderer {
                 float tintR = 0.65F + 0.35F * slot.getStarR();
                 float tintG = 0.65F + 0.35F * slot.getStarG();
                 float tintB = 0.65F + 0.35F * slot.getStarB();
-                float alpha = Math.min(1.0F, EndFlashMath.haloAlpha(progressU, rawIntensity) * skyScale);
+                float alpha = EndFlashMath.haloAlpha(rawIntensity);
 
                 RenderSystem.setShaderColor(tintR, tintG, tintB, alpha);
                 BufferBuilder haloBuffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-                haloBuffer.addVertex(IDENTITY_MATRIX, vx - rx - upX, vy - ry - upY, vz - rz - upZ).setUv(0.0F, 0.0F);
-                haloBuffer.addVertex(IDENTITY_MATRIX, vx + rx - upX, vy + ry - upY, vz + rz - upZ).setUv(1.0F, 0.0F);
-                haloBuffer.addVertex(IDENTITY_MATRIX, vx + rx + upX, vy + ry + upY, vz + rz + upZ).setUv(1.0F, 1.0F);
-                haloBuffer.addVertex(IDENTITY_MATRIX, vx - rx + upX, vy - ry + upY, vz - rz + upZ).setUv(0.0F, 1.0F);
+                haloBuffer.addVertex(equatorialPose, cx - rx - upX, cy - ry - upY, cz - rz - upZ).setUv(0.0F, 0.0F);
+                haloBuffer.addVertex(equatorialPose, cx + rx - upX, cy + ry - upY, cz + rz - upZ).setUv(1.0F, 0.0F);
+                haloBuffer.addVertex(equatorialPose, cx + rx + upX, cy + ry + upY, cz + rz + upZ).setUv(1.0F, 1.0F);
+                haloBuffer.addVertex(equatorialPose, cx - rx + upX, cy - ry + upY, cz - rz + upZ).setUv(0.0F, 1.0F);
                 BufferUploader.drawWithShader(haloBuffer.buildOrThrow());
             }
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
@@ -149,7 +139,7 @@ public final class EndFlashRenderer {
                     continue;
                 }
                 float progressU = slot.getProgressU(partialTick);
-                float coreAlpha = EndFlashMath.starCoreAlpha(progressU, rawIntensity) * skyScale;
+                float coreAlpha = EndFlashMath.starCoreAlpha(progressU, rawIntensity);
                 if (coreAlpha <= 0.0001F) {
                     continue;
                 }

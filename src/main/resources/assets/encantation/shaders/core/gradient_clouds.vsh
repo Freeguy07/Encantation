@@ -11,7 +11,6 @@ uniform float CloudRelativeY;
 out float vertexDistance;
 out vec4 vertexColor;
 out float cloudLocalY;
-out float playerRelY;
 out vec3 worldRelPos;
 
 void main() {
@@ -22,6 +21,5 @@ void main() {
     vertexDistance = length(relXZ);
     vertexColor = Color;
     cloudLocalY = Position.y;
-    playerRelY = relY;
     worldRelPos = vec3(relXZ.x, relY, relXZ.y);
 }

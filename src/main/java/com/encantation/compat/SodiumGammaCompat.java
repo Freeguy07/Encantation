@@ -252,7 +252,7 @@ public final class SodiumGammaCompat {
         Class<?> targetClass = target.getClass();
         Field field = cachedIdField;
         if (cachedIdFieldOwner != targetClass) {
-            field = findFieldInHierarchy(targetClass, "id");
+            field = findIdFieldInHierarchy(targetClass);
             cachedIdFieldOwner = targetClass;
             cachedIdField = field;
         }
@@ -260,11 +260,11 @@ public final class SodiumGammaCompat {
     }
 
     @Nullable
-    private static Field findFieldInHierarchy(Class<?> startClass, String fieldName) {
+    private static Field findIdFieldInHierarchy(Class<?> startClass) {
         Class<?> current = startClass;
         while (current != null && current != Object.class) {
             try {
-                Field field = current.getDeclaredField(fieldName);
+                Field field = current.getDeclaredField("id");
                 field.setAccessible(true);
                 return field;
             } catch (NoSuchFieldException ignored) {

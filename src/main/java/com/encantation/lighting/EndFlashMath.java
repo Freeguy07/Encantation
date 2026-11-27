@@ -14,9 +14,6 @@ public final class EndFlashMath {
     public static final float LAVENDER_LIGHT_B = 1.000F;
     public static final float MAX_WORLD_LIGHT_STRENGTH = 0.58F;
 
-    /** World light attenuation multiplier when Ender Dragon boss fog is active (one-third brightness). */
-    public static final float BOSS_FOG_WORLD_LIGHT_SCALE = 1.0F / 3.0F;
-
     private static final float RISE_END = 0.20F;
     private static final float PEAK_END = 0.36F;
 
@@ -44,28 +41,18 @@ public final class EndFlashMath {
     }
 
     /**
-     * Computes the effective world lightmap flash intensity, respecting both vanilla's
-     * Hide Lightning/Sky Flashes accessibility option and Ender Dragon boss fog attenuation.
+     * Computes the effective world lightmap flash intensity, respecting vanilla's
+     * Hide Lightning/Sky Flashes accessibility option.
      */
-    public static float worldLightIntensity(float rawIntensity, boolean bossFogActive, boolean hideSkyFlashes) {
-        if (hideSkyFlashes) {
-            return 0.0F;
-        }
-        float clamped = clamp01(rawIntensity);
-        if (clamped <= 0.0F) {
-            return 0.0F;
-        }
-        return bossFogActive ? clamped * BOSS_FOG_WORLD_LIGHT_SCALE : clamped;
+    public static float worldLightIntensity(float rawIntensity, boolean hideSkyFlashes) {
+        return hideSkyFlashes ? 0.0F : clamp01(rawIntensity);
     }
 
     /**
-     * Computes the visible sky flash flare intensity. Hidden during Ender Dragon boss fog,
-     * but kept visible when Hide Sky Flashes is enabled (matching 1.21.9 behavior).
+     * Computes the visible sky flash flare intensity (kept visible when Hide Sky Flashes
+     * is enabled, matching 1.21.9 behavior).
      */
-    public static float skySourceIntensity(float rawIntensity, boolean bossFogActive) {
-        if (bossFogActive) {
-            return 0.0F;
-        }
+    public static float skySourceIntensity(float rawIntensity) {
         return clamp01(rawIntensity);
     }
 
@@ -155,7 +142,7 @@ public final class EndFlashMath {
     /**
      * Computes the alpha opacity of an exploding star's supernova halo in {@code [0.0, 1.0]}.
      */
-    public static float haloAlpha(float progressU, float intensity) {
+    public static float haloAlpha(float intensity) {
         return clamp01(intensity);
     }
 
@@ -176,25 +163,6 @@ public final class EndFlashMath {
         }
         float drift = smoothstep((u - PEAK_END) / (1.0F - PEAK_END));
         return 40.0F + drift * 8.0F;
-    }
-
-    /**
-     * Computes a dead star's base-dome visibility multiplier in {@code [0.0, 1.0]} after its
-     * explosion finishes: stays {@code 0.0} for {@code darkDurationTicks}, then smoothly fades
-     * back to {@code 1.0} over {@code fadeInTicks}.
-     */
-    public static float deadStarReappearVisibility(long elapsedSinceDeath, int darkDurationTicks, int fadeInTicks) {
-        if (elapsedSinceDeath < 0L || elapsedSinceDeath < darkDurationTicks) {
-            return 0.0F;
-        }
-        if (fadeInTicks <= 0) {
-            return 1.0F;
-        }
-        long fadeElapsed = elapsedSinceDeath - darkDurationTicks;
-        if (fadeElapsed >= fadeInTicks) {
-            return 1.0F;
-        }
-        return smoothstep((float) fadeElapsed / (float) fadeInTicks);
     }
 
     /**

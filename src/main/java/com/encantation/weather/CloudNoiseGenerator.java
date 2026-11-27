@@ -44,17 +44,6 @@ public final class CloudNoiseGenerator {
         return 1.0D - Math.pow(normalized, COVERAGE_THRESHOLD_EXPONENT);
     }
 
-    public static boolean isCloudOccupied(CloudNoiseSettings settings, int cellX, int cellZ, double timeSlice) {
-        double coverage = settings.coverage();
-        if (coverage <= CloudNoiseSettings.MIN_COVERAGE) {
-            return false;
-        }
-        if (coverage >= CloudNoiseSettings.MAX_COVERAGE) {
-            return true;
-        }
-        return sampleNormalized(settings, cellX, cellZ, timeSlice) >= coverageToThreshold(coverage);
-    }
-
     /**
      * Fills a square occupancy grid of width {@code 2 * radius + 3} (covering {@code [-radius - 1, radius + 1]}
      * around {@code (centerCellX, centerCellZ)}) so neighbor face culling uses O(1) array lookups.
@@ -216,8 +205,7 @@ public final class CloudNoiseGenerator {
             frequency *= lacunarity;
         }
 
-        double value = maxAmplitude > 0.0D ? sum / maxAmplitude : 0.5D;
-        return Mth.clamp(value, 0.0D, 1.0D);
+        return Mth.clamp(sum / maxAmplitude, 0.0D, 1.0D);
     }
 
     private static final long VANILLA_DETAIL_SEED = 0x4CF5AD432745937FL;
@@ -268,15 +256,15 @@ public final class CloudNoiseGenerator {
         double n011 = gradDot(hash(x0, y0 + 1, z0 + 1, seed), xf, yf - 1.0D, zf - 1.0D);
         double n111 = gradDot(hash(x0 + 1, y0 + 1, z0 + 1, seed), xf - 1.0D, yf - 1.0D, zf - 1.0D);
 
-        double nx00 = lerp(u, n000, n100);
-        double nx10 = lerp(u, n010, n110);
-        double nx01 = lerp(u, n001, n101);
-        double nx11 = lerp(u, n011, n111);
+        double nx00 = Mth.lerp(u, n000, n100);
+        double nx10 = Mth.lerp(u, n010, n110);
+        double nx01 = Mth.lerp(u, n001, n101);
+        double nx11 = Mth.lerp(u, n011, n111);
 
-        double nxy0 = lerp(v, nx00, nx10);
-        double nxy1 = lerp(v, nx01, nx11);
+        double nxy0 = Mth.lerp(v, nx00, nx10);
+        double nxy1 = Mth.lerp(v, nx01, nx11);
 
-        return lerp(w, nxy0, nxy1);
+        return Mth.lerp(w, nxy0, nxy1);
     }
 
     private static double simplex3D(double x, double y, double z, long seed) {
@@ -375,10 +363,6 @@ public final class CloudNoiseGenerator {
 
     private static double fade(double t) {
         return t * t * t * (t * (t * 6.0D - 15.0D) + 10.0D);
-    }
-
-    private static double lerp(double t, double a, double b) {
-        return a + t * (b - a);
     }
 
     private static int fastFloor(double v) {

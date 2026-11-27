@@ -166,7 +166,7 @@ public final class CloudNoiseScreen extends Screen {
         this.typeButton = this.addRenderableWidget(Button.builder(
                         Component.translatable("encantation.gui.cloud_noise.type", currentType.displayName()),
                         button -> {
-                            CloudNoiseManager.setType(CloudNoiseManager.getSettings().type().next(), false);
+                            CloudNoiseManager.setType(CloudNoiseManager.getSettings().type().next());
                             syncControlStates();
                         })
                 .bounds(left, y, HALF_WIDTH, buttonH)
@@ -276,7 +276,7 @@ public final class CloudNoiseScreen extends Screen {
         this.addRenderableWidget(Button.builder(
                         Component.translatable("encantation.gui.cloud_noise.random"),
                         button -> {
-                            CloudNoiseManager.randomizeSeed(false);
+                            CloudNoiseManager.randomizeSeed();
                             syncControlStates();
                         })
                 .bounds(left + seedDisplayWidth + 4, y, 60, buttonH)
@@ -287,7 +287,7 @@ public final class CloudNoiseScreen extends Screen {
         this.addRenderableWidget(Button.builder(
                         Component.translatable("encantation.gui.cloud_noise.reset"),
                         button -> {
-                            CloudNoiseManager.resetToDefaults(false);
+                            CloudNoiseManager.resetToDefaults();
                             syncControlStates();
                         })
                 .bounds(left, y, HALF_WIDTH, buttonH)

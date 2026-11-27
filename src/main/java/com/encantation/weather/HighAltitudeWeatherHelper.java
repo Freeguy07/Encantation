@@ -77,22 +77,6 @@ public final class HighAltitudeWeatherHelper {
         return resolvePrecipitation(pos.getY(), getCloudHeight(level), level.getMaxBuildHeight(), originalPrecipitation);
     }
 
-    public static Biome.Precipitation getEffectivePrecipitation(
-            Biome biome,
-            BlockPos pos,
-            float cloudHeight,
-            int maxBuildHeight
-    ) {
-        if (!biome.hasPrecipitation()) {
-            return Biome.Precipitation.NONE;
-        }
-        return resolvePrecipitation(pos.getY(), cloudHeight, maxBuildHeight, biome.getPrecipitationAt(pos));
-    }
-
-    public static Biome.Precipitation getEffectivePrecipitation(Level level, Biome biome, BlockPos pos) {
-        return getEffectivePrecipitation(biome, pos, getCloudHeight(level), level.getMaxBuildHeight());
-    }
-
     /**
      * Returns whether snow should accumulate at {@code pos} above the cloud layer in a precipitating biome.
      */
@@ -162,19 +146,15 @@ public final class HighAltitudeWeatherHelper {
         VerticalSegment solid = null;
         if (minY < fadeStart) {
             float solidTop = Math.min(rainTop, fadeStart);
-            if (minY < solidTop) {
-                solid = new VerticalSegment(minY, solidTop, 1.0F, 1.0F);
-            }
+            solid = new VerticalSegment(minY, solidTop, 1.0F, 1.0F);
         }
 
         VerticalSegment fade = null;
         if (rainTop > fadeStart) {
             float fadeBottom = Math.max(minY, fadeStart);
-            if (fadeBottom < rainTop) {
-                float bottomFactor = rainFadeAlpha(fadeBottom, cloudHeight, fadeHeight);
-                float topFactor = rainFadeAlpha(rainTop, cloudHeight, fadeHeight);
-                fade = new VerticalSegment(fadeBottom, rainTop, bottomFactor, topFactor);
-            }
+            float bottomFactor = rainFadeAlpha(fadeBottom, cloudHeight, fadeHeight);
+            float topFactor = rainFadeAlpha(rainTop, cloudHeight, fadeHeight);
+            fade = new VerticalSegment(fadeBottom, rainTop, bottomFactor, topFactor);
         }
 
         return new RainSegments(solid, fade);
@@ -226,13 +206,11 @@ public final class HighAltitudeWeatherHelper {
         VerticalSegment fadeIn = null;
         if (hasFadeIn && snowBottom < fadeInEnd) {
             float segTop = Math.min(snowTop, fadeInEnd);
-            if (snowBottom < segTop) {
-                float bottomFactor = snowFadeInAlpha(snowBottom, cloudHeight, fadeInHeight)
-                        * (hasFadeOut ? snowFadeOutAlpha(snowBottom, maxBuildHeight, fadeOutHeight) : 1.0F);
-                float topFactor = snowFadeInAlpha(segTop, cloudHeight, fadeInHeight)
-                        * (hasFadeOut ? snowFadeOutAlpha(segTop, maxBuildHeight, fadeOutHeight) : 1.0F);
-                fadeIn = new VerticalSegment(snowBottom, segTop, bottomFactor, topFactor);
-            }
+            float bottomFactor = snowFadeInAlpha(snowBottom, cloudHeight, fadeInHeight)
+                    * (hasFadeOut ? snowFadeOutAlpha(snowBottom, maxBuildHeight, fadeOutHeight) : 1.0F);
+            float topFactor = snowFadeInAlpha(segTop, cloudHeight, fadeInHeight)
+                    * (hasFadeOut ? snowFadeOutAlpha(segTop, maxBuildHeight, fadeOutHeight) : 1.0F);
+            fadeIn = new VerticalSegment(snowBottom, segTop, bottomFactor, topFactor);
         }
 
         VerticalSegment solid = null;
@@ -245,13 +223,11 @@ public final class HighAltitudeWeatherHelper {
         VerticalSegment fadeOut = null;
         if (hasFadeOut && snowTop > fadeOutStart) {
             float segBottom = Math.max(snowBottom, fadeOutStart);
-            if (segBottom < snowTop) {
-                float bottomFactor = (hasFadeIn ? snowFadeInAlpha(segBottom, cloudHeight, fadeInHeight) : 1.0F)
-                        * snowFadeOutAlpha(segBottom, maxBuildHeight, fadeOutHeight);
-                float topFactor = (hasFadeIn ? snowFadeInAlpha(snowTop, cloudHeight, fadeInHeight) : 1.0F)
-                        * snowFadeOutAlpha(snowTop, maxBuildHeight, fadeOutHeight);
-                fadeOut = new VerticalSegment(segBottom, snowTop, bottomFactor, topFactor);
-            }
+            float bottomFactor = (hasFadeIn ? snowFadeInAlpha(segBottom, cloudHeight, fadeInHeight) : 1.0F)
+                    * snowFadeOutAlpha(segBottom, maxBuildHeight, fadeOutHeight);
+            float topFactor = (hasFadeIn ? snowFadeInAlpha(snowTop, cloudHeight, fadeInHeight) : 1.0F)
+                    * snowFadeOutAlpha(snowTop, maxBuildHeight, fadeOutHeight);
+            fadeOut = new VerticalSegment(segBottom, snowTop, bottomFactor, topFactor);
         }
 
         return new SnowSegments(fadeIn, solid, fadeOut);

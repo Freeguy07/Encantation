@@ -45,7 +45,6 @@ public final class EndFlashState {
 
     private boolean initialized;
     private long cachedInterval = Long.MIN_VALUE;
-    private long lastGameTime;
 
     public EndFlashState() {
         for (int i = 0; i < MAX_CONCURRENT_FLASHES; i++) {
@@ -56,7 +55,6 @@ public final class EndFlashState {
     public void reset() {
         this.initialized = false;
         this.cachedInterval = Long.MIN_VALUE;
-        this.lastGameTime = 0L;
         for (FlashSlot slot : this.slots) {
             slot.reset();
         }
@@ -69,7 +67,6 @@ public final class EndFlashState {
      * @return {@code true} if at least one flash slot triggered its delayed rumble sound on this tick.
      */
     public boolean tick(long gameTime) {
-        this.lastGameTime = gameTime;
         long interval = Math.floorDiv(gameTime, INTERVAL_TICKS);
         if (interval != this.cachedInterval) {
             // Finalize any bound exploding stars from the previous interval before loading the next.
@@ -167,10 +164,6 @@ public final class EndFlashState {
 
     public List<DeadStar> getDeadStars() {
         return this.deadStars;
-    }
-
-    public long getLastGameTime() {
-        return this.lastGameTime;
     }
 
     public boolean isStarSuppressed(int starIndex) {
@@ -278,7 +271,7 @@ public final class EndFlashState {
         int durationRange = (MAX_DURATION_TICKS - MIN_DURATION_TICKS) + 1;
         int primaryDuration = MIN_DURATION_TICKS + (int) Long.remainderUnsigned(s1, durationRange);
 
-        configureSlot(this.slots[0], true, s0, primaryStart, primaryDuration, s2);
+        configureSlot(this.slots[0], s0, primaryStart, primaryDuration, s2);
 
         // Slot 1: occasional simultaneous secondary flash (~28%)
         long m0 = mix64(s2 + GOLDEN_GAMMA);
@@ -293,7 +286,7 @@ public final class EndFlashState {
             int dur1 = maxDur1 <= MIN_DURATION_TICKS
                     ? Math.max(60, maxDur1)
                     : MIN_DURATION_TICKS + (int) Long.remainderUnsigned(m1 >>> 16, (maxDur1 - MIN_DURATION_TICKS) + 1);
-            configureSlot(this.slots[1], true, m1, start1, dur1, m2);
+            configureSlot(this.slots[1], m1, start1, dur1, m2);
         } else {
             this.slots[1].clearForInterval();
         }
@@ -311,7 +304,7 @@ public final class EndFlashState {
             int dur2 = maxDur2 <= MIN_DURATION_TICKS
                     ? Math.max(60, maxDur2)
                     : MIN_DURATION_TICKS + (int) Long.remainderUnsigned(t1 >>> 16, (maxDur2 - MIN_DURATION_TICKS) + 1);
-            configureSlot(this.slots[2], true, t1, start2, dur2, t2);
+            configureSlot(this.slots[2], t1, start2, dur2, t2);
         } else {
             this.slots[2].clearForInterval();
         }
@@ -319,14 +312,13 @@ public final class EndFlashState {
 
     private static void configureSlot(
             FlashSlot slot,
-            boolean scheduled,
             long flashSeed,
             long flashStartTick,
             int durationTicks,
             long angleBits
     ) {
         slot.clearForInterval();
-        slot.scheduled = scheduled;
+        slot.scheduled = true;
         slot.flashSeed = flashSeed;
         slot.flashStartTick = flashStartTick;
         slot.durationTicks = durationTicks;
@@ -459,10 +451,6 @@ public final class EndFlashState {
 
         public boolean isDeathRecorded() {
             return this.deathRecorded;
-        }
-
-        public int getStarIndex() {
-            return this.starIndex;
         }
 
         public long getFlashSeed() {

@@ -5,6 +5,7 @@ import com.encantation.config.EncantationConfig;
 import com.encantation.lighting.EndDragonFightState;
 import com.encantation.weather.DailyWeatherManager;
 import com.encantation.weather.WeatherType;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -58,13 +59,13 @@ public final class EncantationNetwork {
 
     private static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer serverPlayer) {
-            sendConfigToPlayer(serverPlayer, SyncConfigPayload.fromLocalConfig());
+            sendToPlayer(serverPlayer, SyncConfigPayload.fromLocalConfig());
             MinecraftServer server = serverPlayer.getServer();
             if (server != null) {
                 ServerLevel overworld = server.overworld();
-                sendWeatherCloudToPlayer(serverPlayer, DailyWeatherManager.getWeatherCloudSnapshot(overworld));
-                sendBloodMoonToPlayer(serverPlayer, BloodMoonManager.getSyncSnapshot(overworld));
-                sendEndDragonToPlayer(serverPlayer, new SyncEndDragonPayload(isEndDragonAlive(server)));
+                sendToPlayer(serverPlayer, DailyWeatherManager.getWeatherCloudSnapshot(overworld));
+                sendToPlayer(serverPlayer, BloodMoonManager.getSyncSnapshot(overworld));
+                sendToPlayer(serverPlayer, new SyncEndDragonPayload(isEndDragonAlive(server)));
             }
         }
     }
@@ -73,7 +74,7 @@ public final class EncantationNetwork {
         if (event.getEntity() instanceof ServerPlayer serverPlayer && event.getTo() == Level.END) {
             MinecraftServer server = serverPlayer.getServer();
             if (server != null) {
-                sendEndDragonToPlayer(serverPlayer, new SyncEndDragonPayload(isEndDragonAlive(server)));
+                sendToPlayer(serverPlayer, new SyncEndDragonPayload(isEndDragonAlive(server)));
             }
         }
     }
@@ -99,63 +100,32 @@ public final class EncantationNetwork {
             return;
         }
         SyncConfigPayload payload = SyncConfigPayload.fromLocalConfig();
-        server.execute(() -> {
-            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-                sendConfigToPlayer(player, payload);
-            }
-        });
+        server.execute(() -> broadcastToAll(server, payload));
     }
 
     public static void broadcastWeatherCloud(MinecraftServer server, WeatherType weather) {
-        if (server == null) {
-            return;
-        }
-        SyncWeatherCloudPayload payload = SyncWeatherCloudPayload.of(weather);
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            sendWeatherCloudToPlayer(player, payload);
-        }
+        broadcastToAll(server, SyncWeatherCloudPayload.of(weather));
     }
 
     public static void broadcastBloodMoon(MinecraftServer server, long day, boolean bloodMoonDay) {
-        if (server == null) {
-            return;
-        }
-        SyncBloodMoonPayload payload = new SyncBloodMoonPayload(day, bloodMoonDay);
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            sendBloodMoonToPlayer(player, payload);
-        }
+        broadcastToAll(server, new SyncBloodMoonPayload(day, bloodMoonDay));
     }
 
     public static void broadcastEndDragonAlive(MinecraftServer server, boolean dragonAlive) {
+        broadcastToAll(server, new SyncEndDragonPayload(dragonAlive));
+    }
+
+    private static void broadcastToAll(MinecraftServer server, CustomPacketPayload payload) {
         if (server == null) {
             return;
         }
-        SyncEndDragonPayload payload = new SyncEndDragonPayload(dragonAlive);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            sendEndDragonToPlayer(player, payload);
+            sendToPlayer(player, payload);
         }
     }
 
-    private static void sendConfigToPlayer(ServerPlayer player, SyncConfigPayload payload) {
-        if (player.connection != null && player.connection.hasChannel(SyncConfigPayload.TYPE)) {
-            PacketDistributor.sendToPlayer(player, payload);
-        }
-    }
-
-    private static void sendWeatherCloudToPlayer(ServerPlayer player, SyncWeatherCloudPayload payload) {
-        if (player.connection != null && player.connection.hasChannel(SyncWeatherCloudPayload.TYPE)) {
-            PacketDistributor.sendToPlayer(player, payload);
-        }
-    }
-
-    private static void sendBloodMoonToPlayer(ServerPlayer player, SyncBloodMoonPayload payload) {
-        if (player.connection != null && player.connection.hasChannel(SyncBloodMoonPayload.TYPE)) {
-            PacketDistributor.sendToPlayer(player, payload);
-        }
-    }
-
-    private static void sendEndDragonToPlayer(ServerPlayer player, SyncEndDragonPayload payload) {
-        if (player.connection != null && player.connection.hasChannel(SyncEndDragonPayload.TYPE)) {
+    private static void sendToPlayer(ServerPlayer player, CustomPacketPayload payload) {
+        if (player.connection != null && player.connection.hasChannel(payload.type())) {
             PacketDistributor.sendToPlayer(player, payload);
         }
     }

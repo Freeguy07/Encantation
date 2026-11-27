@@ -15,7 +15,8 @@ class FogControlSettingsTest {
     @Test
     void nullSubRecordsAndMultipliersFallBackToDefaults() {
         FogControlSettings settings = new FogControlSettings(
-                true, null, true, null, null, null, null, null
+                true, null, true, null, null, null, null, null,
+                FogControlSettings.DEFAULT_END_REMOVE_BOSS_FOG
         );
         assertEquals(FogControlSettings.DEFAULT, settings);
         for (FogCondition condition : FogCondition.cachedValues()) {
@@ -71,7 +72,8 @@ class FogControlSettingsTest {
                 TimeOfDayFogSettings.DEFAULT,
                 WaterFogSettings.DEFAULT,
                 FogControlSettings.DEFAULT_NETHER,
-                FogControlSettings.DEFAULT_END
+                FogControlSettings.DEFAULT_END,
+                FogControlSettings.DEFAULT_END_REMOVE_BOSS_FOG
         );
         assertEquals(0.4D, partial.multiplierFor(FogCondition.RAIN).start(), EPS);
         assertSame(FogCondition.SUNNY.defaultMultiplier(), partial.multiplierFor(FogCondition.SUNNY));

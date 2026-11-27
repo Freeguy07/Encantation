@@ -1,7 +1,6 @@
 package com.encantation.client.render;
 
 import com.encantation.bloodmoon.BloodMoonHelper;
-import com.encantation.bloodmoon.BloodMoonManager;
 import com.encantation.config.EncantationConfig;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
@@ -139,40 +138,13 @@ public final class MoonPhaseLightHelper {
         return Math.max(Mth.clamp(effectiveNightScale, 0.0F, 1.0F), Mth.clamp(nightVisionScale, 0.0F, 1.0F));
     }
 
-    public static float getClientNightScale(@Nullable ClientLevel level, float partialTick) {
-        if (!isConfigEnabled()
-                || level == null
-                || level.dimension() != Level.OVERWORLD) {
-            return 1.0F;
-        }
-        long dayTime = level.getDayTime();
-        float night = nightFactor(dayTime, partialTick);
-        if (night <= 0.0F) {
-            return 1.0F;
-        }
-        float moon = moonIllumination(level.getMoonPhase());
-        float bloodMoonIntensity = BloodMoonManager.getClientIntensity(level, partialTick);
-        float target = Math.max(moon, Mth.clamp(bloodMoonIntensity, 0.0F, 1.0F));
-        return target >= 1.0F ? 1.0F : Mth.lerp(night, 1.0F, target);
-    }
-
-    /**
-     * Overload for callers that already computed {@code bloodMoonIntensity} for the current frame.
-     */
     public static float getClientNightScale(@Nullable ClientLevel level, float partialTick, float bloodMoonIntensity) {
         if (!isConfigEnabled()
                 || level == null
                 || level.dimension() != Level.OVERWORLD) {
             return 1.0F;
         }
-        long dayTime = level.getDayTime();
-        float night = nightFactor(dayTime, partialTick);
-        if (night <= 0.0F) {
-            return 1.0F;
-        }
-        float moon = moonIllumination(level.getMoonPhase());
-        float target = Math.max(moon, Mth.clamp(bloodMoonIntensity, 0.0F, 1.0F));
-        return target >= 1.0F ? 1.0F : Mth.lerp(night, 1.0F, target);
+        return effectiveNightScale(level.getMoonPhase(), level.getDayTime(), partialTick, bloodMoonIntensity);
     }
 
     public static float getClientNightBlueTint(@Nullable ClientLevel level, float partialTick, float bloodMoonIntensity) {

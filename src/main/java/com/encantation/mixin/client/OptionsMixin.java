@@ -97,9 +97,6 @@ public abstract class OptionsMixin implements EncantationGammaOptions {
         if (limited) {
             return;
         }
-        if (this.encantation$displayGamma != null) {
-            this.encantation$cachedDisplayGammaSlider = GammaHelper.clampSlider(this.encantation$displayGamma.get());
-        }
         if (!this.optionsFile.exists()) {
             this.encantation$brightnessMigrated = true;
             return;

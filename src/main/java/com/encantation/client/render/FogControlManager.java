@@ -102,12 +102,9 @@ public final class FogControlManager {
         EncantationConfig.saveFogControlConfig(liveSettings);
     }
 
-    public static void resetToDefaults(boolean save) {
+    public static void resetToDefaults() {
         ensureLoadedFromConfig();
         liveSettings = FogControlSettings.DEFAULT;
-        if (save) {
-            saveToConfig();
-        }
     }
 
     public static void onClientTick(@Nullable ClientLevel level, @Nullable Camera camera, float farPlaneDistance) {
@@ -169,6 +166,7 @@ public final class FogControlManager {
                 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, -1.0D,
                 closerWaterFogBiome,
                 waterLightLevel,
+                0.0D,
                 SCRATCH_TICK_WATER_RESULT
         )) {
             WATER_FOG_TRANSITION.stepUnderwaterTick(
@@ -218,7 +216,6 @@ public final class FogControlManager {
             Camera camera,
             FogRenderer.FogMode fogMode,
             float farPlaneDistance,
-            boolean shouldCreateFog,
             float partialTick
     ) {
         if (fogMode != FogRenderer.FogMode.FOG_TERRAIN) {

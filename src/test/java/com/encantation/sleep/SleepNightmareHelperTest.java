@@ -5,11 +5,9 @@ import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SleepNightmareHelperTest {
@@ -17,8 +15,7 @@ class SleepNightmareHelperTest {
     void lightAboveThresholdNeverTriggersNightmare() {
         assertEquals(0.0D, SleepNightmareHelper.nightmareChance(15), 1.0E-9D);
         assertEquals(0.0D, SleepNightmareHelper.nightmareChance(14), 1.0E-9D);
-        assertFalse(SleepNightmareHelper.shouldTriggerNightmare(15, 0.0D));
-        assertFalse(SleepNightmareHelper.shouldTriggerNightmare(14, 0.0D));
+        assertTrue(SleepNightmareHelper.maxLightLevelForRoll(0.0D) <= SleepNightmareHelper.NIGHTMARE_LIGHT_THRESHOLD);
     }
 
     @Test
@@ -38,14 +35,14 @@ class SleepNightmareHelperTest {
 
     @Test
     void rollComparisonUsesStrictLessThan() {
-        assertTrue(SleepNightmareHelper.shouldTriggerNightmare(4, 0.4199D));
-        assertFalse(SleepNightmareHelper.shouldTriggerNightmare(4, 0.42D));
-        assertTrue(SleepNightmareHelper.shouldTriggerNightmare(13, 0.1499D));
-        assertFalse(SleepNightmareHelper.shouldTriggerNightmare(13, 0.15D));
+        assertEquals(4, SleepNightmareHelper.maxLightLevelForRoll(0.4199D));
+        assertEquals(3, SleepNightmareHelper.maxLightLevelForRoll(0.42D));
+        assertEquals(13, SleepNightmareHelper.maxLightLevelForRoll(0.1499D));
+        assertEquals(12, SleepNightmareHelper.maxLightLevelForRoll(0.15D));
     }
 
     @Test
-    void maxLightLevelForRollMatchesShouldTriggerNightmareExactly() {
+    void maxLightLevelForRollMatchesNightmareChanceExactly() {
         double[] sampleRolls = new double[16 * 3 + 5];
         int idx = 0;
         sampleRolls[idx++] = 0.0D;
@@ -63,7 +60,8 @@ class SleepNightmareHelperTest {
         for (double roll : sampleRolls) {
             int maxLight = SleepNightmareHelper.maxLightLevelForRoll(roll);
             for (int light = 0; light <= 15; light++) {
-                boolean expected = SleepNightmareHelper.shouldTriggerNightmare(light, roll);
+                double chance = SleepNightmareHelper.nightmareChance(light);
+                boolean expected = chance > 0.0D && roll < chance;
                 boolean actual = maxLight >= 0 && light <= maxLight;
                 assertEquals(expected, actual,
                         "Mismatch for roll=" + roll + ", light=" + light + ", maxLight=" + maxLight);
@@ -75,35 +73,6 @@ class SleepNightmareHelperTest {
     void nightmareCheckRunsBeforeVanillaNightSkipTick() {
         assertTrue(SleepNightmareHelper.NIGHTMARE_CHECK_SLEEP_TICKS > 0);
         assertTrue(SleepNightmareHelper.NIGHTMARE_CHECK_SLEEP_TICKS < 100);
-    }
-
-    @Test
-    void lightScanPositionsCoverOneBlockRadiusAroundTwoBlockBed() {
-        BlockPos head = new BlockPos(10, 64, 20);
-        BlockPos foot = new BlockPos(10, 64, 21);
-
-        List<BlockPos> positions = SleepNightmareHelper.collectLightScanPositions(head, foot);
-
-        // X in [9..11] (3), Z in [19..22] (4), Y in [64..65] (2) => 24 unique positions
-        assertEquals(24, positions.size());
-        assertEquals(24, new HashSet<>(positions).size());
-        assertTrue(positions.contains(head));
-        assertTrue(positions.contains(foot));
-        assertTrue(positions.contains(new BlockPos(9, 64, 19)));
-        assertTrue(positions.contains(new BlockPos(11, 65, 22)));
-        assertFalse(positions.contains(new BlockPos(10, 63, 20)));
-        assertFalse(positions.contains(new BlockPos(8, 64, 20)));
-        assertFalse(positions.contains(new BlockPos(10, 64, 23)));
-    }
-
-    @Test
-    void lightScanPositionsHandleSingleBlockBed() {
-        BlockPos single = new BlockPos(0, 70, 0);
-        List<BlockPos> positions = SleepNightmareHelper.collectLightScanPositions(single, null);
-
-        // 3 x 3 x 2 = 18 unique positions
-        assertEquals(18, positions.size());
-        assertEquals(18, new HashSet<>(positions).size());
     }
 
     @Test

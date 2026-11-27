@@ -50,10 +50,6 @@ public final class DailyWeatherSavedData extends SavedData {
     DailyWeatherSavedData() {
     }
 
-    public static SavedData.Factory<DailyWeatherSavedData> factory() {
-        return FACTORY;
-    }
-
     public static DailyWeatherSavedData get(ServerLevel overworld) {
         if (overworld.dimension() != Level.OVERWORLD) {
             throw new IllegalArgumentException(

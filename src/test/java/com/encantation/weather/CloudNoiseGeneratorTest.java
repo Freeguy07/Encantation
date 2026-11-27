@@ -7,19 +7,35 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CloudNoiseGeneratorTest {
+    private static boolean isOccupied(CloudNoiseSettings settings, int cellX, int cellZ, double timeSlice) {
+        double coverage = settings.coverage();
+        if (coverage <= CloudNoiseSettings.MIN_COVERAGE) {
+            return false;
+        }
+        if (coverage >= CloudNoiseSettings.MAX_COVERAGE) {
+            return true;
+        }
+        return CloudNoiseGenerator.sampleNormalized(settings, cellX, cellZ, timeSlice)
+                >= CloudNoiseGenerator.coverageToThreshold(coverage);
+    }
+
     @Test
     void zeroAndMaxCoverageHoldForAllNoiseTypes() {
+        int radius = 10;
+        int span = radius * 2 + 3;
+        boolean[] grid = new boolean[span * span];
         for (CloudNoiseType type : CloudNoiseType.values()) {
             CloudNoiseSettings empty = CloudNoiseSettings.DEFAULT.withType(type).withCoverage(CloudNoiseSettings.MIN_COVERAGE);
             CloudNoiseSettings full = CloudNoiseSettings.DEFAULT.withType(type).withCoverage(CloudNoiseSettings.MAX_COVERAGE);
 
-            for (int z = -10; z <= 10; z++) {
-                for (int x = -10; x <= 10; x++) {
-                    assertFalse(CloudNoiseGenerator.isCloudOccupied(empty, x, z, 0.0D),
-                            "Coverage 0.0 should always be empty for " + type);
-                    assertTrue(CloudNoiseGenerator.isCloudOccupied(full, x, z, 0.0D),
-                            "Coverage 2.0 should always be occupied for " + type);
-                }
+            CloudNoiseGenerator.fillOccupancyGrid(empty, 0, 0, radius, 0.0D, grid);
+            for (boolean cell : grid) {
+                assertFalse(cell, "Coverage 0.0 should always be empty for " + type);
+            }
+
+            CloudNoiseGenerator.fillOccupancyGrid(full, 0, 0, radius, 0.0D, grid);
+            for (boolean cell : grid) {
+                assertTrue(cell, "Coverage 2.0 should always be occupied for " + type);
             }
         }
     }
@@ -28,13 +44,14 @@ class CloudNoiseGeneratorTest {
     void midCoverageProducesBalancedPartialSkyForAllNoiseTypes() {
         for (CloudNoiseType type : CloudNoiseType.values()) {
             CloudNoiseSettings settings = CloudNoiseSettings.DEFAULT.withType(type).withCoverage(0.5D);
+            double threshold = CloudNoiseGenerator.coverageToThreshold(settings.coverage());
             int occupied = 0;
             int total = 0;
             for (int z = -32; z < 32; z++) {
                 for (int x = -32; x < 32; x++) {
                     double val = CloudNoiseGenerator.sampleNormalized(settings, x, z, 0.0D);
                     assertTrue(val >= 0.0D && val <= 1.0D, "Sample out of [0, 1] for " + type + ": " + val);
-                    if (CloudNoiseGenerator.isCloudOccupied(settings, x, z, 0.0D)) {
+                    if (val >= threshold) {
                         occupied++;
                     }
                     total++;
@@ -56,7 +73,7 @@ class CloudNoiseGeneratorTest {
                 int occupied = 0;
                 for (int z = -24; z < 24; z++) {
                     for (int x = -24; x < 24; x++) {
-                        if (CloudNoiseGenerator.isCloudOccupied(settings, x, z, 0.0D)) {
+                        if (isOccupied(settings, x, z, 0.0D)) {
                             occupied++;
                         }
                     }
@@ -81,8 +98,7 @@ class CloudNoiseGeneratorTest {
                 double a1 = CloudNoiseGenerator.sampleNormalized(seedA, x, z, 0.0D);
                 double a2 = CloudNoiseGenerator.sampleNormalized(seedA, x, z, 0.0D);
                 assertEquals(a1, a2, 1.0E-12D, "Same seed must be deterministic");
-                if (CloudNoiseGenerator.isCloudOccupied(seedA, x, z, 0.0D)
-                        != CloudNoiseGenerator.isCloudOccupied(seedB, x, z, 0.0D)) {
+                if (isOccupied(seedA, x, z, 0.0D) != isOccupied(seedB, x, z, 0.0D)) {
                     differences++;
                 }
             }
@@ -106,7 +122,7 @@ class CloudNoiseGeneratorTest {
             int gz = centerZ - radius - 1 + lz;
             for (int lx = 0; lx < span; lx++) {
                 int gx = centerX - radius - 1 + lx;
-                boolean expected = CloudNoiseGenerator.isCloudOccupied(settings, gx, gz, timeSlice);
+                boolean expected = isOccupied(settings, gx, gz, timeSlice);
                 assertEquals(expected, grid[lz * span + lx],
                         "Batch grid mismatch at (" + gx + ", " + gz + ")");
             }
@@ -119,8 +135,7 @@ class CloudNoiseGeneratorTest {
         int changed = 0;
         for (int z = -20; z < 20; z++) {
             for (int x = -20; x < 20; x++) {
-                if (CloudNoiseGenerator.isCloudOccupied(settings, x, z, 0.0D)
-                        != CloudNoiseGenerator.isCloudOccupied(settings, x, z, 1.2D)) {
+                if (isOccupied(settings, x, z, 0.0D) != isOccupied(settings, x, z, 1.2D)) {
                     changed++;
                 }
             }
@@ -131,7 +146,6 @@ class CloudNoiseGeneratorTest {
     @Test
     void vanillaPresetMimicsVanillaCloudsTextureCharacteristics() {
         CloudNoiseSettings vanilla = CloudNoiseSettings.Preset.VANILLA.settingsPreservingSeed(0L);
-        assertEquals(CloudNoiseSettings.Preset.VANILLA, CloudNoiseSettings.Preset.byName("vanilla"));
         assertEquals(CloudNoiseSettings.Preset.VANILLA, CloudNoiseSettings.Preset.match(vanilla));
         assertEquals(CloudNoiseSettings.Preset.VANILLA, CloudNoiseSettings.Preset.match(vanilla.withSeed(98765L)));
 
@@ -139,7 +153,7 @@ class CloudNoiseGeneratorTest {
         int occupied = 0;
         for (int z = 0; z < size; z++) {
             for (int x = 0; x < size; x++) {
-                if (CloudNoiseGenerator.isCloudOccupied(vanilla, x, z, 0.0D)) {
+                if (isOccupied(vanilla, x, z, 0.0D)) {
                     occupied++;
                 }
             }
@@ -200,11 +214,5 @@ class CloudNoiseGeneratorTest {
                 centerZ = nextZ;
             }
         }
-    }
-
-    @Test
-    void unknownNoiseTypeNameFallsBackToDefaultType() {
-        assertEquals(CloudNoiseSettings.DEFAULT_TYPE, CloudNoiseType.byName("nonexistent_type"));
-        assertEquals(CloudNoiseSettings.DEFAULT_TYPE, CloudNoiseType.byName(null));
     }
 }

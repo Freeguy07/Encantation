@@ -31,9 +31,6 @@ public final class WaterLightFogMath {
     private WaterLightFogMath() {
     }
 
-    public record Rgb(float r, float g, float b) {
-    }
-
     /**
      * Combines raw sky light ({@code 0..15}), continuous sky brightness multiplier ({@code 0..1},
      * factoring in time of day, weather, and moon phase), block light ({@code 0..15}), and optional
@@ -104,54 +101,8 @@ public final class WaterLightFogMath {
     }
 
     /**
-     * Applies light-level-based desaturation (toward Rec. 601 luminance) and darkening to an RGB fog color.
-     */
-    public static Rgb applyLightTint(
-            float r,
-            float g,
-            float b,
-            double lightLevel,
-            double brightLightLevel,
-            double darkLightLevel,
-            double maxDesaturation,
-            double minBrightness
-    ) {
-        double t = darknessFactor(lightLevel, brightLightLevel, darkLightLevel);
-        if (t <= 0.0D) {
-            return new Rgb(clamp01f(r), clamp01f(g), clamp01f(b));
-        }
-
-        double desat = clamp01(t * clamp01(maxDesaturation));
-        double brightness = lerp(t, 1.0D, clamp01(minBrightness));
-
-        double cr = clamp01(r);
-        double cg = clamp01(g);
-        double cb = clamp01(b);
-        double luma = 0.299D * cr + 0.587D * cg + 0.114D * cb;
-
-        double outR = lerp(desat, cr, luma) * brightness;
-        double outG = lerp(desat, cg, luma) * brightness;
-        double outB = lerp(desat, cb, luma) * brightness;
-        return new Rgb(clamp01f(outR), clamp01f(outG), clamp01f(outB));
-    }
-
-    public static Rgb applyLightTint(float r, float g, float b, double lightLevel, WaterLightFogSettings settings) {
-        if (settings == null || !settings.enabled()) {
-            return new Rgb(clamp01f(r), clamp01f(g), clamp01f(b));
-        }
-        return applyLightTint(
-                r, g, b,
-                lightLevel,
-                settings.brightLightLevel(),
-                settings.darkLightLevel(),
-                settings.maxDesaturation(),
-                settings.minBrightness()
-        );
-    }
-
-    /**
-     * Zero-allocation variant of {@link #applyLightTint} for hot render-frame hooks.
-     * Writes the resulting RGB channels into {@code outRgb[0..2]}.
+     * Applies light-level-based desaturation (toward Rec. 601 luminance) and darkening to an RGB
+     * fog color without allocating, writing the resulting RGB channels into {@code outRgb[0..2]}.
      */
     public static void applyLightTintInto(
             float r,

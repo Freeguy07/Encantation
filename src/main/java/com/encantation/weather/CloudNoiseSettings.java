@@ -3,7 +3,6 @@ package com.encantation.weather;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
-import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
 public record CloudNoiseSettings(
@@ -144,53 +143,40 @@ public record CloudNoiseSettings(
 
     public enum Preset {
         VANILLA(
-                "vanilla",
                 "encantation.cloud_noise.preset.vanilla",
                 new CloudNoiseSettings(CloudNoiseType.VANILLA, 24.0D, 0.40D, 4, 0.65D, 2.1D, 1.0D, 1.0D, 0.0D, 0.0D, 0L)
         ),
         SCATTERED(
-                "scattered",
                 "encantation.cloud_noise.preset.scattered",
                 new CloudNoiseSettings(CloudNoiseType.SIMPLEX, 18.0D, 0.30D, 3, 0.45D, 2.0D, 1.0D, 1.0D, 0.15D, 0.0D, 0L)
         ),
         OVERCAST(
-                "overcast",
                 "encantation.cloud_noise.preset.overcast",
                 new CloudNoiseSettings(CloudNoiseType.PERLIN, 30.0D, 0.90D, 4, 0.55D, 2.0D, 1.0D, 1.0D, 0.20D, 0.0D, 0L)
         ),
         STREAKS(
-                "streaks",
                 "encantation.cloud_noise.preset.streaks",
                 new CloudNoiseSettings(CloudNoiseType.RIDGED, 34.0D, 0.45D, 3, 0.50D, 2.1D, 2.8D, 0.7D, 0.35D, 0.0D, 0L)
         ),
         STORM_FRONT(
-                "storm",
                 "encantation.cloud_noise.preset.storm",
                 new CloudNoiseSettings(CloudNoiseType.RIDGED, 40.0D, 1.00D, 4, 0.60D, 2.2D, 1.6D, 1.0D, 0.55D, 0.15D, 0L)
         ),
         PUFFY(
-                "puffy",
                 "encantation.cloud_noise.preset.puffy",
                 new CloudNoiseSettings(CloudNoiseType.BILLOW, 20.0D, 0.50D, 3, 0.45D, 2.0D, 1.0D, 1.0D, 0.0D, 0.0D, 0L)
         ),
         CELLULAR(
-                "cellular",
                 "encantation.cloud_noise.preset.cellular",
                 new CloudNoiseSettings(CloudNoiseType.CELLULAR, 16.0D, 0.45D, 2, 0.40D, 2.0D, 1.0D, 1.0D, 0.15D, 0.0D, 0L)
         );
 
-        private final String serializedName;
         private final String translationKey;
         private final CloudNoiseSettings settings;
 
-        Preset(String serializedName, String translationKey, CloudNoiseSettings settings) {
-            this.serializedName = serializedName;
+        Preset(String translationKey, CloudNoiseSettings settings) {
             this.translationKey = translationKey;
             this.settings = settings;
-        }
-
-        public String serializedName() {
-            return this.serializedName;
         }
 
         public Component displayName() {
@@ -225,22 +211,6 @@ public record CloudNoiseSettings(
         public static Preset match(CloudNoiseSettings settings) {
             for (Preset preset : values()) {
                 if (preset.matchesIgnoringSeed(settings)) {
-                    return preset;
-                }
-            }
-            return null;
-        }
-
-        public static Preset byName(String name) {
-            if (name == null) {
-                return null;
-            }
-            String normalized = name.trim().toLowerCase(Locale.ROOT);
-            if ("vanilla_like".equals(normalized)) {
-                return VANILLA;
-            }
-            for (Preset preset : values()) {
-                if (preset.serializedName.equals(normalized) || preset.name().toLowerCase(Locale.ROOT).equals(normalized)) {
                     return preset;
                 }
             }

@@ -1,6 +1,5 @@
 package com.encantation.mixin;
 
-import com.encantation.bloodmoon.BloodMoonHelper;
 import com.encantation.bloodmoon.BloodMoonManager;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -18,10 +17,6 @@ public abstract class LocalMobCapCalculatorMobCountsMixin {
             )
     )
     private int encantation$doubleLocalMonsterCapOnBloodMoon(MobCategory category, Operation<Integer> original) {
-        int max = original.call(category);
-        if (BloodMoonManager.isSpawningUnderBloodMoon() && !category.isFriendly()) {
-            return max * BloodMoonHelper.BLOOD_MOON_SPAWN_MULTIPLIER;
-        }
-        return max;
+        return BloodMoonManager.scaleMobCap(category, original.call(category));
     }
 }

@@ -1,13 +1,5 @@
 package com.encantation.sleep;
 
-import net.minecraft.core.BlockPos;
-import org.jetbrains.annotations.Nullable;
-
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
-
 public final class SleepNightmareHelper {
     public static final int LIGHT_SCAN_RADIUS = 1;
     public static final int NIGHTMARE_LIGHT_THRESHOLD = 13;
@@ -59,14 +51,9 @@ public final class SleepNightmareHelper {
         return CHANCE_BY_LIGHT[lowestLightLevel];
     }
 
-    public static boolean shouldTriggerNightmare(int lowestLightLevel, double randomRoll) {
-        double chance = nightmareChance(lowestLightLevel);
-        return chance > 0.0D && randomRoll < chance;
-    }
-
     /**
      * Returns the highest light level {@code L} in {@code [0, 13]} such that
-     * {@code shouldTriggerNightmare(L, randomRoll)} is {@code true}, or {@code -1}
+     * {@code randomRoll < nightmareChance(L)} is {@code true}, or {@code -1}
      * if no light level can trigger a nightmare for this roll.
      * <p>
      * Because {@link #nightmareChance(int)} is monotonically non-increasing in light level,
@@ -83,8 +70,6 @@ public final class SleepNightmareHelper {
         int est = NIGHTMARE_LIGHT_THRESHOLD - (int) ((randomRoll - BASE_NIGHTMARE_CHANCE) / CHANCE_PER_MISSING_LIGHT) - 1;
         if (est < 0) {
             est = 0;
-        } else if (est > NIGHTMARE_LIGHT_THRESHOLD) {
-            est = NIGHTMARE_LIGHT_THRESHOLD;
         }
         while (est < NIGHTMARE_LIGHT_THRESHOLD && randomRoll < CHANCE_BY_LIGHT[est + 1]) {
             est++;
@@ -93,64 +78,5 @@ public final class SleepNightmareHelper {
             est--;
         }
         return est;
-    }
-
-    /**
-     * Collects all unique block positions in a 1-block radius (horizontal dx/dz in [-1, 1],
-     * vertical dy in [0, 1]) around the bed's head block and optional connected foot block.
-     */
-    public static List<BlockPos> collectLightScanPositions(BlockPos headPos, @Nullable BlockPos footPos) {
-        if (footPos == null || footPos.equals(headPos)) {
-            List<BlockPos> positions = new ArrayList<>(18);
-            for (int dy = 0; dy <= LIGHT_SCAN_RADIUS; dy++) {
-                for (int dx = -LIGHT_SCAN_RADIUS; dx <= LIGHT_SCAN_RADIUS; dx++) {
-                    for (int dz = -LIGHT_SCAN_RADIUS; dz <= LIGHT_SCAN_RADIUS; dz++) {
-                        positions.add(headPos.offset(dx, dy, dz));
-                    }
-                }
-            }
-            return positions;
-        }
-
-        if (isAdjacentHorizontalBed(headPos, footPos)) {
-            int minX = Math.min(headPos.getX(), footPos.getX()) - LIGHT_SCAN_RADIUS;
-            int maxX = Math.max(headPos.getX(), footPos.getX()) + LIGHT_SCAN_RADIUS;
-            int minZ = Math.min(headPos.getZ(), footPos.getZ()) - LIGHT_SCAN_RADIUS;
-            int maxZ = Math.max(headPos.getZ(), footPos.getZ()) + LIGHT_SCAN_RADIUS;
-            int baseY = headPos.getY();
-            List<BlockPos> positions = new ArrayList<>(24);
-            for (int y = baseY; y <= baseY + LIGHT_SCAN_RADIUS; y++) {
-                for (int x = minX; x <= maxX; x++) {
-                    for (int z = minZ; z <= maxZ; z++) {
-                        positions.add(new BlockPos(x, y, z));
-                    }
-                }
-            }
-            return positions;
-        }
-
-        Set<BlockPos> positions = new LinkedHashSet<>();
-        addRadiusAround(positions, headPos);
-        addRadiusAround(positions, footPos);
-        return new ArrayList<>(positions);
-    }
-
-    static boolean isAdjacentHorizontalBed(BlockPos headPos, @Nullable BlockPos footPos) {
-        if (footPos == null || headPos.getY() != footPos.getY()) {
-            return false;
-        }
-        int dx = Math.abs(headPos.getX() - footPos.getX());
-        int dz = Math.abs(headPos.getZ() - footPos.getZ());
-        return dx + dz == 1;
-    }
-
-    private static void addRadiusAround(Set<BlockPos> out, BlockPos origin) {
-        for (int dy = 0; dy <= LIGHT_SCAN_RADIUS; dy++) {
-            for (int dx = -LIGHT_SCAN_RADIUS; dx <= LIGHT_SCAN_RADIUS; dx++) {
-                for (int dz = -LIGHT_SCAN_RADIUS; dz <= LIGHT_SCAN_RADIUS; dz++) {
-                    out.add(origin.offset(dx, dy, dz));
-                }
-            }
-        }
     }
 }

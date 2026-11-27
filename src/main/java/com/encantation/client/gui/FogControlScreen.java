@@ -77,10 +77,6 @@ public final class FogControlScreen extends Screen {
     private Component cachedStatusLine = Component.empty();
     private final Component dragHint = Component.translatable("encantation.gui.fog_control.drag_hint");
 
-    public FogControlScreen() {
-        this(null);
-    }
-
     public FogControlScreen(@Nullable Screen parent) {
         super(Component.translatable("encantation.gui.fog_control.title"));
         this.parent = parent;
@@ -173,7 +169,7 @@ public final class FogControlScreen extends Screen {
         this.addRenderableWidget(Button.builder(
                         Component.translatable("encantation.gui.fog_control.reset"),
                         button -> {
-                            FogControlManager.resetToDefaults(false);
+                            FogControlManager.resetToDefaults();
                             rebuildControls();
                             refreshStatusLine();
                         })

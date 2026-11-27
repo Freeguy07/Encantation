@@ -21,7 +21,6 @@ public final class GammaHelper {
     public static final double BASELINE_DISPLAY_GAMMA = 2.2D;
     public static final double MAX_DISPLAY_GAMMA = 2.8D;
 
-    private static final double NEUTRAL_EPSILON = 1.0e-4D;
     private static final float[] EXPONENT_LUT = buildExponentLut();
 
     private GammaHelper() {
@@ -30,9 +29,7 @@ public final class GammaHelper {
     private static float[] buildExponentLut() {
         float[] lut = new float[MAX_SLIDER - MIN_SLIDER + 1];
         for (int slider = MIN_SLIDER; slider <= MAX_SLIDER; slider++) {
-            double t = (double) (slider - MIN_SLIDER) / (double) (MAX_SLIDER - MIN_SLIDER);
-            double displayGamma = MIN_DISPLAY_GAMMA + t * (MAX_DISPLAY_GAMMA - MIN_DISPLAY_GAMMA);
-            lut[slider - MIN_SLIDER] = (float) (BASELINE_DISPLAY_GAMMA / displayGamma);
+            lut[slider - MIN_SLIDER] = (float) (BASELINE_DISPLAY_GAMMA / sliderToDisplayGamma(slider));
         }
         return lut;
     }
@@ -62,46 +59,11 @@ public final class GammaHelper {
     }
 
     /**
-     * Converts slider value {@code [0..100]} to the relative gamma factor ({@code displayGamma / 2.2}).
-     */
-    public static double sliderToRelativeGamma(int slider) {
-        return sliderToDisplayGamma(slider) / BASELINE_DISPLAY_GAMMA;
-    }
-
-    /**
-     * Computes the exact shader power exponent {@code 2.2 / displayGamma}.
-     */
-    public static double sliderToExponent(int slider) {
-        return BASELINE_DISPLAY_GAMMA / sliderToDisplayGamma(slider);
-    }
-
-    /**
      * Returns the precomputed {@code float} shader power exponent {@code 2.2 / displayGamma}
      * from a static lookup table without runtime division.
      */
     public static float sliderToExponentFloat(int slider) {
         return EXPONENT_LUT[clampSlider(slider) - MIN_SLIDER];
-    }
-
-    public static boolean isNeutralRelativeGamma(double relativeGamma) {
-        return Math.abs(relativeGamma - 1.0D) < NEUTRAL_EPSILON;
-    }
-
-    /**
-     * Pure CPU reference implementation matching {@code gamma_blit.fsh}.
-     */
-    public static float applyGamma(float channel, int slider) {
-        float clamped = Math.max(0.0F, Math.min(1.0F, channel));
-        if (isNeutralSlider(slider)) {
-            return clamped;
-        }
-        if (clamped <= 0.0F) {
-            return 0.0F;
-        }
-        if (clamped >= 1.0F) {
-            return 1.0F;
-        }
-        return (float) Math.pow(clamped, sliderToExponent(slider));
     }
 
     public static String formatSliderValue(int slider) {

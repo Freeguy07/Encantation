@@ -31,7 +31,6 @@ public final class EndFlashManager {
     private static final ArrayList<EndFlashSoundInstance> ACTIVE_SOUNDS = new ArrayList<>(4);
     private static final Vector3f SCRATCH_DIR = new Vector3f();
     private static final Matrix4f SCRATCH_ROT = new Matrix4f();
-    private static final Vector3f SCRATCH_ZENITH = new Vector3f();
     private static final Vector4f SCRATCH_COL = new Vector4f();
 
     @Nullable
@@ -298,7 +297,7 @@ public final class EndFlashManager {
         }
         Minecraft minecraft = Minecraft.getInstance();
         boolean hideFlashes = minecraft.options != null && minecraft.options.hideLightningFlash().get();
-        return EndFlashMath.worldLightIntensity(raw, false, hideFlashes);
+        return EndFlashMath.worldLightIntensity(raw, hideFlashes);
     }
 
     public static float getClientSkyFlashIntensity(@Nullable ClientLevel level, float partialTick) {
@@ -309,7 +308,7 @@ public final class EndFlashManager {
         if (raw <= 0.0F) {
             return 0.0F;
         }
-        return EndFlashMath.skySourceIntensity(raw, false);
+        return EndFlashMath.skySourceIntensity(raw);
     }
 
     public static float getClientSkySourceScale(@Nullable ClientLevel level) {
@@ -317,14 +316,6 @@ public final class EndFlashManager {
             return 0.0F;
         }
         return 1.0F;
-    }
-
-    public static float getXAngle() {
-        return STATE.getXAngle();
-    }
-
-    public static float getYAngle() {
-        return STATE.getYAngle();
     }
 
     /**
@@ -377,7 +368,8 @@ public final class EndFlashManager {
     }
 
     private static void playDirectionalRumble(ClientLevel level, Camera camera, EndFlashState.FlashSlot slot) {
-        if (slot.isStarBound() && CelestialStarRenderer.computeEndCelestialRotation(level, 1.0F, SCRATCH_ROT, SCRATCH_ZENITH)) {
+        if (slot.isStarBound()) {
+            CelestialStarRenderer.computeEndCelestialRotation(level, 1.0F, SCRATCH_ROT);
             SCRATCH_DIR.set(slot.getUx(), slot.getUy(), slot.getUz());
             SCRATCH_ROT.transformDirection(SCRATCH_DIR);
         } else {

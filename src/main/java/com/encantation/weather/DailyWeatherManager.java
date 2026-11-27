@@ -87,10 +87,6 @@ public final class DailyWeatherManager {
         );
     }
 
-    public static WeatherType rollNextWeather(WeatherType previousDay, RandomSource random) {
-        return WeatherScheduler.roll(previousDay, currentWeights(), random);
-    }
-
     public static void tickWeather(ServerLevel overworld, ServerLevelData levelData) {
         long dayTime = overworld.getDayTime();
         long currentDay = getDayIndex(dayTime);
@@ -170,12 +166,13 @@ public final class DailyWeatherManager {
         long currentDay = getDayIndex(dayTime);
         long untilDayTime = dayTime + duration;
         DailyWeatherSavedData data = DailyWeatherSavedData.get(overworld);
-        if (isActiveFor(overworld)) {
+        boolean active = isActiveFor(overworld);
+        if (active) {
             syncScheduleIfNeeded(overworld, data, currentDay);
-            data.setOverride(weather, untilDayTime);
+        }
+        data.setOverride(weather, untilDayTime);
+        if (active) {
             data.markWeatherApplied(weather, untilDayTime);
-        } else {
-            data.setOverride(weather, untilDayTime);
         }
         data.setActiveWeather(weather);
         broadcastWeatherCloudIfChanged(overworld, data);
@@ -438,9 +435,7 @@ public final class DailyWeatherManager {
             WeatherScheduler.Weights weights
     ) {
         Map.Entry<Long, WeatherType> lastEntry = data.getLastScheduledEntry();
-        if (lastEntry == null) {
-            ensureToday(data, currentDay, currentLevelWeather);
-        } else if (currentDay > lastEntry.getKey()) {
+        if (currentDay > lastEntry.getKey()) {
             fastForward(data, lastEntry, currentDay, random, weights);
         } else {
             data.pruneBefore(currentDay);
@@ -507,9 +502,7 @@ public final class DailyWeatherManager {
         } else {
             view = data.copySchedule();
             Map.Entry<Long, WeatherType> lastEntry = view.lastEntry();
-            if (lastEntry == null) {
-                view.put(currentDay, currentLevelWeather);
-            } else if (currentDay > lastEntry.getKey()) {
+            if (currentDay > lastEntry.getKey()) {
                 previewRandom = RandomSource.create(previewSeed);
                 WeatherType rolled = rollForward(lastEntry.getValue(), currentDay - lastEntry.getKey(), weights, previewRandom);
                 view.clear();

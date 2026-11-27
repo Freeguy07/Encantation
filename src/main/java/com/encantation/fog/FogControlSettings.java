@@ -96,29 +96,6 @@ public record FogControlSettings(
             DEFAULT_END_REMOVE_BOSS_FOG
     );
 
-    public FogControlSettings(
-            boolean enabled,
-            DimensionFogSettings terrain,
-            boolean weatherMultipliersEnabled,
-            Map<FogCondition, FogMultiplier> conditionMultipliers,
-            TimeOfDayFogSettings timeOfDay,
-            WaterFogSettings water,
-            DimensionFogSettings nether,
-            DimensionFogSettings end
-    ) {
-        this(
-                enabled,
-                terrain,
-                weatherMultipliersEnabled,
-                conditionMultipliers,
-                timeOfDay,
-                water,
-                nether,
-                end,
-                DEFAULT_END_REMOVE_BOSS_FOG
-        );
-    }
-
     public FogControlSettings {
         terrain = terrain != null ? terrain : DEFAULT_TERRAIN;
         conditionMultipliers = normalizeMultipliers(conditionMultipliers);

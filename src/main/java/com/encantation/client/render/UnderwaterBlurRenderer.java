@@ -42,8 +42,7 @@ public final class UnderwaterBlurRenderer {
 
     private static volatile boolean blurEnabled = EncantationConfig.getLocalUnderwaterBlurOverlayEnabled();
     private static volatile boolean fisheyeEnabled = EncantationConfig.getLocalUnderwaterFisheyeOverlayEnabled();
-    private static volatile boolean pendingScratchRelease;
-    private static volatile boolean pendingStateReset;
+    private static volatile boolean pendingReset;
 
     @Nullable
     private static ShaderInstance shader;
@@ -86,8 +85,7 @@ public final class UnderwaterBlurRenderer {
         blurEnabled = nextBlur;
         fisheyeEnabled = nextFisheye;
         if (!nextBlur && !nextFisheye) {
-            pendingStateReset = true;
-            pendingScratchRelease = true;
+            pendingReset = true;
         }
     }
 
@@ -100,20 +98,13 @@ public final class UnderwaterBlurRenderer {
         resetUniformCache();
     }
 
-    @Nullable
-    public static ShaderInstance getShader() {
-        return shader;
-    }
-
     public static void reset() {
         if (RenderSystem.isOnRenderThread()) {
             resetRenderThreadState();
             destroyScratchTarget();
-            pendingStateReset = false;
-            pendingScratchRelease = false;
+            pendingReset = false;
         } else {
-            pendingStateReset = true;
-            pendingScratchRelease = true;
+            pendingReset = true;
         }
     }
 
@@ -125,12 +116,9 @@ public final class UnderwaterBlurRenderer {
      *         {@code false} if inactive (caller should run standalone gameplay gamma if needed).
      */
     public static boolean applyUnderwaterBlur(Minecraft minecraft, boolean renderLevel) {
-        if (pendingStateReset) {
-            pendingStateReset = false;
+        if (pendingReset) {
+            pendingReset = false;
             resetRenderThreadState();
-        }
-        if (pendingScratchRelease) {
-            pendingScratchRelease = false;
             destroyScratchTarget();
         }
 
@@ -223,9 +211,6 @@ public final class UnderwaterBlurRenderer {
         RenderSystem.assertOnRenderThread();
 
         TextureTarget scratch = ensureScratchTarget(blitWidth, blitHeight);
-        if (scratch == null) {
-            return false;
-        }
 
         GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, mainTarget.frameBufferId);
         GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, scratch.frameBufferId);
@@ -296,8 +281,7 @@ public final class UnderwaterBlurRenderer {
         }
         resetUniformCache();
         resetRenderThreadState();
-        pendingStateReset = false;
-        pendingScratchRelease = false;
+        pendingReset = false;
     }
 
     private static float resolveGameplayGammaExponent(Minecraft minecraft) {
@@ -343,7 +327,6 @@ public final class UnderwaterBlurRenderer {
         return fullscreenTriangleBuffer;
     }
 
-    @Nullable
     private static TextureTarget ensureScratchTarget(int width, int height) {
         if (scratchTarget == null) {
             scratchTarget = new TextureTarget(width, height, false, Minecraft.ON_OSX);

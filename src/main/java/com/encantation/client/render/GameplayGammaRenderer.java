@@ -68,11 +68,6 @@ public final class GameplayGammaRenderer {
         lastUploadedSlider = Integer.MIN_VALUE;
     }
 
-    @Nullable
-    public static ShaderInstance getShader() {
-        return shader;
-    }
-
     public static void applyGameplayGamma(Minecraft minecraft) {
         if (minecraft == null || !(minecraft.options instanceof EncantationGammaOptions gammaOptions)) {
             return;
@@ -113,9 +108,6 @@ public final class GameplayGammaRenderer {
             int blitWidth = mainTarget.viewWidth > 0 ? mainTarget.viewWidth : mainTarget.width;
             int blitHeight = mainTarget.viewHeight > 0 ? mainTarget.viewHeight : mainTarget.height;
             TextureTarget scratch = ensureScratchTarget(blitWidth, blitHeight);
-            if (scratch == null) {
-                return;
-            }
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, mainTarget.frameBufferId);
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, scratch.frameBufferId);
             GlStateManager._glBlitFrameBuffer(
@@ -213,7 +205,6 @@ public final class GameplayGammaRenderer {
         return fullscreenTriangleBuffer;
     }
 
-    @Nullable
     private static TextureTarget ensureScratchTarget(int width, int height) {
         if (scratchTarget == null) {
             scratchTarget = new TextureTarget(width, height, false, Minecraft.ON_OSX);

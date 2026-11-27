@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DailyWeatherManagerTest {
     private static final WeatherScheduler.Weights DEFAULT_WEIGHTS =
-            new WeatherScheduler.Weights(65, 25, 10, 0.7D, 3.0D);
+            new WeatherScheduler.Weights(65, 0.0D, 0.0D, 25, 10, 0.7D, 3.0D);
 
     @Test
     void ensureScheduleInitializesAndExtendsForecastWindow() {

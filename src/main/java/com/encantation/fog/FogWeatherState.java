@@ -15,16 +15,6 @@ public record FogWeatherState(
     public static final double NO_TIME_OF_DAY = -1.0D;
     public static final FogWeatherState CLEAR = new FogWeatherState(0.0D, 0.0D, 0.0D, 0.0D, 0.0D, NO_TIME_OF_DAY);
 
-    public FogWeatherState(
-            double sunny,
-            double cloudy,
-            double rain,
-            double thunder,
-            double bloodMoon
-    ) {
-        this(sunny, cloudy, rain, thunder, bloodMoon, NO_TIME_OF_DAY);
-    }
-
     public FogWeatherState {
         sunny = clamp01(sunny);
         cloudy = clamp01(cloudy);
@@ -38,30 +28,6 @@ public record FogWeatherState(
 
     public boolean hasTimeOfDay() {
         return this.timeOfDayTicks >= 0.0D;
-    }
-
-    public FogWeatherState withTimeOfDay(double timeOfDayTicks) {
-        return new FogWeatherState(
-                this.sunny,
-                this.cloudy,
-                this.rain,
-                this.thunder,
-                this.bloodMoon,
-                timeOfDayTicks
-        );
-    }
-
-    public double intensity(FogCondition condition) {
-        if (condition == null) {
-            return 0.0D;
-        }
-        return switch (condition) {
-            case SUNNY -> this.sunny;
-            case CLOUDY -> this.cloudy;
-            case RAIN -> this.rain;
-            case THUNDER -> this.thunder;
-            case BLOOD_MOON -> this.bloodMoon;
-        };
     }
 
     private static double normalizeTimeOfDay(double ticks) {
