@@ -14,7 +14,8 @@ public abstract class ModestMealsShieldBlockingMixin {
             method = "isBlocking(Lnet/minecraft/world/entity/player/Player;)Z",
             at = @At("RETURN"),
             cancellable = true,
-            remap = false
+            remap = false,
+            require = 0
     )
     private static void encantation$disableForSwordBlocking(Player player, CallbackInfoReturnable<Boolean> cir) {
         if (!cir.getReturnValueZ()

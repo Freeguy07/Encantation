@@ -49,6 +49,14 @@ public final class ModAttachments {
                     .build()
     );
 
+    public static final Supplier<AttachmentType<Long>> MILK_COOLDOWN_UNTIL = ATTACHMENT_TYPES.register(
+            "milk_cooldown_until",
+            () -> AttachmentType.builder(() -> 0L)
+                    .serialize(Codec.LONG, until -> until > 0L)
+                    .sync(ByteBufCodecs.VAR_LONG)
+                    .build()
+    );
+
     private ModAttachments() {
     }
 
