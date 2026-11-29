@@ -1,13 +1,17 @@
 package com.encantation.removal;
 
 import com.encantation.config.EncantationConfig;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.loading.FMLEnvironment;
@@ -29,8 +33,9 @@ import java.util.List;
 
 /**
  * Registers runtime NeoForge and Mod-bus event listeners that enforce the
- * {@code remove_glow_lichen} and {@code remove_phantoms} config toggles across Creative tabs,
- * player and container inventories, world drops/pickups, interactions, bonemeal, and mob spawns.
+ * {@code remove_glow_lichen}, {@code remove_phantoms}, and Smithing Table ({@code rework_anvil})
+ * removal toggles across Creative tabs, player and container inventories, world drops/pickups,
+ * interactions, bonemeal, and mob spawns.
  */
 public final class ContentRemovalEvents {
     private static final int PLAYER_INVENTORY_SCRUB_INTERVAL_TICKS = 10;
@@ -59,13 +64,14 @@ public final class ContentRemovalEvents {
         boolean isClient = FMLEnvironment.dist.isClient();
         boolean removeGlowLichen = EncantationConfig.isRemoveGlowLichenEnabled(isClient);
         boolean removePhantoms = EncantationConfig.isRemovePhantomsEnabled(isClient);
-        if (!removeGlowLichen && !removePhantoms) {
+        boolean removeSmithingTable = EncantationConfig.isAnvilReworkEnabled(isClient);
+        if (!removeGlowLichen && !removePhantoms && !removeSmithingTable) {
             return;
         }
 
         List<ItemStack> parentToRemove = null;
         for (ItemStack stack : event.getParentEntries()) {
-            if (ContentRemovalHelper.isItemRemoved(stack.getItem(), removeGlowLichen, removePhantoms)) {
+            if (ContentRemovalHelper.isItemRemoved(stack.getItem(), removeGlowLichen, removePhantoms, removeSmithingTable)) {
                 if (parentToRemove == null) {
                     parentToRemove = new ArrayList<>(2);
                 }
@@ -80,7 +86,7 @@ public final class ContentRemovalEvents {
 
         List<ItemStack> searchToRemove = null;
         for (ItemStack stack : event.getSearchEntries()) {
-            if (ContentRemovalHelper.isItemRemoved(stack.getItem(), removeGlowLichen, removePhantoms)) {
+            if (ContentRemovalHelper.isItemRemoved(stack.getItem(), removeGlowLichen, removePhantoms, removeSmithingTable)) {
                 if (searchToRemove == null) {
                     searchToRemove = new ArrayList<>(2);
                 }
@@ -113,7 +119,7 @@ public final class ContentRemovalEvents {
         if (player.level().isClientSide()) {
             return;
         }
-        ContentRemovalHelper.scrubContainerMenu(event.getContainer());
+        ContentRemovalHelper.scrubContainerMenu(event.getContainer(), player.getInventory());
         ContentRemovalHelper.scrubPlayerInventory(player);
     }
 
@@ -138,8 +144,8 @@ public final class ContentRemovalEvents {
             }
             return;
         }
-        if (EncantationConfig.getLocalRemovePhantoms()
-                && ContentRemovalHelper.isPhantomEntity(event.getEntity())) {
+        if (ContentRemovalHelper.isPhantomEntity(event.getEntity())
+                && EncantationConfig.getLocalRemovePhantoms()) {
             event.setCanceled(true);
         }
     }
@@ -156,24 +162,47 @@ public final class ContentRemovalEvents {
     }
 
     private static void onSpawnPlacementCheck(MobSpawnEvent.SpawnPlacementCheck event) {
-        if (EncantationConfig.getLocalRemovePhantoms() && event.getEntityType() == EntityType.PHANTOM) {
+        if (event.getEntityType() == EntityType.PHANTOM && EncantationConfig.getLocalRemovePhantoms()) {
             event.setResult(MobSpawnEvent.SpawnPlacementCheck.Result.FAIL);
         }
     }
 
     private static void onFinalizeSpawn(FinalizeSpawnEvent event) {
-        if (EncantationConfig.getLocalRemovePhantoms()
-                && ContentRemovalHelper.isPhantomEntity(event.getEntity())) {
+        if (ContentRemovalHelper.isPhantomEntity(event.getEntity())
+                && EncantationConfig.getLocalRemovePhantoms()) {
             event.setSpawnCancelled(true);
         }
     }
 
     private static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (ContentRemovalHelper.isItemRemoved(event.getItemStack(), event.getLevel().isClientSide())) {
+        boolean isClient = event.getLevel().isClientSide();
+        Player player = event.getEntity();
+        if (ContentRemovalHelper.isItemRemoved(event.getItemStack(), isClient)) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.FAIL);
-            if (!event.getLevel().isClientSide()) {
-                event.getEntity().setItemInHand(event.getHand(), ItemStack.EMPTY);
+            if (!isClient) {
+                player.setItemInHand(event.getHand(), ItemStack.EMPTY);
+            }
+            return;
+        }
+        if (!player.isSpectator()
+                && event.getLevel().getBlockState(event.getPos()).is(Blocks.SMITHING_TABLE)
+                && EncantationConfig.isAnvilReworkEnabled(isClient)) {
+            boolean bypassBlock = player.isSecondaryUseActive()
+                    && (!player.getMainHandItem().isEmpty() || !player.getOffhandItem().isEmpty());
+            if (!bypassBlock) {
+                event.setCanceled(true);
+                event.setCancellationResult(isClient ? InteractionResult.SUCCESS : InteractionResult.CONSUME);
+                if (!isClient) {
+                    BlockState anvilState = Blocks.ANVIL.defaultBlockState()
+                            .setValue(AnvilBlock.FACING, player.getDirection().getClockWise());
+                    event.getLevel().setBlock(event.getPos(), anvilState, 3);
+                    MenuProvider menuProvider = anvilState.getMenuProvider(event.getLevel(), event.getPos());
+                    if (menuProvider != null) {
+                        player.openMenu(menuProvider);
+                    }
+                    player.awardStat(Stats.INTERACT_WITH_ANVIL);
+                }
             }
         }
     }
@@ -189,7 +218,7 @@ public final class ContentRemovalEvents {
     }
 
     private static void onBonemeal(BonemealEvent event) {
-        if (EncantationConfig.getLocalRemoveGlowLichen() && event.getState().is(Blocks.GLOW_LICHEN)) {
+        if (event.getState().is(Blocks.GLOW_LICHEN) && EncantationConfig.getLocalRemoveGlowLichen()) {
             event.setCanceled(true);
         }
     }
