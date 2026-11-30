@@ -1,0 +1,10 @@
+{
+  "music.end": {
+    "sounds": [
+      {
+        "name": "encantation:music/end/tanki_online_moon",
+        "stream": true
+      }
+    ]
+  }
+}
