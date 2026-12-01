@@ -9,7 +9,7 @@
     { "name": "FogColor", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
     { "name": "CloudOffsetXZ", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
     { "name": "CloudRelativeY", "type": "float", "count": 1, "values": [ 0.0 ] },
-    { "name": "CloudThickness", "type": "float", "count": 1, "values": [ 20.0 ] },
+    { "name": "CloudThickness", "type": "float", "count": 1, "values": [ 13.0 ] },
     { "name": "CloudFadeStart", "type": "float", "count": 1, "values": [ 192.0 ] },
     { "name": "CloudFadeEnd", "type": "float", "count": 1, "values": [ 576.0 ] },
     { "name": "VerticalGradientEnabled", "type": "float", "count": 1, "values": [ 1.0 ] },

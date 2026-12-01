@@ -4,11 +4,7 @@ import net.minecraft.network.chat.Component;
 
 public enum CloudNoiseType {
     VANILLA("encantation.cloud_noise.type.vanilla"),
-    PERLIN("encantation.cloud_noise.type.perlin"),
-    SIMPLEX("encantation.cloud_noise.type.simplex"),
-    RIDGED("encantation.cloud_noise.type.ridged"),
-    BILLOW("encantation.cloud_noise.type.billow"),
-    CELLULAR("encantation.cloud_noise.type.cellular");
+    REALISTIC("encantation.cloud_noise.type.realistic");
 
     private final String translationKey;
 

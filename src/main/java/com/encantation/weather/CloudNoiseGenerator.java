@@ -4,8 +4,13 @@ import net.minecraft.util.Mth;
 
 /**
  * Allocation-free 3D procedural noise generator for blocky cloud grids.
- * Supports Perlin, Simplex, Ridged, Billow, and Cellular noise with multi-octave fBm,
- * anisotropic stretching, optional domain warping, and optional time morphing.
+ * Supports two purpose-built cloud formations:
+ * <ul>
+ *     <li>{@link CloudNoiseType#VANILLA}: axis-aligned square/rectangular Chebyshev cells + sharp linear
+ *         lattice value noise + edgy high-frequency fringe noise for classic Minecraft cloud silhouettes.</li>
+ *     <li>{@link CloudNoiseType#REALISTIC}: macro-scaled circular quartic domes (smooth L2 union)
+ *         modulated by broad 3D Simplex envelopes for big, smooth, rounded cumulus clouds.</li>
+ * </ul>
  */
 public final class CloudNoiseGenerator {
     private static final double F3 = 1.0D / 3.0D;
@@ -14,6 +19,17 @@ public final class CloudNoiseGenerator {
     private static final long WARP_SEED_X = 0x517CC1B727220A95L;
     private static final long WARP_SEED_Z = 0x9E3779B97F4A7C15L;
     private static final long OCTAVE_SEED_STEP = 0x94D049BB133111EBL;
+
+    private static final long VANILLA_BLOCK_SEED = 0x6A09E667F3BCC909L;
+    private static final long VANILLA_EDGE_SEED = 0x4CF5AD432745937FL;
+
+    private static final long REALISTIC_WARP_X = 0xBB67AE8584CAA73BL;
+    private static final long REALISTIC_WARP_Z = 0x3C6EF372FE94F82BL;
+    private static final long REALISTIC_BILLOW_SEED = 0xA54FF53A5F1D36F1L;
+    private static final long REALISTIC_PUFF_SEED = 0x510E527FADE682D1L;
+    private static final double REALISTIC_MACRO_FREQ = 0.56D;
+    private static final double REALISTIC_CURL_AMP = 0.10D;
+    private static final double REALISTIC_DOME_3D_SCALE = 1.30D;
 
     // 16-entry padded 3D gradient table (12 cube edges + 4 symmetric regular-tetrahedron repeats)
     // so gradient lookup uses a single '& 15' bitmask instead of 64-bit modulo.
@@ -31,7 +47,8 @@ public final class CloudNoiseGenerator {
 
     /**
      * Maps cloud coverage in {@code [0.0, 2.0]} to a normalized noise threshold in {@code [0.0, 1.0]}
-     * so {@code 0.4} is light/vanilla clear sky, {@code 1.0} is heavy ~85–95% overcast, and {@code 2.0} is 100% solid.
+     * so {@code 0.25} is light/vanilla clear sky, {@code 0.5} is balanced cloudy/rain, {@code 1.0} is
+     * heavy ~85–95% overcast, and {@code 2.0} is 100% solid.
      */
     public static double coverageToThreshold(double coverage) {
         if (coverage <= CloudNoiseSettings.MIN_COVERAGE) {
@@ -75,13 +92,26 @@ public final class CloudNoiseGenerator {
         double threshold = coverageToThreshold(coverage);
         int minX = centerCellX - radius - 1;
         int minZ = centerCellZ - radius - 1;
+        CloudNoiseType type = settings.type();
+        long baseSeed = settings.seed();
+        double invScale = 1.0D / settings.scale();
+        double invScaleX = invScale / settings.stretchX();
+        double invScaleZ = invScale / settings.stretchZ();
+        double warp = settings.warp();
+        int octaves = settings.octaves();
+        double persistence = settings.persistence();
+        double lacunarity = settings.lacunarity();
+        double contrast = type == CloudNoiseType.REALISTIC ? 1.42D : 1.50D;
 
         for (int lz = 0; lz < span; lz++) {
             int gz = minZ + lz;
             int rowOffset = lz * span;
+            double baseSz = (double) gz * invScaleZ;
             for (int lx = 0; lx < span; lx++) {
-                int gx = minX + lx;
-                outGrid[rowOffset + lx] = sampleNormalized(settings, gx, gz, timeSlice) >= threshold;
+                double baseSx = (double) (minX + lx) * invScaleX;
+                outGrid[rowOffset + lx] = sampleNormalizedPrepared(
+                        type, baseSeed, baseSx, baseSz, timeSlice, warp, octaves, persistence, lacunarity, contrast
+                ) >= threshold;
             }
         }
     }
@@ -140,23 +170,44 @@ public final class CloudNoiseGenerator {
         int copyLen = copyEndNew - copyStartNew;
         int copyStartOld = copyStartNew + shiftX;
 
+        CloudNoiseType type = settings.type();
+        long baseSeed = settings.seed();
+        double invScale = 1.0D / settings.scale();
+        double invScaleX = invScale / settings.stretchX();
+        double invScaleZ = invScale / settings.stretchZ();
+        double warp = settings.warp();
+        int octaves = settings.octaves();
+        double persistence = settings.persistence();
+        double lacunarity = settings.lacunarity();
+        double contrast = type == CloudNoiseType.REALISTIC ? 1.42D : 1.50D;
+
         for (int lz = 0; lz < span; lz++) {
             int gz = minZ + lz;
             int rowOffset = lz * span;
             int oldLz = lz + shiftZ;
+            double baseSz = (double) gz * invScaleZ;
             if (oldLz < 0 || oldLz >= span) {
                 for (int lx = 0; lx < span; lx++) {
-                    scratchGrid[rowOffset + lx] = sampleNormalized(settings, minX + lx, gz, timeSlice) >= threshold;
+                    scratchGrid[rowOffset + lx] = sampleNormalizedPrepared(
+                            type, baseSeed, (double) (minX + lx) * invScaleX, baseSz, timeSlice,
+                            warp, octaves, persistence, lacunarity, contrast
+                    ) >= threshold;
                 }
             } else {
                 for (int lx = 0; lx < copyStartNew; lx++) {
-                    scratchGrid[rowOffset + lx] = sampleNormalized(settings, minX + lx, gz, timeSlice) >= threshold;
+                    scratchGrid[rowOffset + lx] = sampleNormalizedPrepared(
+                            type, baseSeed, (double) (minX + lx) * invScaleX, baseSz, timeSlice,
+                            warp, octaves, persistence, lacunarity, contrast
+                    ) >= threshold;
                 }
                 if (copyLen > 0) {
                     System.arraycopy(prevGrid, oldLz * span + copyStartOld, scratchGrid, rowOffset + copyStartNew, copyLen);
                 }
                 for (int lx = copyEndNew; lx < span; lx++) {
-                    scratchGrid[rowOffset + lx] = sampleNormalized(settings, minX + lx, gz, timeSlice) >= threshold;
+                    scratchGrid[rowOffset + lx] = sampleNormalizedPrepared(
+                            type, baseSeed, (double) (minX + lx) * invScaleX, baseSz, timeSlice,
+                            warp, octaves, persistence, lacunarity, contrast
+                    ) >= threshold;
                 }
             }
         }
@@ -167,26 +218,56 @@ public final class CloudNoiseGenerator {
      * Evaluates normalized cloud density in {@code [0.0, 1.0]} for an integer cloud grid cell.
      */
     public static double sampleNormalized(CloudNoiseSettings settings, int cellX, int cellZ, double timeSlice) {
+        CloudNoiseType type = settings.type();
         double invScale = 1.0D / settings.scale();
         double sx = (double) cellX * invScale / settings.stretchX();
         double sz = (double) cellZ * invScale / settings.stretchZ();
-        double st = timeSlice;
-        long baseSeed = settings.seed();
+        double contrast = type == CloudNoiseType.REALISTIC ? 1.42D : 1.50D;
+        return sampleNormalizedPrepared(
+                type,
+                settings.seed(),
+                sx,
+                sz,
+                timeSlice,
+                settings.warp(),
+                settings.octaves(),
+                settings.persistence(),
+                settings.lacunarity(),
+                contrast
+        );
+    }
 
-        double warp = settings.warp();
+    private static double sampleNormalizedPrepared(
+            CloudNoiseType type,
+            long baseSeed,
+            double sx,
+            double sz,
+            double st,
+            double warp,
+            int octaves,
+            double persistence,
+            double lacunarity,
+            double contrast
+    ) {
+        if (type == CloudNoiseType.REALISTIC) {
+            // Broaden macro footprint with subtle organic curl so circular domes stay round, not ribbon-sheared
+            sx *= REALISTIC_MACRO_FREQ;
+            sz *= REALISTIC_MACRO_FREQ;
+            double curlFreq = 0.45D;
+            double curlX = simplex3D(sx * curlFreq, st * 0.35D, sz * curlFreq, baseSeed ^ REALISTIC_WARP_X);
+            double curlZ = simplex3D(sx * curlFreq + 17.3D, st * 0.35D, sz * curlFreq - 23.1D, baseSeed ^ REALISTIC_WARP_Z);
+            sx += curlX * REALISTIC_CURL_AMP;
+            sz += curlZ * REALISTIC_CURL_AMP;
+        }
+
         if (warp > 1.0E-5D) {
             double warpFreq = 0.55D;
-            double wx = perlin3D(sx * warpFreq, st * 0.5D, sz * warpFreq, baseSeed ^ WARP_SEED_X);
-            double wz = perlin3D(sx * warpFreq + 19.3D, st * 0.5D, sz * warpFreq - 11.7D, baseSeed ^ WARP_SEED_Z);
-            double warpAmp = warp * 1.35D;
+            double wx = simplex3D(sx * warpFreq, st * 0.5D, sz * warpFreq, baseSeed ^ WARP_SEED_X);
+            double wz = simplex3D(sx * warpFreq + 19.3D, st * 0.5D, sz * warpFreq - 11.7D, baseSeed ^ WARP_SEED_Z);
+            double warpAmp = warp * 1.25D;
             sx += wx * warpAmp;
             sz += wz * warpAmp;
         }
-
-        int octaves = settings.octaves();
-        double persistence = settings.persistence();
-        double lacunarity = settings.lacunarity();
-        CloudNoiseType type = settings.type();
 
         double sum = 0.0D;
         double amplitude = 1.0D;
@@ -198,43 +279,153 @@ public final class CloudNoiseGenerator {
             double nx = sx * frequency;
             double nz = sz * frequency;
             double nt = st * frequency;
-            double raw = sampleOctaveNormalized(type, nx, nt, nz, octaveSeed);
+            double raw = type == CloudNoiseType.VANILLA
+                    ? sampleVanillaOctave(nx, nt, nz, octaveSeed)
+                    : sampleRealisticOctave(nx, nt, nz, octaveSeed);
             sum += raw * amplitude;
             maxAmplitude += amplitude;
             amplitude *= persistence;
             frequency *= lacunarity;
         }
 
-        return Mth.clamp(sum / maxAmplitude, 0.0D, 1.0D);
+        double avg = sum / maxAmplitude;
+        // Restore contrast after multi-octave averaging so weather coverages span [0, 1] evenly
+        return Mth.clamp((avg - 0.5D) * contrast + 0.5D, 0.0D, 1.0D);
     }
 
-    private static final long VANILLA_DETAIL_SEED = 0x4CF5AD432745937FL;
+    /**
+     * Vanilla-like square, edgy, and noisy cloud octave:
+     * combines axis-aligned Chebyshev (L-infinity) rectangular cells with sharp linear lattice
+     * value noise and crisp high-frequency fringe grit.
+     */
+    private static double sampleVanillaOctave(double x, double y, double z, long seed) {
+        double rect = rectangularChebyshevNormalized(x, y, z, seed);
+        double blocky = linearValue3D(x * 1.35D, y, z * 1.35D, seed ^ VANILLA_BLOCK_SEED);
+        double edgy = linearValue3D(x * 2.90D, y * 1.8D, z * 2.90D, seed ^ VANILLA_EDGE_SEED);
 
-    private static double sampleOctaveNormalized(CloudNoiseType type, double x, double y, double z, long seed) {
-        return switch (type) {
-            case VANILLA -> {
-                double base = perlin3D(x / 1.05D, y, z, seed);
-                double wisp = perlin3D(x * 3.1D, y * 2.0D, z * 3.3D, seed ^ VANILLA_DETAIL_SEED);
-                double combined = base * 0.68D + wisp * 0.32D;
-                yield Mth.clamp(combined * 1.05D + 0.5D, 0.0D, 1.0D);
-            }
-            case PERLIN -> Mth.clamp(perlin3D(x, y, z, seed) * 0.85D + 0.5D, 0.0D, 1.0D);
-            case SIMPLEX -> Mth.clamp(simplex3D(x, y, z, seed) * 0.72D + 0.5D, 0.0D, 1.0D);
-            case RIDGED -> {
-                double ridge = 1.0D - Math.abs(perlin3D(x, y, z, seed));
-                double shaped = ridge * ridge;
-                // Remap typical [0.2, 1.0] ridge distribution cleanly across [0, 1]
-                yield Mth.clamp((shaped - 0.15D) / 0.85D, 0.0D, 1.0D);
-            }
-            case BILLOW -> {
-                double n = Math.abs(perlin3D(x, y, z, seed));
-                yield Mth.clamp(n * 2.5D, 0.0D, 1.0D);
-            }
-            case CELLULAR -> cellularNormalized(x, y, z, seed);
-        };
+        double blockyShaped = Mth.clamp((blocky - 0.5D) * 1.55D + 0.5D, 0.0D, 1.0D);
+        double edgyShaped = Mth.clamp((edgy - 0.5D) * 1.50D + 0.5D, 0.0D, 1.0D);
+
+        return rect * 0.54D + blockyShaped * 0.28D + edgyShaped * 0.18D;
     }
 
-    private static double perlin3D(double x, double y, double z, long seed) {
+    /**
+     * Realistic, smooth, and circular cloud octave:
+     * drives silhouettes primarily with L2-blended circular quartic domes (76%) and modulates regional
+     * cloud clustering with a broad, low-frequency 3D Simplex envelope (24%) so clouds form big,
+     * naturally spaced circular cumulus pillows and scalloped banks.
+     */
+    private static double sampleRealisticOctave(double x, double y, double z, long seed) {
+        double domes = circularDomesNormalized(x, y, z, seed ^ REALISTIC_BILLOW_SEED);
+        double macroSimplex = Mth.clamp(simplex3D(x * 0.70D, y * 0.70D, z * 0.70D, seed) * 0.78D + 0.5D, 0.0D, 1.0D);
+        return domes * 0.76D + macroSimplex * 0.24D;
+    }
+
+    /**
+     * Axis-aligned rectangular Chebyshev (L-infinity) cellular field: isolines are exact horizontal
+     * and vertical rectangles with deterministic per-cell aspect ratios, yielding crisp boxy cloud slabs.
+     */
+    private static double rectangularChebyshevNormalized(double x, double y, double z, long seed) {
+        int ix = fastFloor(x);
+        int iz = fastFloor(z);
+        boolean use3D = Math.abs(y) > 1.0E-9D;
+        int iy = use3D ? fastFloor(y) : 0;
+        int minDy = use3D ? -1 : 0;
+        int maxDy = use3D ? 1 : 0;
+
+        double minMetric = Double.POSITIVE_INFINITY;
+        for (int dz = -1; dz <= 1; dz++) {
+            int cz = iz + dz;
+            for (int dy = minDy; dy <= maxDy; dy++) {
+                int cy = iy + dy;
+                for (int dx = -1; dx <= 1; dx++) {
+                    int cx = ix + dx;
+                    long h = hash64(cx, cy, cz, seed);
+                    double px = (double) cx + 0.15D + 0.70D * hashToUnit(h);
+                    double pz = (double) cz + 0.15D + 0.70D * hashToUnit(h >>> 21);
+
+                    // Deterministic per-cell rectangular aspect ratio (wide E-W or wide N-S)
+                    double aspect = 0.76D + 0.48D * hashToUnit(h >>> 42);
+                    boolean flipAspect = ((h >>> 63) & 1L) != 0L;
+                    double ax = flipAspect ? (1.0D / aspect) : aspect;
+                    double az = flipAspect ? aspect : (1.0D / aspect);
+
+                    double dCheb = Math.max(Math.abs(px - x) * ax, Math.abs(pz - z) * az);
+                    double metric;
+                    if (use3D) {
+                        double py = (double) cy + 0.15D + 0.70D * hashToUnit(hash64(cx, cy, cz, seed ^ VANILLA_EDGE_SEED));
+                        double ddy = py - y;
+                        metric = dCheb * dCheb + ddy * ddy;
+                    } else {
+                        metric = dCheb;
+                    }
+
+                    if (metric < minMetric) {
+                        minMetric = metric;
+                    }
+                }
+            }
+        }
+
+        double minDist = use3D ? Math.sqrt(minMetric) : minMetric;
+        // Map typical Chebyshev F1 range (~0.0 to ~0.85) evenly around 0.5
+        return Mth.clamp(1.0D - minDist * 1.18D, 0.0D, 1.0D);
+    }
+
+    /**
+     * Smooth C1-continuous circular dome field (L2 union of quartic radial puffs):
+     * isolated clouds form exact circles with varied radii and peak heights, while overlapping puffs
+     * coalesce into scalloped, rounded cumulus banks without sharp Voronoi creases or blobby inflation.
+     */
+    private static double circularDomesNormalized(double x, double y, double z, long seed) {
+        int ix = fastFloor(x);
+        int iz = fastFloor(z);
+        boolean use3D = Math.abs(y) > 1.0E-9D;
+        int iy = use3D ? fastFloor(y) : 0;
+        int minDy = use3D ? -1 : 0;
+        int maxDy = use3D ? 1 : 0;
+
+        double sumSq = 0.0D;
+        for (int dz = -1; dz <= 1; dz++) {
+            int cz = iz + dz;
+            for (int dy = minDy; dy <= maxDy; dy++) {
+                int cy = iy + dy;
+                for (int dx = -1; dx <= 1; dx++) {
+                    int cx = ix + dx;
+                    long h = hash64(cx, cy, cz, seed);
+                    long h2 = hash64(cx, cy, cz, seed ^ REALISTIC_PUFF_SEED);
+
+                    // Keep centers within [0.20, 0.80] so every dome with radius <= 1.20 stays inside 3x3
+                    double px = (double) cx + 0.20D + 0.60D * hashToUnit(h);
+                    double pz = (double) cz + 0.20D + 0.60D * hashToUnit(h >>> 21);
+                    double py = use3D ? ((double) cy + 0.20D + 0.60D * hashToUnit(h >>> 42)) : 0.0D;
+
+                    double radius = 0.82D + 0.38D * hashToUnit(h2);
+                    double radiusSq = radius * radius;
+                    double ddx = px - x;
+                    double ddy = py - y;
+                    double ddz = pz - z;
+                    double distSq = ddx * ddx + ddy * ddy + ddz * ddz;
+                    if (distSq < radiusSq) {
+                        double height = 0.35D + 0.65D * hashToUnit(h2 >>> 21);
+                        double falloff = 1.0D - distSq / radiusSq;
+                        double puff = height * falloff * falloff;
+                        sumSq += puff * puff;
+                    }
+                }
+            }
+        }
+
+        double adjustedSumSq = use3D ? (sumSq * REALISTIC_DOME_3D_SCALE) : sumSq;
+        double dome = Math.sqrt(adjustedSumSq);
+        return Mth.clamp((dome - 0.08D) / 0.88D, 0.0D, 1.0D);
+    }
+
+    /**
+     * Sharp trilinear lattice value noise (linear interpolation without smoothstep rounding)
+     * that preserves crisp axis-aligned edges and rectilinear terraces.
+     */
+    private static double linearValue3D(double x, double y, double z, long seed) {
         int x0 = fastFloor(x);
         int y0 = fastFloor(y);
         int z0 = fastFloor(z);
@@ -243,28 +434,29 @@ public final class CloudNoiseGenerator {
         double yf = y - y0;
         double zf = z - z0;
 
-        double u = fade(xf);
-        double v = fade(yf);
-        double w = fade(zf);
+        double v000 = hashToUnit(hash64(x0, y0, z0, seed));
+        double v100 = hashToUnit(hash64(x0 + 1, y0, z0, seed));
+        double v001 = hashToUnit(hash64(x0, y0, z0 + 1, seed));
+        double v101 = hashToUnit(hash64(x0 + 1, y0, z0 + 1, seed));
 
-        double n000 = gradDot(hash(x0, y0, z0, seed), xf, yf, zf);
-        double n100 = gradDot(hash(x0 + 1, y0, z0, seed), xf - 1.0D, yf, zf);
-        double n010 = gradDot(hash(x0, y0 + 1, z0, seed), xf, yf - 1.0D, zf);
-        double n110 = gradDot(hash(x0 + 1, y0 + 1, z0, seed), xf - 1.0D, yf - 1.0D, zf);
-        double n001 = gradDot(hash(x0, y0, z0 + 1, seed), xf, yf, zf - 1.0D);
-        double n101 = gradDot(hash(x0 + 1, y0, z0 + 1, seed), xf - 1.0D, yf, zf - 1.0D);
-        double n011 = gradDot(hash(x0, y0 + 1, z0 + 1, seed), xf, yf - 1.0D, zf - 1.0D);
-        double n111 = gradDot(hash(x0 + 1, y0 + 1, z0 + 1, seed), xf - 1.0D, yf - 1.0D, zf - 1.0D);
+        double nx00 = Mth.lerp(xf, v000, v100);
+        double nx01 = Mth.lerp(xf, v001, v101);
+        double nxy0 = Mth.lerp(zf, nx00, nx01);
 
-        double nx00 = Mth.lerp(u, n000, n100);
-        double nx10 = Mth.lerp(u, n010, n110);
-        double nx01 = Mth.lerp(u, n001, n101);
-        double nx11 = Mth.lerp(u, n011, n111);
+        if (Math.abs(yf) <= 1.0E-9D) {
+            return nxy0;
+        }
 
-        double nxy0 = Mth.lerp(v, nx00, nx10);
-        double nxy1 = Mth.lerp(v, nx01, nx11);
+        double v010 = hashToUnit(hash64(x0, y0 + 1, z0, seed));
+        double v110 = hashToUnit(hash64(x0 + 1, y0 + 1, z0, seed));
+        double v011 = hashToUnit(hash64(x0, y0 + 1, z0 + 1, seed));
+        double v111 = hashToUnit(hash64(x0 + 1, y0 + 1, z0 + 1, seed));
 
-        return Mth.lerp(w, nxy0, nxy1);
+        double nx10 = Mth.lerp(xf, v010, v110);
+        double nx11 = Mth.lerp(xf, v011, v111);
+        double nxy1 = Mth.lerp(zf, nx10, nx11);
+
+        return Mth.lerp(yf, nxy0, nxy1);
     }
 
     private static double simplex3D(double x, double y, double z, long seed) {
@@ -323,46 +515,6 @@ public final class CloudNoiseGenerator {
         }
         t *= t;
         return t * t * gradDot(hash(gi, gj, gk, seed), x, y, z);
-    }
-
-    private static double cellularNormalized(double x, double y, double z, long seed) {
-        int ix = fastFloor(x);
-        int iz = fastFloor(z);
-        boolean use3D = Math.abs(y) > 1.0E-9D;
-        int iy = use3D ? fastFloor(y) : 0;
-        int minDy = use3D ? -1 : 0;
-        int maxDy = use3D ? 1 : 0;
-
-        double minDistSq = Double.POSITIVE_INFINITY;
-        for (int dz = -1; dz <= 1; dz++) {
-            int cz = iz + dz;
-            for (int dy = minDy; dy <= maxDy; dy++) {
-                int cy = iy + dy;
-                for (int dx = -1; dx <= 1; dx++) {
-                    int cx = ix + dx;
-                    long h = hash64(cx, cy, cz, seed);
-                    double px = (double) cx + hashToUnit(h);
-                    double py = use3D ? (double) cy + hashToUnit(h >>> 21) : 0.0D;
-                    double pz = (double) cz + hashToUnit(h >>> 42);
-
-                    double ddx = px - x;
-                    double ddy = py - y;
-                    double ddz = pz - z;
-                    double distSq = ddx * ddx + ddy * ddy + ddz * ddz;
-                    if (distSq < minDistSq) {
-                        minDistSq = distSq;
-                    }
-                }
-            }
-        }
-
-        double dist = Math.sqrt(minDistSq);
-        // Invert F1 so cell centers become puffy clouds; normalize smoothly over [0, 1]
-        return Mth.clamp(1.0D - dist * 0.95D, 0.0D, 1.0D);
-    }
-
-    private static double fade(double t) {
-        return t * t * t * (t * (t * 6.0D - 15.0D) + 10.0D);
     }
 
     private static int fastFloor(double v) {

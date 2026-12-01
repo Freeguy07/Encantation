@@ -28,6 +28,11 @@ public final class CloudNoiseManager {
     private static volatile WeatherType syncedWeather = WeatherType.CLEAR;
     private static volatile double syncedWeatherCoverage = WeatherCloudCoverage.CLEAR_BASE_COVERAGE;
     private static volatile boolean hasServerWeatherSync;
+    @Nullable
+    private static volatile EffectiveSettingsCache effectiveSettingsCache;
+
+    private record EffectiveSettingsCache(CloudNoiseSettings base, double coverage, CloudNoiseSettings effective) {
+    }
 
     private CloudNoiseManager() {
     }
@@ -39,11 +44,11 @@ public final class CloudNoiseManager {
     }
 
     public static void reloadFromConfig() {
-        initializedFromConfig = true;
         liveNoiseEnabled = EncantationConfig.getLocalNoiseCloudsEnabled();
         liveGradientEnabled = EncantationConfig.getLocalGradientCloudsEnabled();
         liveWeatherCoverageEnabled = EncantationConfig.getLocalWeatherCloudCoverageEnabled();
         liveSettings = EncantationConfig.getLocalCloudNoiseSettings();
+        initializedFromConfig = true;
         bumpVersion();
     }
 
@@ -104,7 +109,15 @@ public final class CloudNoiseManager {
         if (Math.abs(effectiveCoverage - base.coverage()) <= 1.0E-6D) {
             return base;
         }
-        return base.withCoverage(effectiveCoverage);
+        EffectiveSettingsCache cached = effectiveSettingsCache;
+        if (cached != null
+                && cached.base == base
+                && Math.abs(cached.coverage - effectiveCoverage) <= 1.0E-6D) {
+            return cached.effective;
+        }
+        CloudNoiseSettings derived = base.withCoverage(effectiveCoverage);
+        effectiveSettingsCache = new EffectiveSettingsCache(base, effectiveCoverage, derived);
+        return derived;
     }
 
     public static long getVersion() {

@@ -41,7 +41,7 @@ import java.util.Optional;
 
 /**
  * Renders blocky 12x12-cell clouds from either infinite procedural 3D noise or {@code clouds.png},
- * supporting both 20-block volumetric gradient clouds and 4-block vanilla-style blocky clouds,
+ * supporting both 13-block volumetric gradient clouds and 4-block vanilla-style blocky clouds,
  * with smooth per-cell shrink/inflate and fade transitions when cloud occupancy changes.
  */
 public final class GradientCloudRenderer implements ResourceManagerReloadListener {
@@ -294,6 +294,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         RenderSystem.depthFunc(org.lwjgl.opengl.GL11.GL_LEQUAL);
         RenderSystem.depthMask(true);
         RenderSystem.disableCull();
+        org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL32.GL_DEPTH_CLAMP);
         RenderSystem.setShaderColor((float) cloudColor.x, (float) cloudColor.y, (float) cloudColor.z, 1.0F);
 
         try {
@@ -347,22 +348,27 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             }
 
             boolean drawHighFirst = GradientCloudMath.drawHighLayerFirst(camY, cloudHeight, highCloudHeight);
-            if (drawHighFirst) {
+            if (GradientCloudMath.shouldCullHighLayerBehindPrimary(drawHighFirst, primaryReady, highReady)) {
+                boolean primaryDepthPrePassed = this.primaryLayer.drawSteadyDepthPrePass(poseStack, projectionMatrix, shader);
+                this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, false);
+                this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, primaryDepthPrePassed);
+            } else if (drawHighFirst) {
                 if (highReady) {
-                    this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy);
+                    this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, false);
                 }
                 if (primaryReady) {
-                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy);
+                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, false);
                 }
             } else {
                 if (primaryReady) {
-                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy);
+                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, false);
                 }
                 if (highReady) {
-                    this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy);
+                    this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, false);
                 }
             }
         } finally {
+            org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL32.GL_DEPTH_CLAMP);
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
             RenderSystem.colorMask(true, true, true, true);
             RenderSystem.depthMask(true);
@@ -555,6 +561,12 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         private double prevEffectiveCoverage = Double.NaN;
         private volatile boolean meshDirty = true;
 
+        @Nullable
+        private CloudNoiseSettings cachedHighSourceSettings;
+        private double cachedHighCoverage = Double.NaN;
+        @Nullable
+        private CloudNoiseSettings cachedHighLayerSettings;
+
         private float offsetX;
         private float offsetZ;
         private float cloudRelativeY;
@@ -571,6 +583,24 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             this.highLayer = highLayer;
             this.textureCellOffsetX = textureCellOffsetX;
             this.textureCellOffsetZ = textureCellOffsetZ;
+        }
+
+        private CloudNoiseSettings resolveLayerNoiseSettings(CloudNoiseSettings baseSettings, double effectiveCoverage) {
+            if (!this.highLayer) {
+                return baseSettings;
+            }
+            if (this.cachedHighLayerSettings != null
+                    && this.cachedHighSourceSettings == baseSettings
+                    && Math.abs(this.cachedHighCoverage - effectiveCoverage) <= 1.0E-6D) {
+                return this.cachedHighLayerSettings;
+            }
+            CloudNoiseSettings derived = baseSettings
+                    .withSeed(GradientCloudMath.highCloudSeed(baseSettings.seed()))
+                    .withCoverage(effectiveCoverage);
+            this.cachedHighSourceSettings = baseSettings;
+            this.cachedHighCoverage = effectiveCoverage;
+            this.cachedHighLayerSettings = derived;
+            return derived;
         }
 
         private void markMeshDirty() {
@@ -613,6 +643,9 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             this.prevDimension = null;
             this.prevEffectiveCoverage = Double.NaN;
             this.prevWeatherCloudless = false;
+            this.cachedHighSourceSettings = null;
+            this.cachedHighCoverage = Double.NaN;
+            this.cachedHighLayerSettings = null;
             this.cellAnimator.reset();
             this.meshDirty = true;
         }
@@ -685,11 +718,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                         && !patternSourceChanged
                         && cellChanged;
                 if (useNoiseClouds && noiseSettings != null) {
-                    CloudNoiseSettings layerSettings = this.highLayer
-                            ? noiseSettings
-                                    .withSeed(GradientCloudMath.highCloudSeed(noiseSettings.seed()))
-                                    .withCoverage(effectiveCoverage)
-                            : noiseSettings;
+                    CloudNoiseSettings layerSettings = resolveLayerNoiseSettings(noiseSettings, effectiveCoverage);
                     if (canShiftIncrementally) {
                         boolean[] next = CloudNoiseGenerator.shiftOccupancyGrid(
                                 layerSettings,
@@ -795,13 +824,45 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             }
         }
 
+        private boolean drawSteadyDepthPrePass(
+                PoseStack poseStack,
+                Matrix4f projectionMatrix,
+                ShaderInstance fallbackShader
+        ) {
+            if (!this.hasSteadyMesh || this.cloudBuffer == null) {
+                return false;
+            }
+
+            poseStack.pushPose();
+            try {
+                poseStack.translate(this.offsetX, this.cloudRelativeY, this.offsetZ);
+                Matrix4f modelViewMatrix = poseStack.last().pose();
+                ShaderInstance depthShader = GameRenderer.getPositionColorShader();
+                RenderSystem.depthMask(true);
+                RenderSystem.disableCull();
+                RenderSystem.colorMask(false, false, false, false);
+                this.cloudBuffer.bind();
+                this.cloudBuffer.drawWithShader(
+                        modelViewMatrix,
+                        projectionMatrix,
+                        depthShader != null ? depthShader : fallbackShader
+                );
+            } finally {
+                VertexBuffer.unbind();
+                RenderSystem.colorMask(true, true, true, true);
+                poseStack.popPose();
+            }
+            return true;
+        }
+
         private void draw(
                 PoseStack poseStack,
                 Matrix4f projectionMatrix,
                 ShaderInstance shader,
                 @Nullable Uniform offsetXZUniform,
                 @Nullable Uniform relYUniform,
-                boolean fancy
+                boolean fancy,
+                boolean skipSteadyDepthPrePass
         ) {
             if (!hasGeometry()) {
                 return;
@@ -822,7 +883,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                     RenderSystem.depthMask(true);
                     RenderSystem.disableCull();
                     this.cloudBuffer.bind();
-                    if (fancy) {
+                    if (fancy && !skipSteadyDepthPrePass) {
                         // Pass 0: Depth-only pre-pass occludes background clouds behind the front cloud's gradient.
                         // Vanilla position_color uses the identical ProjMat * ModelViewMat * vec4(Position, 1.0)
                         // vertex transform while skipping backlight/gradient/dither fragment work.
@@ -882,72 +943,73 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 boolean fancy,
                 boolean useGradientStyle
         ) {
+            if (!this.cellAnimator.hasSteadyCells()) {
+                this.hasSteadyMesh = false;
+                return;
+            }
+
             MeshStyle style = MeshStyle.of(useGradientStyle, this.alphaMultiplier);
             float cellSize = GradientCloudMath.CLOUD_CELL_SIZE;
             int radius = this.activeGridRadius;
             int span = this.activeOccupancySpan;
             int offset = radius + 1;
+            int maxDistSq = (radius + 2) * (radius + 2);
 
             Tesselator tesselator = Tesselator.getInstance();
             BufferBuilder buffer = null;
 
-            // Emit cells in descending Manhattan distance (back-to-front) for clean translucent layering
-            for (int dist = radius * 2; dist >= 0; dist--) {
-                int maxDx = Math.min(radius, dist);
-                for (int dx = -maxDx; dx <= maxDx; dx++) {
-                    int absDz = dist - Math.abs(dx);
-                    if (absDz > radius) {
+            // Row-major iteration maximizes L1 cache locality; Fancy uses a depth pre-pass and Fast is coplanar.
+            for (int dz = -radius; dz <= radius; dz++) {
+                int dzSq = dz * dz;
+                int lz = dz + offset;
+                int rowStart = lz * span;
+                float z0 = dz * cellSize;
+                float z1 = z0 + cellSize;
+                for (int dx = -radius; dx <= radius; dx++) {
+                    if (dx * dx + dzSq > maxDistSq) {
                         continue;
                     }
-                    int dzCount = absDz == 0 ? 1 : 2;
-                    for (int s = 0; s < dzCount; s++) {
-                        int dz = s == 0 ? absDz : -absDz;
-                        int lx = dx + offset;
-                        int lz = dz + offset;
-                        int idx = lz * span + lx;
-                        if (!steadyGrid[idx]) {
-                            continue;
-                        }
-
-                        boolean northOccupied = steadyGrid[idx - span];
-                        boolean southOccupied = steadyGrid[idx + span];
-                        boolean westOccupied = steadyGrid[idx - 1];
-                        boolean eastOccupied = steadyGrid[idx + 1];
-
-                        int texRgb = sampleTextureRgb(textureGrid, centerCellX + dx, centerCellZ + dz);
-                        if (buffer == null) {
-                            buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                        }
-
-                        float cellR = FastColor.ARGB32.red(texRgb) / 255.0F;
-                        float cellG = FastColor.ARGB32.green(texRgb) / 255.0F;
-                        float cellB = FastColor.ARGB32.blue(texRgb) / 255.0F;
-
-                        float x0 = dx * cellSize;
-                        float x1 = x0 + cellSize;
-                        float z0 = dz * cellSize;
-                        float z1 = z0 + cellSize;
-
-                        if (!fancy) {
-                            emitQuad(buffer,
-                                    x0, 0.0F, z0,
-                                    x1, 0.0F, z0,
-                                    x1, 0.0F, z1,
-                                    x0, 0.0F, z1,
-                                    cellR * style.shadeTop(),
-                                    cellG * style.shadeTop(),
-                                    cellB * style.shadeTop(),
-                                    style.alpha());
-                            continue;
-                        }
-
-                        emitBoxFaces(buffer,
-                                x0, 0.0F, z0,
-                                x1, style.thickness(), z1,
-                                !northOccupied, !southOccupied, !westOccupied, !eastOccupied,
-                                cellR, cellG, cellB, style.alpha(),
-                                style.shadeTop(), style.shadeBottom(), style.shadeNorthSouth(), style.shadeWestEast());
+                    int idx = rowStart + (dx + offset);
+                    if (!steadyGrid[idx]) {
+                        continue;
                     }
+
+                    boolean northOccupied = steadyGrid[idx - span];
+                    boolean southOccupied = steadyGrid[idx + span];
+                    boolean westOccupied = steadyGrid[idx - 1];
+                    boolean eastOccupied = steadyGrid[idx + 1];
+
+                    int texRgb = sampleTextureRgb(textureGrid, centerCellX + dx, centerCellZ + dz);
+                    if (buffer == null) {
+                        buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+                    }
+
+                    float cellR = FastColor.ARGB32.red(texRgb) / 255.0F;
+                    float cellG = FastColor.ARGB32.green(texRgb) / 255.0F;
+                    float cellB = FastColor.ARGB32.blue(texRgb) / 255.0F;
+
+                    float x0 = dx * cellSize;
+                    float x1 = x0 + cellSize;
+
+                    if (!fancy) {
+                        emitQuad(buffer,
+                                x0, 0.0F, z0,
+                                x1, 0.0F, z0,
+                                x1, 0.0F, z1,
+                                x0, 0.0F, z1,
+                                cellR * style.shadeTop(),
+                                cellG * style.shadeTop(),
+                                cellB * style.shadeTop(),
+                                style.alpha());
+                        continue;
+                    }
+
+                    emitBoxFaces(buffer,
+                            x0, 0.0F, z0,
+                            x1, style.thickness(), z1,
+                            !northOccupied, !southOccupied, !westOccupied, !eastOccupied,
+                            cellR, cellG, cellB, style.alpha(),
+                            style.shadeTop(), style.shadeBottom(), style.shadeNorthSouth(), style.shadeWestEast());
                 }
             }
 
@@ -978,89 +1040,73 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             int radius = this.activeGridRadius;
             int span = this.activeOccupancySpan;
             int offset = radius + 1;
-
-            int minDx = this.cellAnimator.getRenderMinDx();
-            int maxDxBound = this.cellAnimator.getRenderMaxDx();
-            int minDz = this.cellAnimator.getRenderMinDz();
-            int maxDzBound = this.cellAnimator.getRenderMaxDz();
-            int minDist = this.cellAnimator.getRenderMinDist();
-            int maxDist = this.cellAnimator.getRenderMaxDist();
+            int maxDistSq = (radius + 2) * (radius + 2);
+            int activeCount = this.cellAnimator.getActiveCount();
 
             Tesselator tesselator = Tesselator.getInstance();
             BufferBuilder buffer = null;
 
-            for (int dist = maxDist; dist >= minDist; dist--) {
-                int distLimit = Math.min(radius, dist);
-                int dxStart = Math.max(-distLimit, minDx);
-                int dxEnd = Math.min(distLimit, maxDxBound);
-                for (int dx = dxStart; dx <= dxEnd; dx++) {
-                    int absDz = dist - Math.abs(dx);
-                    if (absDz > radius) {
-                        continue;
-                    }
-                    int dzCount = absDz == 0 ? 1 : 2;
-                    for (int s = 0; s < dzCount; s++) {
-                        int dz = s == 0 ? absDz : -absDz;
-                        if (dz < minDz || dz > maxDzBound) {
-                            continue;
-                        }
-                        int lx = dx + offset;
-                        int lz = dz + offset;
-                        int idx = lz * span + lx;
-                        if (this.cellAnimator.isSteady(idx)) {
-                            continue;
-                        }
-                        float progress = this.cellAnimator.getProgress(idx);
-                        if (progress <= 1.0E-4F) {
-                            continue;
-                        }
-
-                        int texRgb = sampleTextureRgb(textureGrid, centerCellX + dx, centerCellZ + dz);
-                        if (buffer == null) {
-                            buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                        }
-
-                        float cellR = FastColor.ARGB32.red(texRgb) / 255.0F;
-                        float cellG = FastColor.ARGB32.green(texRgb) / 255.0F;
-                        float cellB = FastColor.ARGB32.blue(texRgb) / 255.0F;
-                        float cellAlpha = style.alpha() * CloudCellAnimator.fadeAlpha(progress);
-
-                        float scaleXZ = CloudCellAnimator.horizontalScale(progress);
-                        float halfXZ = cellSize * 0.5F * scaleXZ;
-                        float cx = dx * cellSize + cellSize * 0.5F;
-                        float cz = dz * cellSize + cellSize * 0.5F;
-                        float x0 = cx - halfXZ;
-                        float x1 = cx + halfXZ;
-                        float z0 = cz - halfXZ;
-                        float z1 = cz + halfXZ;
-
-                        if (!fancy) {
-                            emitQuad(buffer,
-                                    x0, 0.0F, z0,
-                                    x1, 0.0F, z0,
-                                    x1, 0.0F, z1,
-                                    x0, 0.0F, z1,
-                                    cellR * style.shadeTop(),
-                                    cellG * style.shadeTop(),
-                                    cellB * style.shadeTop(),
-                                    cellAlpha);
-                            continue;
-                        }
-
-                        float scaleY = CloudCellAnimator.verticalScale(progress);
-                        float cy = style.thickness() * 0.5F;
-                        float halfY = cy * scaleY;
-                        float y0 = cy - halfY;
-                        float y1 = cy + halfY;
-
-                        emitBoxFaces(buffer,
-                                x0, y0, z0,
-                                x1, y1, z1,
-                                true, true, true, true,
-                                cellR, cellG, cellB, cellAlpha,
-                                style.shadeTop(), style.shadeBottom(), style.shadeNorthSouth(), style.shadeWestEast());
-                    }
+            for (int i = 0; i < activeCount; i++) {
+                int idx = this.cellAnimator.getActiveIndex(i);
+                if (this.cellAnimator.isSteady(idx)) {
+                    continue;
                 }
+                float progress = this.cellAnimator.getProgress(idx);
+                if (progress <= 1.0E-4F) {
+                    continue;
+                }
+                int lz = idx / span;
+                int lx = idx - lz * span;
+                int dx = lx - offset;
+                int dz = lz - offset;
+                if (dx < -radius || dx > radius || dz < -radius || dz > radius || dx * dx + dz * dz > maxDistSq) {
+                    continue;
+                }
+
+                int texRgb = sampleTextureRgb(textureGrid, centerCellX + dx, centerCellZ + dz);
+                if (buffer == null) {
+                    buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+                }
+
+                float cellR = FastColor.ARGB32.red(texRgb) / 255.0F;
+                float cellG = FastColor.ARGB32.green(texRgb) / 255.0F;
+                float cellB = FastColor.ARGB32.blue(texRgb) / 255.0F;
+                float cellAlpha = style.alpha() * CloudCellAnimator.fadeAlpha(progress);
+
+                float scaleXZ = CloudCellAnimator.horizontalScale(progress);
+                float halfXZ = cellSize * 0.5F * scaleXZ;
+                float cx = dx * cellSize + cellSize * 0.5F;
+                float cz = dz * cellSize + cellSize * 0.5F;
+                float x0 = cx - halfXZ;
+                float x1 = cx + halfXZ;
+                float z0 = cz - halfXZ;
+                float z1 = cz + halfXZ;
+
+                if (!fancy) {
+                    emitQuad(buffer,
+                            x0, 0.0F, z0,
+                            x1, 0.0F, z0,
+                            x1, 0.0F, z1,
+                            x0, 0.0F, z1,
+                            cellR * style.shadeTop(),
+                            cellG * style.shadeTop(),
+                            cellB * style.shadeTop(),
+                            cellAlpha);
+                    continue;
+                }
+
+                float scaleY = CloudCellAnimator.verticalScale(progress);
+                float cy = style.thickness() * 0.5F;
+                float halfY = cy * scaleY;
+                float y0 = cy - halfY;
+                float y1 = cy + halfY;
+
+                emitBoxFaces(buffer,
+                        x0, y0, z0,
+                        x1, y1, z1,
+                        true, true, true, true,
+                        cellR, cellG, cellB, cellAlpha,
+                        style.shadeTop(), style.shadeBottom(), style.shadeNorthSouth(), style.shadeWestEast());
             }
 
             if (buffer == null) {

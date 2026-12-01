@@ -27,6 +27,7 @@ public final class CloudCellAnimator {
     private int centerCellX;
     private int centerCellZ;
     private int activeCount;
+    private int steadyCount;
     private boolean steadySetChanged;
 
     // Tight bounds (in centered cell offsets dx, dz in [-radius, radius]) of renderable animating cells
@@ -52,6 +53,7 @@ public final class CloudCellAnimator {
     public void reset() {
         this.initialized = false;
         this.activeCount = 0;
+        this.steadyCount = 0;
         clearRenderBounds();
         this.steadySetChanged = true;
     }
@@ -71,33 +73,56 @@ public final class CloudCellAnimator {
         int shiftZ = cellZ - this.centerCellZ;
 
         if (!this.initialized || snapImmediately || Math.abs(shiftX) >= this.span || Math.abs(shiftZ) >= this.span) {
+            int steadyTotal = 0;
             for (int i = 0; i < len; i++) {
                 boolean occ = newTarget[i];
                 this.target[i] = occ;
                 this.progress[i] = occ ? 1.0F : 0.0F;
                 this.steady[i] = occ;
+                if (occ) {
+                    steadyTotal++;
+                }
             }
             this.centerCellX = cellX;
             this.centerCellZ = cellZ;
             this.initialized = true;
             this.activeCount = 0;
+            this.steadyCount = steadyTotal;
             clearRenderBounds();
             this.steadySetChanged = true;
             return;
         }
 
         if (shiftX != 0 || shiftZ != 0) {
+            int copyStartNew = Math.max(0, -shiftX);
+            int copyEndNew = Math.min(this.span, this.span - shiftX);
+            int copyLen = copyEndNew - copyStartNew;
+            int copyStartOld = copyStartNew + shiftX;
+
             for (int lz = 0; lz < this.span; lz++) {
                 int oldLz = lz + shiftZ;
                 int rowStart = lz * this.span;
-                boolean zInBounds = oldLz >= 0 && oldLz < this.span;
-                int oldRowStart = oldLz * this.span;
-                for (int lx = 0; lx < this.span; lx++) {
-                    int idx = rowStart + lx;
-                    int oldLx = lx + shiftX;
-                    if (zInBounds && oldLx >= 0 && oldLx < this.span) {
-                        this.scratchProgress[idx] = this.progress[oldRowStart + oldLx];
-                    } else {
+                if (oldLz < 0 || oldLz >= this.span) {
+                    for (int lx = 0; lx < this.span; lx++) {
+                        int idx = rowStart + lx;
+                        this.scratchProgress[idx] = newTarget[idx] ? 1.0F : 0.0F;
+                    }
+                } else {
+                    for (int lx = 0; lx < copyStartNew; lx++) {
+                        int idx = rowStart + lx;
+                        this.scratchProgress[idx] = newTarget[idx] ? 1.0F : 0.0F;
+                    }
+                    if (copyLen > 0) {
+                        System.arraycopy(
+                                this.progress,
+                                oldLz * this.span + copyStartOld,
+                                this.scratchProgress,
+                                rowStart + copyStartNew,
+                                copyLen
+                        );
+                    }
+                    for (int lx = copyEndNew; lx < this.span; lx++) {
+                        int idx = rowStart + lx;
                         this.scratchProgress[idx] = newTarget[idx] ? 1.0F : 0.0F;
                     }
                 }
@@ -113,6 +138,7 @@ public final class CloudCellAnimator {
 
         clearRenderBounds();
         int count = 0;
+        int steadyTotal = 0;
         for (int lz = 0; lz < this.span; lz++) {
             int rowStart = lz * this.span;
             int dz = lz - this.offset;
@@ -123,6 +149,9 @@ public final class CloudCellAnimator {
                 this.target[idx] = occ;
                 float p = this.progress[idx];
                 boolean nowSteady = occ && p >= 1.0F;
+                if (nowSteady) {
+                    steadyTotal++;
+                }
                 if (this.steady[idx] != nowSteady) {
                     this.steady[idx] = nowSteady;
                     this.steadySetChanged = true;
@@ -140,6 +169,7 @@ public final class CloudCellAnimator {
             }
         }
         this.activeCount = count;
+        this.steadyCount = steadyTotal;
     }
 
     /**
@@ -185,6 +215,7 @@ public final class CloudCellAnimator {
             boolean nowSteady = occ && p >= 1.0F;
             if (this.steady[idx] != nowSteady) {
                 this.steady[idx] = nowSteady;
+                this.steadyCount += nowSteady ? 1 : -1;
                 this.steadySetChanged = true;
             }
             if (p != goal) {
@@ -203,6 +234,10 @@ public final class CloudCellAnimator {
         return this.steady;
     }
 
+    public boolean hasSteadyCells() {
+        return this.steadyCount > 0;
+    }
+
     public float getProgress(int index) {
         return this.progress[index];
     }
@@ -213,6 +248,14 @@ public final class CloudCellAnimator {
 
     public boolean hasAnimatingCells() {
         return this.activeCount > 0;
+    }
+
+    public int getActiveCount() {
+        return this.activeCount;
+    }
+
+    public int getActiveIndex(int i) {
+        return this.activeIndices[i];
     }
 
     public boolean hasRenderableAnimatingCells() {

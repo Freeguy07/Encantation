@@ -18,11 +18,11 @@ public record CloudNoiseSettings(
         double morphSpeed,
         long seed
 ) {
-    public static final CloudNoiseType DEFAULT_TYPE = CloudNoiseType.CELLULAR;
+    public static final CloudNoiseType DEFAULT_TYPE = CloudNoiseType.VANILLA;
 
     public static final double MIN_SCALE = 4.0D;
     public static final double MAX_SCALE = 128.0D;
-    public static final double DEFAULT_SCALE = 10.0D;
+    public static final double DEFAULT_SCALE = 11.0D;
 
     public static final double MIN_COVERAGE = 0.0D;
     public static final double MAX_COVERAGE = 2.0D;
@@ -30,15 +30,15 @@ public record CloudNoiseSettings(
 
     public static final int MIN_OCTAVES = 1;
     public static final int MAX_OCTAVES = 6;
-    public static final int DEFAULT_OCTAVES = 2;
+    public static final int DEFAULT_OCTAVES = 3;
 
     public static final double MIN_PERSISTENCE = 0.1D;
     public static final double MAX_PERSISTENCE = 1.0D;
-    public static final double DEFAULT_PERSISTENCE = 0.70D;
+    public static final double DEFAULT_PERSISTENCE = 0.60D;
 
     public static final double MIN_LACUNARITY = 1.2D;
     public static final double MAX_LACUNARITY = 4.0D;
-    public static final double DEFAULT_LACUNARITY = 2.10D;
+    public static final double DEFAULT_LACUNARITY = 2.00D;
 
     public static final double MIN_STRETCH = 0.25D;
     public static final double MAX_STRETCH = 4.0D;
@@ -144,31 +144,11 @@ public record CloudNoiseSettings(
     public enum Preset {
         VANILLA(
                 "encantation.cloud_noise.preset.vanilla",
-                new CloudNoiseSettings(CloudNoiseType.VANILLA, 24.0D, 0.40D, 4, 0.65D, 2.1D, 1.0D, 1.0D, 0.0D, 0.0D, 0L)
+                new CloudNoiseSettings(CloudNoiseType.VANILLA, DEFAULT_SCALE, DEFAULT_COVERAGE, DEFAULT_OCTAVES, DEFAULT_PERSISTENCE, DEFAULT_LACUNARITY, DEFAULT_STRETCH_X, DEFAULT_STRETCH_Z, DEFAULT_WARP, DEFAULT_MORPH_SPEED, 0L)
         ),
-        SCATTERED(
-                "encantation.cloud_noise.preset.scattered",
-                new CloudNoiseSettings(CloudNoiseType.SIMPLEX, 18.0D, 0.30D, 3, 0.45D, 2.0D, 1.0D, 1.0D, 0.15D, 0.0D, 0L)
-        ),
-        OVERCAST(
-                "encantation.cloud_noise.preset.overcast",
-                new CloudNoiseSettings(CloudNoiseType.PERLIN, 30.0D, 0.90D, 4, 0.55D, 2.0D, 1.0D, 1.0D, 0.20D, 0.0D, 0L)
-        ),
-        STREAKS(
-                "encantation.cloud_noise.preset.streaks",
-                new CloudNoiseSettings(CloudNoiseType.RIDGED, 34.0D, 0.45D, 3, 0.50D, 2.1D, 2.8D, 0.7D, 0.35D, 0.0D, 0L)
-        ),
-        STORM_FRONT(
-                "encantation.cloud_noise.preset.storm",
-                new CloudNoiseSettings(CloudNoiseType.RIDGED, 40.0D, 1.00D, 4, 0.60D, 2.2D, 1.6D, 1.0D, 0.55D, 0.15D, 0L)
-        ),
-        PUFFY(
-                "encantation.cloud_noise.preset.puffy",
-                new CloudNoiseSettings(CloudNoiseType.BILLOW, 20.0D, 0.50D, 3, 0.45D, 2.0D, 1.0D, 1.0D, 0.0D, 0.0D, 0L)
-        ),
-        CELLULAR(
-                "encantation.cloud_noise.preset.cellular",
-                new CloudNoiseSettings(CloudNoiseType.CELLULAR, 16.0D, 0.45D, 2, 0.40D, 2.0D, 1.0D, 1.0D, 0.15D, 0.0D, 0L)
+        REALISTIC(
+                "encantation.cloud_noise.preset.realistic",
+                new CloudNoiseSettings(CloudNoiseType.REALISTIC, 28.0D, DEFAULT_COVERAGE, 3, 0.34D, 2.00D, 1.0D, 1.0D, 0.0D, 0.0D, 0L)
         );
 
         private final String translationKey;
@@ -187,14 +167,22 @@ public record CloudNoiseSettings(
             return this.settings.withSeed(seed);
         }
 
+        public CloudNoiseSettings settingsPreservingSeedAndCoverage(long seed, double coverage) {
+            return this.settings.withSeed(seed).withCoverage(coverage);
+        }
+
         public boolean matchesIgnoringSeed(CloudNoiseSettings other) {
+            return matchesStyleIgnoringSeedAndCoverage(other)
+                    && approxEqual(this.settings.coverage, other.coverage);
+        }
+
+        public boolean matchesStyleIgnoringSeedAndCoverage(CloudNoiseSettings other) {
             if (other == null) {
                 return false;
             }
             return this.settings.type == other.type
                     && this.settings.octaves == other.octaves
                     && approxEqual(this.settings.scale, other.scale)
-                    && approxEqual(this.settings.coverage, other.coverage)
                     && approxEqual(this.settings.persistence, other.persistence)
                     && approxEqual(this.settings.lacunarity, other.lacunarity)
                     && approxEqual(this.settings.stretchX, other.stretchX)
@@ -210,7 +198,7 @@ public record CloudNoiseSettings(
 
         public static Preset match(CloudNoiseSettings settings) {
             for (Preset preset : values()) {
-                if (preset.matchesIgnoringSeed(settings)) {
+                if (preset.matchesStyleIgnoringSeedAndCoverage(settings)) {
                     return preset;
                 }
             }

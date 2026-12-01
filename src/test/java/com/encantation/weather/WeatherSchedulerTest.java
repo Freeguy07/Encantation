@@ -13,15 +13,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WeatherSchedulerTest {
     private static final WeatherScheduler.Weights DEFAULT_WEIGHTS =
-            new WeatherScheduler.Weights(65, 30, 15, 25, 10, 0.7D, 3.0D);
+            new WeatherScheduler.Weights(50, 50, 25, 15, 5, 0.5D, 3.0D);
 
     @Test
     void configDefaultsMatchExpectedWeights() {
-        assertEquals(65, EncantationConfig.getLocalWeatherClearWeight());
-        assertEquals(30, EncantationConfig.getLocalWeatherSunnyWeight());
-        assertEquals(15, EncantationConfig.getLocalWeatherCloudyWeight());
-        assertEquals(25, EncantationConfig.getLocalWeatherRainWeight());
-        assertEquals(10, EncantationConfig.getLocalWeatherThunderWeight());
+        assertEquals(50, EncantationConfig.getLocalWeatherClearWeight());
+        assertEquals(50, EncantationConfig.getLocalWeatherSunnyWeight());
+        assertEquals(25, EncantationConfig.getLocalWeatherCloudyWeight());
+        assertEquals(15, EncantationConfig.getLocalWeatherRainWeight());
+        assertEquals(5, EncantationConfig.getLocalWeatherThunderWeight());
+        assertEquals(0.5D, EncantationConfig.getLocalRainAfterRainWeightMultiplier(), 1.0E-9D);
     }
 
     @Test
@@ -113,13 +114,13 @@ class WeatherSchedulerTest {
         int samples = 50_000;
         Map<WeatherType, Integer> counts = sampleDistribution(WeatherType.CLEAR, DEFAULT_WEIGHTS, 101L, samples);
 
-        // 65 / 30 / 15 / 25 / 10 -> total 145
+        // 50 / 50 / 25 / 15 / 5 -> total 145
         double total = 145.0D;
-        assertRatioWithin(counts.get(WeatherType.CLEAR), samples, 65.0D / total, 0.015D);
-        assertRatioWithin(counts.get(WeatherType.SUNNY), samples, 30.0D / total, 0.015D);
-        assertRatioWithin(counts.get(WeatherType.CLOUDY), samples, 15.0D / total, 0.015D);
-        assertRatioWithin(counts.get(WeatherType.RAIN), samples, 25.0D / total, 0.015D);
-        assertRatioWithin(counts.get(WeatherType.THUNDER), samples, 10.0D / total, 0.015D);
+        assertRatioWithin(counts.get(WeatherType.CLEAR), samples, 50.0D / total, 0.015D);
+        assertRatioWithin(counts.get(WeatherType.SUNNY), samples, 50.0D / total, 0.015D);
+        assertRatioWithin(counts.get(WeatherType.CLOUDY), samples, 25.0D / total, 0.015D);
+        assertRatioWithin(counts.get(WeatherType.RAIN), samples, 15.0D / total, 0.015D);
+        assertRatioWithin(counts.get(WeatherType.THUNDER), samples, 5.0D / total, 0.015D);
     }
 
     @Test
@@ -127,13 +128,13 @@ class WeatherSchedulerTest {
         int samples = 50_000;
         Map<WeatherType, Integer> counts = sampleDistribution(WeatherType.RAIN, DEFAULT_WEIGHTS, 202L, samples);
 
-        // 65 / 30 / 15 / (25 * 0.7 = 17.5) / (10 * 3.0 = 30) -> total 157.5
-        double total = 157.5D;
-        assertRatioWithin(counts.get(WeatherType.CLEAR), samples, 65.0D / total, 0.015D);
-        assertRatioWithin(counts.get(WeatherType.SUNNY), samples, 30.0D / total, 0.015D);
-        assertRatioWithin(counts.get(WeatherType.CLOUDY), samples, 15.0D / total, 0.015D);
-        assertRatioWithin(counts.get(WeatherType.RAIN), samples, 17.5D / total, 0.015D);
-        assertRatioWithin(counts.get(WeatherType.THUNDER), samples, 30.0D / total, 0.015D);
+        // 50 / 50 / 25 / (15 * 0.5 = 7.5) / (5 * 3.0 = 15) -> total 147.5
+        double total = 147.5D;
+        assertRatioWithin(counts.get(WeatherType.CLEAR), samples, 50.0D / total, 0.015D);
+        assertRatioWithin(counts.get(WeatherType.SUNNY), samples, 50.0D / total, 0.015D);
+        assertRatioWithin(counts.get(WeatherType.CLOUDY), samples, 25.0D / total, 0.015D);
+        assertRatioWithin(counts.get(WeatherType.RAIN), samples, 7.5D / total, 0.015D);
+        assertRatioWithin(counts.get(WeatherType.THUNDER), samples, 15.0D / total, 0.015D);
     }
 
     private static Map<WeatherType, Integer> sampleDistribution(

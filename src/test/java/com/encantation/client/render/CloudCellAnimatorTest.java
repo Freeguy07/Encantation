@@ -228,10 +228,19 @@ class CloudCellAnimatorTest {
         // Stepping partway keeps bounds valid; completing animation clears bounds
         assertTrue(animator.step(0.1F));
         assertTrue(animator.hasRenderableAnimatingCells());
+        assertEquals(2, animator.getActiveCount());
+        assertFalse(animator.hasSteadyCells());
         for (int i = 0; i < 60; i++) {
             animator.step(0.05F);
         }
         assertFalse(animator.hasAnimatingCells());
         assertFalse(animator.hasRenderableAnimatingCells());
+        assertEquals(0, animator.getActiveCount());
+        assertTrue(animator.hasSteadyCells());
+
+        // Shifting diagonally preserves steady count and snaps entering borders cleanly
+        boolean[] allEmpty = new boolean[span * span];
+        animator.syncTarget(-1, 2, allEmpty, false);
+        assertFalse(animator.hasSteadyCells());
     }
 }

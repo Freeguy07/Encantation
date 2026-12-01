@@ -175,13 +175,12 @@ public final class CloudNoiseScreen extends Screen {
         this.presetButton = this.addRenderableWidget(Button.builder(
                         presetButtonLabel(effectiveSettings),
                         button -> {
-                            CloudNoiseSettings current = CloudNoiseManager.getEffectiveSettings(
-                                    this.minecraft != null ? this.minecraft.level : null
-                            );
+                            CloudNoiseSettings current = CloudNoiseManager.getSettings();
                             CloudNoiseSettings.Preset matched = CloudNoiseSettings.Preset.match(current);
                             CloudNoiseSettings.Preset next = matched != null ? matched.next() : CloudNoiseSettings.Preset.VANILLA;
-                            CloudNoiseManager.setLiveWeatherCoverageEnabled(false);
-                            CloudNoiseManager.setLiveSettings(next.settingsPreservingSeed(current.seed()));
+                            CloudNoiseManager.setLiveSettings(
+                                    next.settingsPreservingSeedAndCoverage(current.seed(), current.coverage())
+                            );
                             syncControlStates();
                         })
                 .bounds(rightHalfX, y, HALF_WIDTH, buttonH)

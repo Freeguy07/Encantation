@@ -28,40 +28,48 @@ void main() {
 
     // Backlight clouds when the sun (golden-yellow) or moon (silver-blue) passes behind them.
     // Keep falloff powers (5.0, 18.0) and weights (0.60, 0.40) in sync with GradientCloudMath.celestialBacklightFactor.
-    float relLen = length(worldRelPos);
-    if (relLen > 0.0001) {
-        vec3 viewDir = worldRelPos / relLen;
-        float sunAlign = dot(viewDir, SunDirection);
-        float moonAlign = -sunAlign;
+    float sunStrength = clamp(SunHighlightStrength, 0.0, 1.0);
+    float moonStrength = clamp(MoonHighlightStrength, 0.0, 1.0);
+    if (sunStrength > 0.0001 || moonStrength > 0.0001) {
+        float relLen = length(worldRelPos);
+        if (relLen > 0.0001) {
+            vec3 viewDir = worldRelPos / relLen;
+            float sunAlign = dot(viewDir, SunDirection);
+            float moonAlign = -sunAlign;
 
-        float sunStrength = clamp(SunHighlightStrength, 0.0, 1.0);
-        float totalGlow = 0.0;
-        if (sunStrength > 0.0001 && sunAlign > 0.0) {
-            float m = min(sunAlign, 1.0);
-            float wide = pow(m, 5.0);
-            float core = pow(m, 18.0);
-            float sunGlow = (wide * 0.60 + core * 0.40) * sunStrength;
-            color.rgb = mix(color.rgb, SunHighlightColor, sunGlow * 0.60);
-            color.rgb += SunHighlightColor * (core * sunStrength * 0.22);
-            totalGlow += sunGlow;
-        }
+            float totalGlow = 0.0;
+            if (sunStrength > 0.0001 && sunAlign > 0.0) {
+                float m = min(sunAlign, 1.0);
+                float m2 = m * m;
+                float m4 = m2 * m2;
+                float wide = m4 * m;
+                float m8 = m4 * m4;
+                float core = m8 * m8 * m2;
+                float sunGlow = (wide * 0.60 + core * 0.40) * sunStrength;
+                color.rgb = mix(color.rgb, SunHighlightColor, sunGlow * 0.60);
+                color.rgb += SunHighlightColor * (core * sunStrength * 0.22);
+                totalGlow += sunGlow;
+            }
 
-        float moonStrength = clamp(MoonHighlightStrength, 0.0, 1.0);
-        if (moonStrength > 0.0001 && moonAlign > 0.0) {
-            float m = min(moonAlign, 1.0);
-            float wide = pow(m, 5.0);
-            float core = pow(m, 18.0);
-            float moonGlow = (wide * 0.60 + core * 0.40) * moonStrength;
-            color.rgb = mix(color.rgb, MoonHighlightColor, moonGlow * 0.62);
-            color.rgb += MoonHighlightColor * (core * moonStrength * 0.12);
-            totalGlow += moonGlow;
-        }
+            if (moonStrength > 0.0001 && moonAlign > 0.0) {
+                float m = min(moonAlign, 1.0);
+                float m2 = m * m;
+                float m4 = m2 * m2;
+                float wide = m4 * m;
+                float m8 = m4 * m4;
+                float core = m8 * m8 * m2;
+                float moonGlow = (wide * 0.60 + core * 0.40) * moonStrength;
+                color.rgb = mix(color.rgb, MoonHighlightColor, moonGlow * 0.62);
+                color.rgb += MoonHighlightColor * (core * moonStrength * 0.12);
+                totalGlow += moonGlow;
+            }
 
-        if (totalGlow > 0.0005) {
-            float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-            color.rgb += dither / 255.0;
+            if (totalGlow > 0.0005) {
+                float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+                color.rgb += dither / 255.0;
+            }
+            color.rgb = clamp(color.rgb, 0.0, 1.0);
         }
-        color.rgb = clamp(color.rgb, 0.0, 1.0);
     }
 
     // Smooth distance alpha fade-out toward the cloud horizon (keep in sync with GradientCloudMath.distanceFadeAlpha)

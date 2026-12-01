@@ -8,14 +8,14 @@ import net.minecraft.util.Mth;
  */
 public final class GradientCloudMath {
     public static final float CLOUD_CELL_SIZE = 12.0F;
-    public static final float CLOUD_THICKNESS = 20.0F;
+    public static final float CLOUD_THICKNESS = 13.0F;
     public static final float VANILLA_CLOUD_THICKNESS = 4.0F;
     public static final int CLOUD_GRID_RADIUS = 48;
     public static final int MIN_CLOUD_GRID_RADIUS = 4;
     public static final int MAX_CLOUD_GRID_RADIUS = 172;
-    public static final float CLOUD_FADE_START_MULTIPLIER = 2.0F;
-    public static final float CLOUD_RENDER_DISTANCE_MULTIPLIER = 2.5F;
-    public static final float CLOUD_FAR_CLIP_SAFE_MULTIPLIER = 3.5F;
+    public static final float CLOUD_FADE_START_MULTIPLIER = 3.2F;
+    public static final float CLOUD_RENDER_DISTANCE_MULTIPLIER = 4.0F;
+    public static final float CLOUD_FAR_CLIP_SAFE_MULTIPLIER = 4.0F;
     public static final float CLOUD_FACE_ALPHA = 0.95F;
     public static final float VANILLA_CLOUD_FACE_ALPHA = 0.8F;
     public static final float GRADIENT_FOG_BLEND = 0.5F;
@@ -55,6 +55,8 @@ public final class GradientCloudMath {
     public static final float BLOOD_MOON_HIGHLIGHT_G = 0.18F;
     public static final float BLOOD_MOON_HIGHLIGHT_B = 0.14F;
     public static final float MOON_HIGHLIGHT_MAX_STRENGTH = 0.70F;
+    public static final float MOON_HIGHLIGHT_MIN_PHASE_FACTOR = 0.05F;
+    public static final float MOON_HIGHLIGHT_PHASE_EXPONENT = 1.35F;
     public static final float CELESTIAL_HORIZON_FADE_MIN_Y = -0.15F;
     public static final float CELESTIAL_HORIZON_FADE_MAX_Y = 0.10F;
     public static final float CELESTIAL_WIDE_FALLOFF_POWER = 5.0F;
@@ -117,6 +119,14 @@ public final class GradientCloudMath {
     }
 
     /**
+     * Returns {@code true} when the primary (bottom) cloud layer should pre-populate the depth
+     * buffer ahead of the high-altitude layer so second-layer clouds are culled behind bottom-layer clouds.
+     */
+    public static boolean shouldCullHighLayerBehindPrimary(boolean drawHighFirst, boolean primaryReady, boolean highReady) {
+        return drawHighFirst && primaryReady && highReady;
+    }
+
+    /**
      * Computes the world-space X component of the unit direction vector toward the sun,
      * matching Minecraft's sky rotation ({@code RY(-90°) * RX(timeOfDay * 360°)} applied to {@code (0, 1, 0)}).
      */
@@ -160,7 +170,18 @@ public final class GradientCloudMath {
     }
 
     /**
-     * Computes overall moon cloud-backlight strength in {@code [0, MOON_HIGHLIGHT_MAX_STRENGTH]}, subtly modulated by moon phase.
+     * Computes the moon-phase highlight multiplier in {@code [MOON_HIGHLIGHT_MIN_PHASE_FACTOR, 1.0]}
+     * using a subtle opposition-weighted curve so Full Moon stays vivid while New Moon is barely noticeable.
+     */
+    public static float moonHighlightPhaseFactor(float moonBrightness) {
+        float clamped = Mth.clamp(moonBrightness, 0.0F, 1.0F);
+        float curved = (float) Math.pow(clamped, MOON_HIGHLIGHT_PHASE_EXPONENT);
+        return MOON_HIGHLIGHT_MIN_PHASE_FACTOR + (1.0F - MOON_HIGHLIGHT_MIN_PHASE_FACTOR) * curved;
+    }
+
+    /**
+     * Computes overall moon cloud-backlight strength in {@code [0, MOON_HIGHLIGHT_MAX_STRENGTH]},
+     * scaled by moon phase via {@link #moonHighlightPhaseFactor(float)}.
      */
     public static float moonHighlightStrength(float timeOfDay, float rainLevel, float moonBrightness, boolean hasNormalSky) {
         if (!hasNormalSky) {
@@ -168,7 +189,7 @@ public final class GradientCloudMath {
         }
         float horizon = celestialHorizonVisibility(-sunDirY(timeOfDay));
         float weather = Mth.clamp(1.0F - rainLevel, 0.0F, 1.0F);
-        float phaseFactor = 0.45F + 0.55F * Mth.clamp(moonBrightness, 0.0F, 1.0F);
+        float phaseFactor = moonHighlightPhaseFactor(moonBrightness);
         return horizon * weather * phaseFactor * MOON_HIGHLIGHT_MAX_STRENGTH;
     }
 
@@ -249,8 +270,8 @@ public final class GradientCloudMath {
     }
 
     /**
-     * Computes the maximum horizontal cloud render distance in blocks ({@code 2.5x} render distance,
-     * keeping clouds solid to {@code 2x} and fading smoothly across the outer {@code 0.5x}).
+     * Computes the maximum horizontal cloud render distance in blocks ({@code 4.0x} render distance,
+     * keeping clouds solid to {@code 3.2x} and fading smoothly across the outer {@code 0.8x}).
      */
     public static float cloudDistanceBlocks(int renderDistanceChunks) {
         return cloudDistanceBlocks(renderDistanceChunks, renderDistanceChunks);
@@ -258,7 +279,7 @@ public final class GradientCloudMath {
 
     /**
      * Computes the maximum horizontal cloud render distance using the client's configured render distance,
-     * clamped safely inside Minecraft's far clip plane ({@code 4x} effective render distance).
+     * bounded by {@code 4x} effective render distance and {@link #MAX_CLOUD_GRID_RADIUS}.
      */
     public static float cloudDistanceBlocks(int clientRenderDistanceChunks, int effectiveRenderDistanceChunks) {
         int clampedClient = Math.max(clientRenderDistanceChunks, 2);
@@ -271,7 +292,7 @@ public final class GradientCloudMath {
 
     /**
      * Computes the distance in blocks where clouds begin smoothly fading toward the horizon
-     * ({@code 2x} render distance, fading out smoothly to {@code 2.5x}).
+     * ({@code 3.2x} render distance, fading out smoothly to {@code 4.0x}).
      */
     public static float cloudFadeStartBlocks(int renderDistanceChunks) {
         return cloudFadeStartBlocks(renderDistanceChunks, renderDistanceChunks);

@@ -25,29 +25,38 @@ class GradientCloudMathTest {
     }
 
     @Test
+    void cloudThicknessIsThirtyFivePercentThinnerThanOriginalTwentyBlocks() {
+        assertEquals(13.0F, GradientCloudMath.CLOUD_THICKNESS, EPS);
+        assertEquals(4.0F, GradientCloudMath.VANILLA_CLOUD_THICKNESS, EPS);
+    }
+
+    @Test
     void verticalFadeWhenFarBelowCloudsFadesBottomOpaqueToTopTransparent() {
+        float thickness = GradientCloudMath.CLOUD_THICKNESS;
         // Player far below clouds (playerRelY >= +40)
-        assertEquals(1.0F, GradientCloudMath.verticalFadeAlpha(0.0F, 80.0F, 20.0F), EPS);
-        assertEquals(0.5F, GradientCloudMath.verticalFadeAlpha(10.0F, 80.0F, 20.0F), EPS);
-        assertEquals(0.0F, GradientCloudMath.verticalFadeAlpha(20.0F, 80.0F, 20.0F), EPS);
+        assertEquals(1.0F, GradientCloudMath.verticalFadeAlpha(0.0F, 80.0F, thickness), EPS);
+        assertEquals(0.5F, GradientCloudMath.verticalFadeAlpha(thickness * 0.5F, 80.0F, thickness), EPS);
+        assertEquals(0.0F, GradientCloudMath.verticalFadeAlpha(thickness, 80.0F, thickness), EPS);
     }
 
     @Test
     void verticalFadeWhenFarAboveCloudsFadesTopOpaqueToBottomTransparent() {
+        float thickness = GradientCloudMath.CLOUD_THICKNESS;
         // Player far above clouds (playerRelY <= -40)
-        assertEquals(0.0F, GradientCloudMath.verticalFadeAlpha(0.0F, -80.0F, 20.0F), EPS);
-        assertEquals(0.5F, GradientCloudMath.verticalFadeAlpha(10.0F, -80.0F, 20.0F), EPS);
-        assertEquals(1.0F, GradientCloudMath.verticalFadeAlpha(20.0F, -80.0F, 20.0F), EPS);
+        assertEquals(0.0F, GradientCloudMath.verticalFadeAlpha(0.0F, -80.0F, thickness), EPS);
+        assertEquals(0.5F, GradientCloudMath.verticalFadeAlpha(thickness * 0.5F, -80.0F, thickness), EPS);
+        assertEquals(1.0F, GradientCloudMath.verticalFadeAlpha(thickness, -80.0F, thickness), EPS);
     }
 
     @Test
     void verticalFadeSoftensTowardSolidWhenCameraIsInsideCloudDeck() {
+        float thickness = GradientCloudMath.CLOUD_THICKNESS;
         // Right at camera level (playerRelY == 0), fadeIntensity == 0 -> full opacity
-        assertEquals(1.0F, GradientCloudMath.verticalFadeAlpha(0.0F, 0.0F, 20.0F), EPS);
-        assertEquals(1.0F, GradientCloudMath.verticalFadeAlpha(20.0F, 0.0F, 20.0F), EPS);
+        assertEquals(1.0F, GradientCloudMath.verticalFadeAlpha(0.0F, 0.0F, thickness), EPS);
+        assertEquals(1.0F, GradientCloudMath.verticalFadeAlpha(thickness, 0.0F, thickness), EPS);
 
         // Halfway through intensity ramp (playerRelY == 20 -> intensity = 0.5, direction = 1.0)
-        assertEquals(0.5F, GradientCloudMath.verticalFadeAlpha(20.0F, 20.0F, 20.0F), EPS);
+        assertEquals(0.5F, GradientCloudMath.verticalFadeAlpha(thickness, 20.0F, thickness), EPS);
     }
 
     @Test
@@ -69,25 +78,25 @@ class GradientCloudMathTest {
     }
 
     @Test
-    void cloudRenderDistanceStaysSolidToTwiceRenderDistanceAndFadesBeyond() {
-        // 8 chunks -> 128 blocks -> solid to 256 (2x), fades to 320 (2.5x)
-        assertEquals(256.0F, GradientCloudMath.cloudFadeStartBlocks(8), EPS);
-        assertEquals(320.0F, GradientCloudMath.cloudDistanceBlocks(8), EPS);
-        assertEquals(27, GradientCloudMath.cloudGridRadiusForRenderDistance(8));
+    void cloudRenderDistanceExtendsToFourTimesRenderDistanceAndFadesSmoothly() {
+        // 8 chunks -> 128 blocks -> solid to 409.6 (3.2x), fades to 512 (4x)
+        assertEquals(409.6F, GradientCloudMath.cloudFadeStartBlocks(8), EPS);
+        assertEquals(512.0F, GradientCloudMath.cloudDistanceBlocks(8), EPS);
+        assertEquals(43, GradientCloudMath.cloudGridRadiusForRenderDistance(8));
 
-        // 12 chunks -> 192 blocks -> solid to 384 (2x), fades to 480 (2.5x)
-        assertEquals(384.0F, GradientCloudMath.cloudFadeStartBlocks(12), EPS);
-        assertEquals(480.0F, GradientCloudMath.cloudDistanceBlocks(12), EPS);
-        assertEquals(40, GradientCloudMath.cloudGridRadiusForRenderDistance(12));
+        // 12 chunks -> 192 blocks -> solid to 614.4 (3.2x), fades to 768 (4x)
+        assertEquals(614.4F, GradientCloudMath.cloudFadeStartBlocks(12), EPS);
+        assertEquals(768.0F, GradientCloudMath.cloudDistanceBlocks(12), EPS);
+        assertEquals(64, GradientCloudMath.cloudGridRadiusForRenderDistance(12));
 
-        // 32 chunks -> 512 blocks -> solid to 1024 (2x), fades to 1280 (2.5x)
-        assertEquals(1024.0F, GradientCloudMath.cloudFadeStartBlocks(32), EPS);
-        assertEquals(1280.0F, GradientCloudMath.cloudDistanceBlocks(32), EPS);
-        assertEquals(107, GradientCloudMath.cloudGridRadiusForRenderDistance(32));
+        // 32 chunks -> 512 blocks -> solid to 1638.4 (3.2x), fades to 2048 (4x)
+        assertEquals(1638.4F, GradientCloudMath.cloudFadeStartBlocks(32), EPS);
+        assertEquals(2048.0F, GradientCloudMath.cloudDistanceBlocks(32), EPS);
+        assertEquals(171, GradientCloudMath.cloudGridRadiusForRenderDistance(32));
 
-        // Client render distance higher than server effective render distance still stays safely inside 4x far clip
-        assertEquals(560.0F, GradientCloudMath.cloudDistanceBlocks(20, 10), EPS);
-        assertEquals(448.0F, GradientCloudMath.cloudFadeStartBlocks(20, 10), EPS);
+        // Client render distance higher than server effective render distance still stays bounded to 4x effective render distance
+        assertEquals(640.0F, GradientCloudMath.cloudDistanceBlocks(20, 10), EPS);
+        assertEquals(512.0F, GradientCloudMath.cloudFadeStartBlocks(20, 10), EPS);
 
         // Grid extent always covers or exceeds fadeEnd so clouds never hard-clip at mesh edges
         for (int rd = 2; rd <= 128; rd += 2) {
@@ -141,6 +150,15 @@ class GradientCloudMathTest {
     }
 
     @Test
+    void highLayerIsCulledBehindPrimaryOnlyWhenLookingUpWithBothLayersReady() {
+        assertTrue(GradientCloudMath.shouldCullHighLayerBehindPrimary(true, true, true));
+        assertFalse(GradientCloudMath.shouldCullHighLayerBehindPrimary(false, true, true));
+        assertFalse(GradientCloudMath.shouldCullHighLayerBehindPrimary(true, false, true));
+        assertFalse(GradientCloudMath.shouldCullHighLayerBehindPrimary(true, true, false));
+        assertFalse(GradientCloudMath.shouldCullHighLayerBehindPrimary(false, false, false));
+    }
+
+    @Test
     void highCloudLayerIsLessOpaqueAndHasHalfBaseCoverage() {
         assertTrue(GradientCloudMath.HIGH_CLOUD_ALPHA_MULTIPLIER > 0.0F);
         assertTrue(GradientCloudMath.HIGH_CLOUD_ALPHA_MULTIPLIER < 1.0F);
@@ -179,15 +197,29 @@ class GradientCloudMathTest {
         assertEquals(1.0F, GradientCloudMath.sunHighlightStrength(0.0F, 0.0F, true), EPS);
         assertEquals(0.0F, GradientCloudMath.moonHighlightStrength(0.0F, 0.0F, 1.0F, true), EPS);
 
-        // Clear midnight: zero sun highlight, dimmer silver-blue moon highlight on full moon, softer on new moon
+        // Clear midnight: zero sun highlight, full moon hits max strength, new moon is barely noticeable
         assertEquals(0.0F, GradientCloudMath.sunHighlightStrength(0.5F, 0.0F, true), EPS);
+        float fullMoonStrength = GradientCloudMath.moonHighlightStrength(0.5F, 0.0F, 1.0F, true);
+        float gibbousStrength = GradientCloudMath.moonHighlightStrength(0.5F, 0.0F, 0.75F, true);
+        float quarterStrength = GradientCloudMath.moonHighlightStrength(0.5F, 0.0F, 0.50F, true);
+        float crescentStrength = GradientCloudMath.moonHighlightStrength(0.5F, 0.0F, 0.25F, true);
+        float newMoonStrength = GradientCloudMath.moonHighlightStrength(0.5F, 0.0F, 0.0F, true);
+
+        assertEquals(GradientCloudMath.MOON_HIGHLIGHT_MAX_STRENGTH, fullMoonStrength, EPS);
         assertEquals(
-                GradientCloudMath.MOON_HIGHLIGHT_MAX_STRENGTH,
-                GradientCloudMath.moonHighlightStrength(0.5F, 0.0F, 1.0F, true),
+                GradientCloudMath.MOON_HIGHLIGHT_MIN_PHASE_FACTOR * GradientCloudMath.MOON_HIGHLIGHT_MAX_STRENGTH,
+                newMoonStrength,
                 EPS
         );
-        float newMoonStrength = GradientCloudMath.moonHighlightStrength(0.5F, 0.0F, 0.0F, true);
-        assertTrue(newMoonStrength > 0.2F && newMoonStrength < GradientCloudMath.MOON_HIGHLIGHT_MAX_STRENGTH);
+        assertTrue(newMoonStrength > 0.0F && newMoonStrength < 0.05F);
+        assertTrue(newMoonStrength < crescentStrength);
+        assertTrue(crescentStrength < quarterStrength);
+        assertTrue(quarterStrength < gibbousStrength);
+        assertTrue(gibbousStrength < fullMoonStrength);
+
+        // Phase factor clamps out-of-range brightness inputs safely into [MOON_HIGHLIGHT_MIN_PHASE_FACTOR, 1.0]
+        assertEquals(GradientCloudMath.MOON_HIGHLIGHT_MIN_PHASE_FACTOR, GradientCloudMath.moonHighlightPhaseFactor(-0.5F), EPS);
+        assertEquals(1.0F, GradientCloudMath.moonHighlightPhaseFactor(1.5F), EPS);
 
         // Rain attenuates both sun and moon highlights smoothly to 0
         assertEquals(0.5F, GradientCloudMath.sunHighlightStrength(0.0F, 0.5F, true), EPS);
