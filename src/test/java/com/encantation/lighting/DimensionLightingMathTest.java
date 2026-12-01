@@ -10,19 +10,20 @@ class DimensionLightingMathTest {
     private static final float EPS = 1.0E-4F;
 
     @Test
-    void caveAndNewMoonAmbientFloorMatchesBaseNetherDarknessAndScalesUnderNightVision() {
+    void caveAndNewMoonAmbientFloorIsNearPitchBlackAndScalesUnderNightVision() {
+        assertEquals(0.005F, DimensionLightingMath.CAVE_AMBIENT_FLOOR, EPS);
         assertEquals(DimensionLightingMath.CAVE_AMBIENT_FLOOR, DimensionLightingMath.pitchBlackAmbientFloor(0.0F), EPS);
-        assertEquals(0.035F, DimensionLightingMath.pitchBlackAmbientFloor(0.5F), EPS);
+        assertEquals(0.0225F, DimensionLightingMath.pitchBlackAmbientFloor(0.5F), EPS);
         assertEquals(DimensionLightingMath.VANILLA_AMBIENT_FLOOR, DimensionLightingMath.pitchBlackAmbientFloor(1.0F), EPS);
         assertEquals(DimensionLightingMath.CAVE_AMBIENT_FLOOR, DimensionLightingMath.pitchBlackAmbientFloor(-1.0F), EPS);
+        assertEquals(DimensionLightingMath.CAVE_HEADROOM_AMBIENT_FLOOR,
+                DimensionLightingMath.pitchBlackAmbientFloor(0.0F, 1.0F), EPS);
+        assertEquals(DimensionLightingMath.VANILLA_AMBIENT_FLOOR,
+                DimensionLightingMath.pitchBlackAmbientFloor(1.0F, 1.0F), EPS);
 
-        // Verify post-gamma luminance parity with base Nether lighting at gamma=0.25
+        // Verify post-gamma luminance is near pitch-black (~0.010, ~#030303 at gamma=0.25)
         float caveOut = simulateLightTextureChannel(0.0F, 0.25F, DimensionLightingMath.CAVE_AMBIENT_FLOOR);
-        float netherR = simulatePostAdjustChannel(DimensionLightingMath.NETHER_MAROON_AMBIENT_R, 0.25F, DimensionLightingMath.DIM_DIMENSION_AMBIENT_FLOOR);
-        float netherG = simulatePostAdjustChannel(DimensionLightingMath.NETHER_MAROON_AMBIENT_G, 0.25F, DimensionLightingMath.DIM_DIMENSION_AMBIENT_FLOOR);
-        float netherB = simulatePostAdjustChannel(DimensionLightingMath.NETHER_MAROON_AMBIENT_B, 0.25F, DimensionLightingMath.DIM_DIMENSION_AMBIENT_FLOOR);
-        float netherLuma = 0.299F * netherR + 0.587F * netherG + 0.114F * netherB;
-        assertEquals(netherLuma, caveOut, 0.002F);
+        assertTrue(caveOut > 0.0F && caveOut < 0.015F, "Expected near pitch-black cave floor, got " + caveOut);
     }
 
     @Test
@@ -108,13 +109,6 @@ class DimensionLightingMathTest {
         float inv = 1.0F - c1;
         float notGamma = 1.0F - inv * inv * inv * inv;
         float c2 = c1 + gamma * (notGamma - c1);
-        return c2 + ambientFloor * (0.75F - c2);
-    }
-
-    private static float simulatePostAdjustChannel(float linear, float gamma, float ambientFloor) {
-        float inv = 1.0F - linear;
-        float notGamma = 1.0F - inv * inv * inv * inv;
-        float c2 = linear + gamma * (notGamma - linear);
         return c2 + ambientFloor * (0.75F - c2);
     }
 }

@@ -5,6 +5,8 @@
     { "name": "DiffuseSampler" }
   ],
   "uniforms": [
-    { "name": "GammaExponent", "type": "float", "count": 1, "values": [ 1.0 ] }
+    { "name": "GammaExponent", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "DarknessSuppression", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "ShadowHeadroom", "type": "float", "count": 1, "values": [ 0.0 ] }
   ]
 }

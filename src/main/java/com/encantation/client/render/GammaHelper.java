@@ -3,23 +3,29 @@ package com.encantation.client.render;
 import java.util.Locale;
 
 /**
- * Pure math and calibration helpers for gameplay gamma correction.
+ * Pure math and calibration helpers for Encantation's locked Moody vanilla lightmap brightness
+ * and Legacy Console Edition-style gameplay gamma correction.
  *
- * <p>Slider scale and behavior are modeled after The Outlast Trials' Brightness Calibration
- * slider: integer range {@code 0..100} with {@code 50} as the neutral baseline ({@code DisplayGamma = 2.2}),
- * mapping linearly across {@code [1.6, 2.8]} and applying a true power curve
- * {@code pow(rgb, 2.2 / displayGamma)} so pure black ({@code 0.0}) always remains pitch black.</p>
+ * <p>Vanilla lightmap brightness ({@code options.gamma}) is locked to {@code 0.0} (Moody),
+ * while the {@code 0..100} Gamma slider (default {@code 50}) maps linearly onto Console
+ * Edition's gamma curve {@code [0.5, 2.0]} ({@code 0.5 + (slider / 100) * 1.5}, with
+ * {@code 50 -> 1.25}), applying {@code pow(rgb, 1.0 / effectiveGamma)} to the 3D world so
+ * pure black ({@code 0.0}) stays pitch black and HUD/menus remain untouched.</p>
  */
 public final class GammaHelper {
-    public static final double DEFAULT_VANILLA_BRIGHTNESS = 0.25D;
+    /** Fixed vanilla lightmap brightness locked to Moody (0.0). */
+    public static final double DEFAULT_VANILLA_BRIGHTNESS = 0.0D;
 
     public static final int MIN_SLIDER = 0;
     public static final int DEFAULT_SLIDER = 50;
     public static final int MAX_SLIDER = 100;
 
-    public static final double MIN_DISPLAY_GAMMA = 1.6D;
-    public static final double BASELINE_DISPLAY_GAMMA = 2.2D;
-    public static final double MAX_DISPLAY_GAMMA = 2.8D;
+    /** Legacy Console Edition gamma range: 0 -> 0.5, 50 (default) -> 1.25, 100 -> 2.0. */
+    public static final double MIN_CONSOLE_GAMMA = 0.5D;
+    public static final double DEFAULT_CONSOLE_GAMMA = 1.25D;
+    public static final double MAX_CONSOLE_GAMMA = 2.0D;
+
+    private static final float NEUTRAL_EXPONENT_EPSILON = 1.0E-4F;
 
     private static final float[] EXPONENT_LUT = buildExponentLut();
 
@@ -29,7 +35,7 @@ public final class GammaHelper {
     private static float[] buildExponentLut() {
         float[] lut = new float[MAX_SLIDER - MIN_SLIDER + 1];
         for (int slider = MIN_SLIDER; slider <= MAX_SLIDER; slider++) {
-            lut[slider - MIN_SLIDER] = (float) (BASELINE_DISPLAY_GAMMA / sliderToDisplayGamma(slider));
+            lut[slider - MIN_SLIDER] = (float) (1.0D / sliderToConsoleGamma(slider));
         }
         return lut;
     }
@@ -44,26 +50,51 @@ public final class GammaHelper {
         return slider;
     }
 
-    public static boolean isNeutralSlider(int slider) {
-        return clampSlider(slider) == DEFAULT_SLIDER;
+    public static boolean isNeutralExponent(float exponent) {
+        return !Float.isFinite(exponent) || Math.abs(exponent - 1.0F) <= NEUTRAL_EXPONENT_EPSILON;
     }
 
     /**
-     * Maps slider value {@code [0..100]} linearly onto UE-style display gamma {@code [1.6..2.8]},
-     * with {@code 50 -> 2.2}.
+     * Maps slider value {@code [0..100]} linearly onto Legacy Console Edition gamma {@code [0.5..2.0]},
+     * with {@code 50 -> 1.25}.
      */
-    public static double sliderToDisplayGamma(int slider) {
+    public static double sliderToConsoleGamma(int slider) {
         int clamped = clampSlider(slider);
         double t = (double) (clamped - MIN_SLIDER) / (double) (MAX_SLIDER - MIN_SLIDER);
-        return MIN_DISPLAY_GAMMA + t * (MAX_DISPLAY_GAMMA - MIN_DISPLAY_GAMMA);
+        return MIN_CONSOLE_GAMMA + t * (MAX_CONSOLE_GAMMA - MIN_CONSOLE_GAMMA);
     }
 
     /**
-     * Returns the precomputed {@code float} shader power exponent {@code 2.2 / displayGamma}
+     * Returns the precomputed {@code float} shader power exponent {@code 1.0 / consoleGamma}
      * from a static lookup table without runtime division.
      */
     public static float sliderToExponentFloat(int slider) {
         return EXPONENT_LUT[clampSlider(slider) - MIN_SLIDER];
+    }
+
+    /**
+     * Combines the player's Console-style base gamma with a non-negative eye-adaptation gamma boost.
+     */
+    public static float computeEffectiveGamma(int slider, float eyeAdaptationGammaBoost) {
+        float baseGamma = (float) sliderToConsoleGamma(slider);
+        float safeBoost = Float.isFinite(eyeAdaptationGammaBoost)
+                ? Math.max(0.0F, eyeAdaptationGammaBoost)
+                : 0.0F;
+        return baseGamma + safeBoost;
+    }
+
+    /**
+     * Computes the shader power exponent {@code 1.0 / (consoleGamma + eyeAdaptationGammaBoost)}.
+     */
+    public static float computeEffectiveExponent(int slider, float eyeAdaptationGammaBoost) {
+        float safeBoost = Float.isFinite(eyeAdaptationGammaBoost)
+                ? Math.max(0.0F, eyeAdaptationGammaBoost)
+                : 0.0F;
+        if (safeBoost <= 0.0F) {
+            return sliderToExponentFloat(slider);
+        }
+        float exponent = 1.0F / ((float) sliderToConsoleGamma(slider) + safeBoost);
+        return isNeutralExponent(exponent) ? 1.0F : exponent;
     }
 
     public static String formatSliderValue(int slider) {

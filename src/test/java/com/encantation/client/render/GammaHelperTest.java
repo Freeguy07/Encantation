@@ -8,12 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GammaHelperTest {
     @Test
-    void defaultVanillaBrightnessIs25Percent() {
-        assertEquals(0.25D, GammaHelper.DEFAULT_VANILLA_BRIGHTNESS, 1e-9);
+    void defaultVanillaBrightnessIsLockedToMoody() {
+        assertEquals(0.0D, GammaHelper.DEFAULT_VANILLA_BRIGHTNESS, 1e-9);
     }
 
     @Test
-    void sliderBoundsAndDefaultMatchOutlastTrialsCalibrationScale() {
+    void sliderBoundsAndDefaultMatchConsoleEditionScale() {
         assertEquals(0, GammaHelper.MIN_SLIDER);
         assertEquals(50, GammaHelper.DEFAULT_SLIDER);
         assertEquals(100, GammaHelper.MAX_SLIDER);
@@ -26,13 +26,17 @@ class GammaHelperTest {
     }
 
     @Test
-    void neutralSliderIsExactIdentity() {
-        assertTrue(GammaHelper.isNeutralSlider(50));
-        assertFalse(GammaHelper.isNeutralSlider(49));
-        assertFalse(GammaHelper.isNeutralSlider(51));
+    void consoleGammaRangeMatchesLegacyConsoleCurve() {
+        assertEquals(0.5D, GammaHelper.sliderToConsoleGamma(0), 1e-9);
+        assertEquals(1.25D, GammaHelper.sliderToConsoleGamma(50), 1e-9);
+        assertEquals(2.0D, GammaHelper.sliderToConsoleGamma(100), 1e-9);
 
-        assertEquals(2.2D, GammaHelper.sliderToDisplayGamma(50), 1e-9);
-        assertEquals(1.0F, GammaHelper.sliderToExponentFloat(50), 0.0F);
+        assertEquals(2.0F, GammaHelper.sliderToExponentFloat(0), 1e-6F);
+        assertEquals(0.8F, GammaHelper.sliderToExponentFloat(50), 1e-6F);
+        assertEquals(0.5F, GammaHelper.sliderToExponentFloat(100), 1e-6F);
+
+        assertTrue(GammaHelper.isNeutralExponent(1.0F));
+        assertFalse(GammaHelper.isNeutralExponent(GammaHelper.sliderToExponentFloat(50)));
     }
 
     @Test
@@ -46,11 +50,7 @@ class GammaHelperTest {
     }
 
     @Test
-    void displayGammaScalesMonotonicallyAcrossOutlastRange() {
-        assertEquals(1.6D, GammaHelper.sliderToDisplayGamma(0), 1e-9);
-        assertEquals(2.2D, GammaHelper.sliderToDisplayGamma(50), 1e-9);
-        assertEquals(2.8D, GammaHelper.sliderToDisplayGamma(100), 1e-9);
-
+    void consoleGammaScalesMonotonicallyAcrossFullRange() {
         float prevMidtone = -1.0F;
         for (int slider = 0; slider <= 100; slider += 5) {
             float midtone = (float) Math.pow(0.5D, GammaHelper.sliderToExponentFloat(slider));
@@ -58,9 +58,23 @@ class GammaHelperTest {
             prevMidtone = midtone;
         }
 
-        // Below 50 darkens midtones (exponent > 1); above 50 brightens midtones (exponent < 1).
+        // Slider 0 darkens strongly (exp 2.0); slider 50 gently lifts (exp 0.8); slider 100 lifts strongly (exp 0.5).
         assertTrue(GammaHelper.sliderToExponentFloat(0) > 1.0F);
-        assertTrue(GammaHelper.sliderToExponentFloat(100) < 1.0F);
+        assertTrue(GammaHelper.sliderToExponentFloat(50) < 1.0F);
+        assertTrue(GammaHelper.sliderToExponentFloat(100) < GammaHelper.sliderToExponentFloat(50));
+    }
+
+    @Test
+    void eyeAdaptationGammaBoostLiftsEffectiveGammaAndLowersExponent() {
+        assertEquals(1.25F, GammaHelper.computeEffectiveGamma(50, 0.0F), 1e-6F);
+        assertEquals(1.45F, GammaHelper.computeEffectiveGamma(50, 0.20F), 1e-6F);
+        assertEquals(1.25F, GammaHelper.computeEffectiveGamma(50, -0.50F), 1e-6F);
+
+        float unadaptedExp = GammaHelper.computeEffectiveExponent(50, 0.0F);
+        float adaptedExp = GammaHelper.computeEffectiveExponent(50, 0.20F);
+        assertEquals(1.0F / 1.25F, unadaptedExp, 1e-6F);
+        assertEquals(1.0F / 1.45F, adaptedExp, 1e-6F);
+        assertTrue(adaptedExp < unadaptedExp, "Eye adaptation boost should lower exponent to brighten dark tones");
     }
 
     @Test
@@ -73,9 +87,7 @@ class GammaHelperTest {
     @Test
     void sliderToExponentFloatMatchesDoubleFormulaAcrossRange() {
         for (int slider = -10; slider <= 110; slider++) {
-            float expected = GammaHelper.isNeutralSlider(slider)
-                    ? 1.0F
-                    : (float) (GammaHelper.BASELINE_DISPLAY_GAMMA / GammaHelper.sliderToDisplayGamma(slider));
+            float expected = (float) (1.0D / GammaHelper.sliderToConsoleGamma(slider));
             assertEquals(
                     expected,
                     GammaHelper.sliderToExponentFloat(slider),
@@ -83,6 +95,5 @@ class GammaHelperTest {
                     "Exponent LUT mismatch at slider=" + slider
             );
         }
-        assertEquals(1.0F, GammaHelper.sliderToExponentFloat(50), 0.0F);
     }
 }

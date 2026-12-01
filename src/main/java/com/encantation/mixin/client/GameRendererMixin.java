@@ -1,7 +1,7 @@
 package com.encantation.mixin.client;
 
+import com.encantation.client.render.DarknessVisionTracker;
 import com.encantation.client.render.GameplayGammaRenderer;
-import com.encantation.client.render.UnderwaterBlurRenderer;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -28,14 +28,17 @@ public abstract class GameRendererMixin {
             )
     )
     private void encantation$applyGameplayGamma(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo ci) {
-        if (!UnderwaterBlurRenderer.applyUnderwaterBlur(this.minecraft, renderLevel)) {
-            GameplayGammaRenderer.applyGameplayGamma(this.minecraft);
-        }
+        float darknessSuppression = DarknessVisionTracker.updateAndGetSuppression(
+                this.minecraft,
+                renderLevel,
+                deltaTracker.getGameTimeDeltaPartialTick(true)
+        );
+        GameplayGammaRenderer.applyGameplayGamma(this.minecraft, renderLevel, darknessSuppression);
     }
 
     @Inject(method = "close", at = @At("HEAD"))
     private void encantation$closeGameplayGamma(CallbackInfo ci) {
-        UnderwaterBlurRenderer.close();
+        DarknessVisionTracker.reset();
         GameplayGammaRenderer.close();
     }
 }

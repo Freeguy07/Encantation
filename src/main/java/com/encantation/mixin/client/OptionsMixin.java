@@ -72,7 +72,7 @@ public abstract class OptionsMixin implements EncantationGammaOptions {
             ),
             index = 0
     )
-    private double encantation$defaultVanillaBrightnessTo25Percent(double defaultValue) {
+    private double encantation$defaultVanillaBrightnessToMoody(double defaultValue) {
         return GammaHelper.DEFAULT_VANILLA_BRIGHTNESS;
     }
 
@@ -101,10 +101,15 @@ public abstract class OptionsMixin implements EncantationGammaOptions {
             this.encantation$brightnessMigrated = true;
             return;
         }
-        if (this.encantation$processedDuringLoad && !this.encantation$brightnessMigrated) {
-            this.gamma.set(GammaHelper.DEFAULT_VANILLA_BRIGHTNESS);
-            this.encantation$brightnessMigrated = true;
-            this.encantation$needsMigrationSave = true;
+        if (this.encantation$processedDuringLoad) {
+            Double currentBrightness = this.gamma.get();
+            if (currentBrightness == null
+                    || Math.abs(currentBrightness - GammaHelper.DEFAULT_VANILLA_BRIGHTNESS) > 1.0E-6D
+                    || !this.encantation$brightnessMigrated) {
+                this.gamma.set(GammaHelper.DEFAULT_VANILLA_BRIGHTNESS);
+                this.encantation$brightnessMigrated = true;
+                this.encantation$needsMigrationSave = true;
+            }
         }
     }
 

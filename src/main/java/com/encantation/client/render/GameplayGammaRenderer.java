@@ -1,6 +1,7 @@
 package com.encantation.client.render;
 
 import com.encantation.Encantation;
+import com.encantation.lighting.DarknessVisionMath;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -23,8 +24,9 @@ import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.NVTextureBarrier;
 
 /**
- * Applies gameplay-only gamma correction to the main framebuffer after world rendering
- * and before HUD/menu rendering so menus and HUD remain unaffected.
+ * Applies gameplay-only gamma correction and fused eye-adapted darkness color suppression to the
+ * main framebuffer after world rendering and before HUD/menu rendering so menus and HUD remain
+ * unaffected.
  *
  * <p>On OpenGL 4.5 / {@code ARB_texture_barrier} / {@code NV_texture_barrier} GPUs, performs
  * a single-pass in-place read-modify-write via {@code texelFetch(gl_FragCoord.xy)} and a
@@ -49,8 +51,14 @@ public final class GameplayGammaRenderer {
     @Nullable
     private static Uniform gammaExponentUniform;
     @Nullable
+    private static Uniform darknessSuppressionUniform;
+    @Nullable
+    private static Uniform shadowHeadroomUniform;
+    @Nullable
     private static RenderTarget lastSamplerTarget;
-    private static int lastUploadedSlider = Integer.MIN_VALUE;
+    private static float lastUploadedGammaExponent = Float.NaN;
+    private static float lastUploadedDarknessSuppression = Float.NaN;
+    private static float lastUploadedShadowHeadroom = Float.NaN;
 
     @Nullable
     private static TextureTarget scratchTarget;
@@ -64,18 +72,42 @@ public final class GameplayGammaRenderer {
     public static void setShader(@Nullable ShaderInstance instance) {
         shader = instance;
         gammaExponentUniform = instance != null ? instance.getUniform("GammaExponent") : null;
+        darknessSuppressionUniform = instance != null ? instance.getUniform("DarknessSuppression") : null;
+        shadowHeadroomUniform = instance != null ? instance.getUniform("ShadowHeadroom") : null;
         lastSamplerTarget = null;
-        lastUploadedSlider = Integer.MIN_VALUE;
+        lastUploadedGammaExponent = Float.NaN;
+        lastUploadedDarknessSuppression = Float.NaN;
+        lastUploadedShadowHeadroom = Float.NaN;
     }
 
-    public static void applyGameplayGamma(Minecraft minecraft) {
-        if (minecraft == null || !(minecraft.options instanceof EncantationGammaOptions gammaOptions)) {
+    public static void applyGameplayGamma(
+            Minecraft minecraft,
+            boolean renderLevel,
+            float darknessSuppression
+    ) {
+        if (minecraft == null || !renderLevel || minecraft.level == null) {
+            if (scratchTarget != null && (minecraft == null || minecraft.screen == null)) {
+                destroyScratchTarget();
+            }
             return;
         }
 
-        int slider = gammaOptions.encantation$getDisplayGammaSlider();
-        if (GammaHelper.isNeutralSlider(slider)) {
-            // Release fallback scratch VRAM once the player closes settings at neutral gamma.
+        int slider = GammaHelper.DEFAULT_SLIDER;
+        if (minecraft.options instanceof EncantationGammaOptions gammaOptions) {
+            slider = gammaOptions.encantation$getDisplayGammaSlider();
+        }
+
+        float effectiveSuppression = DarknessVisionMath.isActive(darknessSuppression)
+                ? Math.min(1.0F, darknessSuppression)
+                : 0.0F;
+        float shadowHeadroom = DarknessVisionTracker.getUploadedCaveShadowHeadroom();
+        float gammaBoost = DarknessVisionMath.gammaBoostFromSuppression(effectiveSuppression);
+        float gammaExponent = GammaHelper.computeEffectiveExponent(slider, gammaBoost);
+
+        if (GammaHelper.isNeutralExponent(gammaExponent)
+                && effectiveSuppression <= 0.0F
+                && shadowHeadroom <= 0.0001F) {
+            // Release fallback scratch VRAM when gamma, darkness suppression, and shadow headroom are all inactive.
             if (scratchTarget != null && minecraft.screen == null) {
                 destroyScratchTarget();
             }
@@ -129,9 +161,17 @@ public final class GameplayGammaRenderer {
             gammaShader.setSampler("DiffuseSampler", sourceTarget);
             lastSamplerTarget = sourceTarget;
         }
-        if (gammaExponentUniform != null && lastUploadedSlider != slider) {
-            gammaExponentUniform.set(GammaHelper.sliderToExponentFloat(slider));
-            lastUploadedSlider = slider;
+        if (gammaExponentUniform != null && lastUploadedGammaExponent != gammaExponent) {
+            gammaExponentUniform.set(gammaExponent);
+            lastUploadedGammaExponent = gammaExponent;
+        }
+        if (darknessSuppressionUniform != null && lastUploadedDarknessSuppression != effectiveSuppression) {
+            darknessSuppressionUniform.set(effectiveSuppression);
+            lastUploadedDarknessSuppression = effectiveSuppression;
+        }
+        if (shadowHeadroomUniform != null && lastUploadedShadowHeadroom != shadowHeadroom) {
+            shadowHeadroomUniform.set(shadowHeadroom);
+            lastUploadedShadowHeadroom = shadowHeadroom;
         }
         gammaShader.apply();
 
@@ -152,7 +192,9 @@ public final class GameplayGammaRenderer {
             fullscreenTriangleBuffer = null;
         }
         lastSamplerTarget = null;
-        lastUploadedSlider = Integer.MIN_VALUE;
+        lastUploadedGammaExponent = Float.NaN;
+        lastUploadedDarknessSuppression = Float.NaN;
+        lastUploadedShadowHeadroom = Float.NaN;
     }
 
     private static BarrierMode resolveBarrierMode() {
