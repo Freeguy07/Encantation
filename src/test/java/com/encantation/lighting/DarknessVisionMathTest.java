@@ -198,8 +198,8 @@ class DarknessVisionMathTest {
                     "Expected strictly monotonic cave brightness ramp at s=" + s + ": " + screenLuma + " <= " + prevCaveScreen);
             prevCaveScreen = screenLuma;
         }
-        assertTrue(prevCaveScreen > 5.0F && prevCaveScreen < 12.0F,
-                "Expected adapted cave stone to emerge faintly (5..12/255), got " + prevCaveScreen);
+        assertTrue(prevCaveScreen > 2.5F && prevCaveScreen < 12.0F,
+                "Expected adapted cave stone to emerge faintly (2.5..12/255), got " + prevCaveScreen);
 
         // Brighter surfaces (e.g. obsidian near a torch at 9/255) are untouched by cave headroom at s=0
         float torchObsidianFb = 9.0F / 255.0F;

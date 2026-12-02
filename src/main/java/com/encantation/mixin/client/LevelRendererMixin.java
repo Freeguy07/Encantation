@@ -4,11 +4,11 @@ import com.encantation.bloodmoon.BloodMoonHelper;
 import com.encantation.bloodmoon.BloodMoonManager;
 import com.encantation.client.render.BloodMoonSectionReloader;
 import com.encantation.client.render.CelestialStarRenderer;
-import com.encantation.client.render.CloudNoiseManager;
 import com.encantation.client.render.EndFlashManager;
 import com.encantation.client.render.EndFlashRenderer;
 import com.encantation.client.render.GradientCloudRenderer;
 import com.encantation.client.render.HighAltitudeWeatherRenderer;
+import com.encantation.compat.SodiumCompat;
 import com.encantation.config.EncantationConfig;
 import com.encantation.lighting.EndFlashMath;
 import com.encantation.lighting.EndFlashState;
@@ -20,6 +20,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -111,6 +112,9 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
     @Nullable
     private ViewArea viewArea;
 
+    @Shadow
+    protected abstract void setSectionDirty(int sectionX, int sectionY, int sectionZ, boolean reRenderOnMainThread);
+
     @Unique
     @Nullable
     private Matrix4f encantation$skyFrustumMatrix;
@@ -147,86 +151,68 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
     @Unique
     private int encantation$pendingWaterCursor;
 
+    @Unique
+    private final LongArrayList encantation$pendingWaterSectionCoords = new LongArrayList();
+
+    @Unique
+    private int encantation$pendingWaterCoordCursor;
+
     @Override
     public void encantation$scheduleWaterSectionReload() {
         this.encantation$clearBloodMoonSectionReload();
-        if (this.viewArea == null || this.level == null) {
+        if (this.level == null) {
             return;
         }
-        RenderType translucent = RenderType.translucent();
-        int lastChunkX = Integer.MIN_VALUE;
-        int lastChunkZ = Integer.MIN_VALUE;
-        LevelChunk lastChunk = null;
-
-        SectionRenderDispatcher.RenderSection[] sections = this.viewArea.sections;
-        int totalSections = sections.length;
         int gridY = this.level.getSectionsCount();
         int gridXZ = 0;
-        if (gridY > 0 && totalSections % gridY == 0) {
-            int xzPlane = totalSections / gridY;
+        SectionRenderDispatcher.RenderSection[] sections = this.viewArea != null ? this.viewArea.sections : null;
+        if (sections != null && gridY > 0 && sections.length % gridY == 0) {
+            int xzPlane = sections.length / gridY;
             int candidate = (int) Math.round(Math.sqrt(xzPlane));
             if (candidate > 0 && candidate * candidate == xzPlane) {
                 gridXZ = candidate;
             }
         }
 
-        if (gridXZ > 0) {
-            for (int k = 0; k < gridXZ; k++) {
-                int zBase = k * gridY;
-                for (int i = 0; i < gridXZ; i++) {
-                    for (int j = 0; j < gridY; j++) {
-                        SectionRenderDispatcher.RenderSection section = sections[(zBase + j) * gridXZ + i];
-                        if (section == null || section.getCompiled().isEmpty(translucent)) {
-                            continue;
-                        }
-                        BlockPos origin = section.getOrigin();
-                        int chunkX = SectionPos.blockToSectionCoord(origin.getX());
-                        int chunkZ = SectionPos.blockToSectionCoord(origin.getZ());
-                        if (chunkX != lastChunkX || chunkZ != lastChunkZ) {
-                            lastChunk = this.level.getChunkSource().getChunkNow(chunkX, chunkZ);
-                            lastChunkX = chunkX;
-                            lastChunkZ = chunkZ;
-                        }
-                        if (lastChunk == null) {
-                            continue;
-                        }
-                        int sectionIdx = this.level.getSectionIndex(origin.getY());
-                        if (sectionIdx < 0 || sectionIdx >= lastChunk.getSectionsCount()) {
-                            continue;
-                        }
-                        LevelChunkSection chunkSection = lastChunk.getSection(sectionIdx);
-                        if (chunkSection.hasOnlyAir() || !chunkSection.maybeHas(ENCANTATION$WATER_STATE_PREDICATE)) {
-                            continue;
-                        }
-                        this.encantation$pendingWaterSections.add(section);
+        if (SodiumCompat.isSodiumLoaded() || sections == null || gridXZ <= 1) {
+            encantation$scheduleSodiumWaterSectionReload();
+            return;
+        }
+
+        RenderType translucent = RenderType.translucent();
+        int lastChunkX = Integer.MIN_VALUE;
+        int lastChunkZ = Integer.MIN_VALUE;
+        LevelChunk lastChunk = null;
+
+        for (int k = 0; k < gridXZ; k++) {
+            int zBase = k * gridY;
+            for (int i = 0; i < gridXZ; i++) {
+                for (int j = 0; j < gridY; j++) {
+                    SectionRenderDispatcher.RenderSection section = sections[(zBase + j) * gridXZ + i];
+                    if (section == null || section.getCompiled().isEmpty(translucent)) {
+                        continue;
                     }
+                    BlockPos origin = section.getOrigin();
+                    int chunkX = SectionPos.blockToSectionCoord(origin.getX());
+                    int chunkZ = SectionPos.blockToSectionCoord(origin.getZ());
+                    if (chunkX != lastChunkX || chunkZ != lastChunkZ) {
+                        lastChunk = this.level.getChunkSource().getChunkNow(chunkX, chunkZ);
+                        lastChunkX = chunkX;
+                        lastChunkZ = chunkZ;
+                    }
+                    if (lastChunk == null) {
+                        continue;
+                    }
+                    int sectionIdx = this.level.getSectionIndex(origin.getY());
+                    if (sectionIdx < 0 || sectionIdx >= lastChunk.getSectionsCount()) {
+                        continue;
+                    }
+                    LevelChunkSection chunkSection = lastChunk.getSection(sectionIdx);
+                    if (chunkSection.hasOnlyAir() || !chunkSection.maybeHas(ENCANTATION$WATER_STATE_PREDICATE)) {
+                        continue;
+                    }
+                    this.encantation$pendingWaterSections.add(section);
                 }
-            }
-        } else {
-            for (SectionRenderDispatcher.RenderSection section : sections) {
-                if (section == null || section.getCompiled().isEmpty(translucent)) {
-                    continue;
-                }
-                BlockPos origin = section.getOrigin();
-                int chunkX = SectionPos.blockToSectionCoord(origin.getX());
-                int chunkZ = SectionPos.blockToSectionCoord(origin.getZ());
-                if (chunkX != lastChunkX || chunkZ != lastChunkZ) {
-                    lastChunk = this.level.getChunkSource().getChunkNow(chunkX, chunkZ);
-                    lastChunkX = chunkX;
-                    lastChunkZ = chunkZ;
-                }
-                if (lastChunk == null) {
-                    continue;
-                }
-                int sectionIdx = this.level.getSectionIndex(origin.getY());
-                if (sectionIdx < 0 || sectionIdx >= lastChunk.getSectionsCount()) {
-                    continue;
-                }
-                LevelChunkSection chunkSection = lastChunk.getSection(sectionIdx);
-                if (chunkSection.hasOnlyAir() || !chunkSection.maybeHas(ENCANTATION$WATER_STATE_PREDICATE)) {
-                    continue;
-                }
-                this.encantation$pendingWaterSections.add(section);
             }
         }
 
@@ -245,8 +231,69 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
         this.encantation$tickBloodMoonSectionReload();
     }
 
+    @Unique
+    private void encantation$scheduleSodiumWaterSectionReload() {
+        Vec3 camPos = this.minecraft.gameRenderer.getMainCamera().getPosition();
+        double camX = camPos.x;
+        double camY = camPos.y;
+        double camZ = camPos.z;
+        int camChunkX = SectionPos.blockToSectionCoord(Mth.floor(camX));
+        int camChunkZ = SectionPos.blockToSectionCoord(Mth.floor(camZ));
+        int renderDist = Math.max(2, this.minecraft.options.getEffectiveRenderDistance());
+
+        for (int dz = -renderDist; dz <= renderDist; dz++) {
+            int chunkZ = camChunkZ + dz;
+            for (int dx = -renderDist; dx <= renderDist; dx++) {
+                int chunkX = camChunkX + dx;
+                LevelChunk chunk = this.level.getChunkSource().getChunkNow(chunkX, chunkZ);
+                if (chunk == null) {
+                    continue;
+                }
+                int sectionsCount = chunk.getSectionsCount();
+                for (int sectionIdx = 0; sectionIdx < sectionsCount; sectionIdx++) {
+                    LevelChunkSection chunkSection = chunk.getSection(sectionIdx);
+                    if (chunkSection.hasOnlyAir() || !chunkSection.maybeHas(ENCANTATION$WATER_STATE_PREDICATE)) {
+                        continue;
+                    }
+                    int sectionY = this.level.getSectionYFromSectionIndex(sectionIdx);
+                    this.encantation$pendingWaterSectionCoords.add(SectionPos.asLong(chunkX, sectionY, chunkZ));
+                }
+            }
+        }
+
+        if (this.encantation$pendingWaterSectionCoords.isEmpty()) {
+            return;
+        }
+
+        this.encantation$pendingWaterSectionCoords.sort((a, b) -> Double.compare(
+                encantation$packedSectionDistSqr(a, camX, camY, camZ),
+                encantation$packedSectionDistSqr(b, camX, camY, camZ)
+        ));
+        this.encantation$tickBloodMoonSectionReload();
+    }
+
     @Override
     public void encantation$tickBloodMoonSectionReload() {
+        int coordSize = this.encantation$pendingWaterSectionCoords.size();
+        if (this.encantation$pendingWaterCoordCursor < coordSize) {
+            if (this.level == null) {
+                this.encantation$clearBloodMoonSectionReload();
+                return;
+            }
+            int dirtied = 0;
+            while (this.encantation$pendingWaterCoordCursor < coordSize
+                    && dirtied < ENCANTATION$MAX_WATER_SECTIONS_PER_TICK) {
+                long packed = this.encantation$pendingWaterSectionCoords.getLong(this.encantation$pendingWaterCoordCursor);
+                this.encantation$pendingWaterCoordCursor++;
+                this.setSectionDirty(SectionPos.x(packed), SectionPos.y(packed), SectionPos.z(packed), false);
+                dirtied++;
+            }
+            if (this.encantation$pendingWaterCoordCursor >= coordSize) {
+                this.encantation$clearBloodMoonSectionReload();
+            }
+            return;
+        }
+
         int size = this.encantation$pendingWaterSections.size();
         if (this.encantation$pendingWaterCursor >= size) {
             return;
@@ -295,6 +342,10 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
             this.encantation$pendingWaterSections.clear();
         }
         this.encantation$pendingWaterCursor = 0;
+        if (!this.encantation$pendingWaterSectionCoords.isEmpty()) {
+            this.encantation$pendingWaterSectionCoords.clear();
+        }
+        this.encantation$pendingWaterCoordCursor = 0;
     }
 
     @Unique
@@ -308,6 +359,19 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
         double dx = (origin.getX() + 8.0D) - camX;
         double dy = (origin.getY() + 8.0D) - camY;
         double dz = (origin.getZ() + 8.0D) - camZ;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    @Unique
+    private static double encantation$packedSectionDistSqr(
+            long packedSection,
+            double camX,
+            double camY,
+            double camZ
+    ) {
+        double dx = (SectionPos.sectionToBlockCoord(SectionPos.x(packedSection)) + 8.0D) - camX;
+        double dy = (SectionPos.sectionToBlockCoord(SectionPos.y(packedSection)) + 8.0D) - camY;
+        double dz = (SectionPos.sectionToBlockCoord(SectionPos.z(packedSection)) + 8.0D) - camZ;
         return dx * dx + dy * dy + dz * dz;
     }
 
@@ -364,49 +428,6 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
                 useBiomeRainColor
         );
         ci.cancel();
-    }
-
-    @Inject(
-            method = "renderClouds",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/DimensionSpecialEffects;getCloudHeight()F"
-            ),
-            cancellable = true
-    )
-    private void encantation$renderGradientClouds(
-            PoseStack poseStack,
-            Matrix4f frustumMatrix,
-            Matrix4f projectionMatrix,
-            float partialTick,
-            double camX,
-            double camY,
-            double camZ,
-            CallbackInfo ci
-    ) {
-        if (this.level == null) {
-            return;
-        }
-        boolean useGradientClouds = CloudNoiseManager.isGradientCloudsEnabled();
-        boolean useNoiseClouds = CloudNoiseManager.isNoiseCloudsEnabled();
-        if (!useGradientClouds && !useNoiseClouds) {
-            return;
-        }
-        if (GradientCloudRenderer.render(
-                this.level,
-                poseStack,
-                frustumMatrix,
-                projectionMatrix,
-                this.ticks,
-                partialTick,
-                camX,
-                camY,
-                camZ,
-                useGradientClouds,
-                useNoiseClouds
-        )) {
-            ci.cancel();
-        }
     }
 
     @Inject(method = "renderSky", at = @At("HEAD"))

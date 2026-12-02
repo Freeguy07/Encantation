@@ -26,17 +26,18 @@ class GammaHelperTest {
     }
 
     @Test
-    void consoleGammaRangeMatchesLegacyConsoleCurve() {
+    void consoleGammaRangeMatchesNeutralMidpointCurve() {
         assertEquals(0.5D, GammaHelper.sliderToConsoleGamma(0), 1e-9);
-        assertEquals(1.25D, GammaHelper.sliderToConsoleGamma(50), 1e-9);
+        assertEquals(1.0D, GammaHelper.sliderToConsoleGamma(50), 1e-9);
         assertEquals(2.0D, GammaHelper.sliderToConsoleGamma(100), 1e-9);
 
         assertEquals(2.0F, GammaHelper.sliderToExponentFloat(0), 1e-6F);
-        assertEquals(0.8F, GammaHelper.sliderToExponentFloat(50), 1e-6F);
+        assertEquals(1.0F, GammaHelper.sliderToExponentFloat(50), 1e-6F);
         assertEquals(0.5F, GammaHelper.sliderToExponentFloat(100), 1e-6F);
 
         assertTrue(GammaHelper.isNeutralExponent(1.0F));
-        assertFalse(GammaHelper.isNeutralExponent(GammaHelper.sliderToExponentFloat(50)));
+        assertTrue(GammaHelper.isNeutralExponent(GammaHelper.sliderToExponentFloat(50)));
+        assertFalse(GammaHelper.isNeutralExponent(GammaHelper.sliderToExponentFloat(75)));
     }
 
     @Test
@@ -58,22 +59,22 @@ class GammaHelperTest {
             prevMidtone = midtone;
         }
 
-        // Slider 0 darkens strongly (exp 2.0); slider 50 gently lifts (exp 0.8); slider 100 lifts strongly (exp 0.5).
+        // Slider 0 darkens strongly (exp 2.0); slider 50 is neutral (exp 1.0); slider 100 lifts strongly (exp 0.5).
         assertTrue(GammaHelper.sliderToExponentFloat(0) > 1.0F);
-        assertTrue(GammaHelper.sliderToExponentFloat(50) < 1.0F);
+        assertEquals(1.0F, GammaHelper.sliderToExponentFloat(50), 1e-6F);
         assertTrue(GammaHelper.sliderToExponentFloat(100) < GammaHelper.sliderToExponentFloat(50));
     }
 
     @Test
     void eyeAdaptationGammaBoostLiftsEffectiveGammaAndLowersExponent() {
-        assertEquals(1.25F, GammaHelper.computeEffectiveGamma(50, 0.0F), 1e-6F);
-        assertEquals(1.45F, GammaHelper.computeEffectiveGamma(50, 0.20F), 1e-6F);
-        assertEquals(1.25F, GammaHelper.computeEffectiveGamma(50, -0.50F), 1e-6F);
+        assertEquals(1.00F, GammaHelper.computeEffectiveGamma(50, 0.0F), 1e-6F);
+        assertEquals(1.20F, GammaHelper.computeEffectiveGamma(50, 0.20F), 1e-6F);
+        assertEquals(1.00F, GammaHelper.computeEffectiveGamma(50, -0.50F), 1e-6F);
 
         float unadaptedExp = GammaHelper.computeEffectiveExponent(50, 0.0F);
         float adaptedExp = GammaHelper.computeEffectiveExponent(50, 0.20F);
-        assertEquals(1.0F / 1.25F, unadaptedExp, 1e-6F);
-        assertEquals(1.0F / 1.45F, adaptedExp, 1e-6F);
+        assertEquals(1.0F, unadaptedExp, 1e-6F);
+        assertEquals(1.0F / 1.20F, adaptedExp, 1e-6F);
         assertTrue(adaptedExp < unadaptedExp, "Eye adaptation boost should lower exponent to brighten dark tones");
     }
 

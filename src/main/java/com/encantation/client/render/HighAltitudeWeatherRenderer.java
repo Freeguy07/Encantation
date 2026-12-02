@@ -1,5 +1,6 @@
 package com.encantation.client.render;
 
+import com.encantation.compat.SodiumCompat;
 import com.encantation.weather.HighAltitudeWeatherHelper;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -54,7 +55,7 @@ public final class HighAltitudeWeatherRenderer {
         int camBlockX = Mth.floor(camX);
         int camBlockY = Mth.floor(camY);
         int camBlockZ = Mth.floor(camZ);
-        int range = Minecraft.useFancyGraphics() ? 10 : 5;
+        int range = SodiumCompat.isFancyWeather() ? 10 : 5;
         float maxBuildHeight = level.getMaxBuildHeight();
         int minLightY = level.getMinBuildHeight();
         int maxLightY = level.getMaxBuildHeight() - 1;
