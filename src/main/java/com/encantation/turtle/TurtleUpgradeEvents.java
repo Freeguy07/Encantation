@@ -2,6 +2,7 @@ package com.encantation.turtle;
 
 import com.encantation.Encantation;
 import com.encantation.config.EncantationConfig;
+import com.encantation.oxygen.OxygenMechanicsHelper;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.Turtle;
@@ -10,6 +11,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
@@ -44,7 +46,7 @@ public final class TurtleUpgradeEvents {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
         if (!(event.getTarget() instanceof Turtle turtle)) {
             return;
@@ -75,8 +77,12 @@ public final class TurtleUpgradeEvents {
         if (player.level().isClientSide()) {
             return;
         }
+        int air = player.getAirSupply();
+        if (air <= OxygenMechanicsHelper.VANILLA_BASE_MAX_AIR) {
+            return;
+        }
         int maxAir = player.getMaxAirSupply();
-        if (player.getAirSupply() > maxAir) {
+        if (air > maxAir) {
             player.setAirSupply(maxAir);
         }
     }

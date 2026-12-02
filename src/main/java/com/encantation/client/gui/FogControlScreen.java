@@ -259,6 +259,17 @@ public final class FogControlScreen extends Screen {
                     FogControlManager.setLiveSettings(cur.withTerrain(cur.terrain().withEndPercent(roundStep(v, 1.0D))));
                 }
         ));
+        y += sliderH + rowGap;
+
+        this.addRenderableWidget(new LiveSlider(
+                left, y, CONTENT_WIDTH, sliderH,
+                FogControlSettings.MIN_HORIZON_BLEND_PERCENT, FogControlSettings.MAX_HORIZON_BLEND_PERCENT, settings.horizonBlendPercent(),
+                v -> Component.translatable("encantation.gui.fog_control.horizon_blend", formatPercent(v)),
+                v -> {
+                    FogControlSettings cur = FogControlManager.getSettings();
+                    FogControlManager.setLiveSettings(cur.withHorizonBlendPercent(roundStep(v, 1.0D)));
+                }
+        ));
         y += sliderH;
 
         return y;
@@ -385,17 +396,6 @@ public final class FogControlScreen extends Screen {
                 v -> {
                     FogControlSettings cur = FogControlManager.getSettings();
                     FogControlManager.setLiveSettings(cur.withTimeOfDay(cur.timeOfDay().withNightEndOffsetPercent(roundStep(v, 1.0D))));
-                }
-        ));
-        y += sliderH + rowGap;
-
-        this.addRenderableWidget(new LiveSlider(
-                left, y, CONTENT_WIDTH, sliderH,
-                FogControlSettings.MIN_TIME_OFFSET_PERCENT, FogControlSettings.MAX_TIME_OFFSET_PERCENT, tod.morningExtraStartOffsetPercent(),
-                v -> Component.translatable("encantation.gui.fog_control.morning_mist_offset", formatSignedPercent(v)),
-                v -> {
-                    FogControlSettings cur = FogControlManager.getSettings();
-                    FogControlManager.setLiveSettings(cur.withTimeOfDay(cur.timeOfDay().withMorningExtraStartOffsetPercent(roundStep(v, 1.0D))));
                 }
         ));
         y += sliderH;

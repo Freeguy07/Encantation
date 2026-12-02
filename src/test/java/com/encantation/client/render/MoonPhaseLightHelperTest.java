@@ -74,9 +74,12 @@ class MoonPhaseLightHelperTest {
         assertEquals(MoonPhaseLightHelper.NIGHT_SKY_LIGHT_R, skyLight.x, 1.0E-6F);
         assertEquals(MoonPhaseLightHelper.NIGHT_SKY_LIGHT_G, skyLight.y, 1.0E-6F);
         assertEquals(MoonPhaseLightHelper.NIGHT_SKY_LIGHT_B, skyLight.z, 1.0E-6F);
-        // Distinct cool moonlight blue (B > G > R) rather than washed-out gray or purple
-        assertTrue(skyLight.z > skyLight.y && skyLight.y > skyLight.x, "Expected cool blue hue (B > G > R), got " + skyLight);
-        assertTrue(skyLight.z - skyLight.x > 0.70F, "Expected strong blue-over-red separation, got " + skyLight);
+        // Desaturated silvery-blue hue (B > G > R) matching the cloud moon highlight proportions
+        assertTrue(skyLight.z > skyLight.y && skyLight.y > skyLight.x, "Expected cool silvery-blue hue (B > G > R), got " + skyLight);
+        float saturation = (skyLight.z - skyLight.x) / skyLight.z;
+        assertTrue(saturation > 0.25F && saturation < 0.45F, "Expected desaturated silvery-blue, got sat=" + saturation);
+        assertEquals(GradientCloudMath.MOON_HIGHLIGHT_R / GradientCloudMath.MOON_HIGHLIGHT_B, skyLight.x / skyLight.z, 0.03F);
+        assertEquals(GradientCloudMath.MOON_HIGHLIGHT_G / GradientCloudMath.MOON_HIGHLIGHT_B, skyLight.y / skyLight.z, 0.03F);
 
         // Zero amount leaves daytime / Blood Moon sky light completely unchanged
         Vector3f dayLight = new Vector3f(1.0F, 1.0F, 1.0F);

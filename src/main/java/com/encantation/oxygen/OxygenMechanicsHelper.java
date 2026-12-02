@@ -107,13 +107,13 @@ public final class OxygenMechanicsHelper {
         if (player == null || player.level().isClientSide()) {
             return;
         }
-        if (!EncantationConfig.getLocalDamageReducesOxygenEnabled()) {
-            return;
-        }
         if (actualDamage <= 0.0F && absorbedDamage <= 0.0F) {
             return;
         }
-        if (isSuffocationDamage(source) || !canLoseOxygenUnderwater(player)) {
+        if (!isSubmergedInWater(player)
+                || !EncantationConfig.getLocalDamageReducesOxygenEnabled()
+                || isSuffocationDamage(source)
+                || !canLoseOxygenUnderwater(player)) {
             return;
         }
 

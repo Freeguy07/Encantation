@@ -9,6 +9,7 @@ import com.encantation.fog.TimeOfDayFogSettings;
 import com.encantation.fog.WaterFogSettings;
 import com.encantation.fog.WaterLightFogMath;
 import com.encantation.fog.WaterLightFogSettings;
+import com.encantation.gravity.EndGravityMath;
 import com.encantation.weather.CloudNoiseSettings;
 import com.encantation.weather.CloudNoiseType;
 import net.neoforged.neoforge.common.ModConfigSpec;
@@ -52,13 +53,13 @@ public final class EncantationConfig {
     public static final ModConfigSpec.DoubleValue FOG_TERRAIN_START_PERCENT;
     public static final ModConfigSpec.DoubleValue FOG_TERRAIN_END_PERCENT;
     public static final ModConfigSpec.EnumValue<FogShapeMode> FOG_TERRAIN_SHAPE;
+    public static final ModConfigSpec.DoubleValue FOG_TERRAIN_HORIZON_BLEND_PERCENT;
     public static final ModConfigSpec.BooleanValue FOG_WEATHER_MULTIPLIERS_ENABLED;
     public static final Map<FogCondition, ModConfigSpec.DoubleValue> FOG_CONDITION_START_MULTIPLIERS;
     public static final Map<FogCondition, ModConfigSpec.DoubleValue> FOG_CONDITION_END_MULTIPLIERS;
     public static final ModConfigSpec.BooleanValue FOG_TIME_OF_DAY_ENABLED;
     public static final ModConfigSpec.DoubleValue FOG_NIGHT_START_OFFSET_PERCENT;
     public static final ModConfigSpec.DoubleValue FOG_NIGHT_END_OFFSET_PERCENT;
-    public static final ModConfigSpec.DoubleValue FOG_MORNING_EXTRA_START_OFFSET_PERCENT;
     public static final ModConfigSpec.BooleanValue FOG_WATER_ENABLED;
     public static final ModConfigSpec.DoubleValue FOG_WATER_START_BLOCKS;
     public static final ModConfigSpec.DoubleValue FOG_WATER_END_BLOCKS;
@@ -91,27 +92,31 @@ public final class EncantationConfig {
     public static final ModConfigSpec.BooleanValue DARK_MAROON_NETHER_LIGHTING;
     public static final ModConfigSpec.BooleanValue PITCH_BLACK_END_LIGHTING;
     public static final ModConfigSpec.BooleanValue ENABLE_END_FLASHES;
-    public static final ModConfigSpec.BooleanValue UNDERWATER_BLUR_OVERLAY;
-    public static final ModConfigSpec.BooleanValue UNDERWATER_FISHEYE_OVERLAY;
+    public static final ModConfigSpec.BooleanValue DARKNESS_COLOR_SUPPRESSION;
     public static final ModConfigSpec.BooleanValue DAMAGE_REDUCES_OXYGEN;
     public static final ModConfigSpec.BooleanValue BOTTLE_RESTORES_OXYGEN_UNDERWATER;
     public static final ModConfigSpec.BooleanValue TURTLE_SCUTE_DROPS;
     public static final ModConfigSpec.BooleanValue TURTLE_SHELL_UPGRADE;
+    public static final ModConfigSpec.BooleanValue COW_MILKING_COOLDOWN;
+    public static final ModConfigSpec.BooleanValue MILK_NUTRITIONAL_VALUE;
+    public static final ModConfigSpec.BooleanValue ANVIL_REWORK;
+    public static final ModConfigSpec.BooleanValue END_LOW_GRAVITY;
+    public static final ModConfigSpec.DoubleValue END_GRAVITY_MULTIPLIER;
     public static final ModConfigSpec.BooleanValue COMPACT_PLAYER_SPAWN_EXCLUSION;
     public static final ModConfigSpec.BooleanValue REMOVE_GLOW_LICHEN;
     public static final ModConfigSpec.BooleanValue REMOVE_PHANTOMS;
     public static final ModConfigSpec.BooleanValue MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING;
 
     private static final boolean DEFAULT_ENABLE_DAILY_WEATHER_CYCLE = true;
-    private static final int DEFAULT_WEATHER_CLEAR_WEIGHT = 65;
-    private static final int DEFAULT_WEATHER_SUNNY_WEIGHT = 30;
-    private static final int DEFAULT_WEATHER_CLOUDY_WEIGHT = 15;
-    private static final int DEFAULT_WEATHER_RAIN_WEIGHT = 25;
-    private static final int DEFAULT_WEATHER_THUNDER_WEIGHT = 10;
-    private static final double DEFAULT_RAIN_AFTER_RAIN_WEIGHT_MULTIPLIER = 0.7D;
+    private static final int DEFAULT_WEATHER_CLEAR_WEIGHT = 50;
+    private static final int DEFAULT_WEATHER_SUNNY_WEIGHT = 50;
+    private static final int DEFAULT_WEATHER_CLOUDY_WEIGHT = 25;
+    private static final int DEFAULT_WEATHER_RAIN_WEIGHT = 15;
+    private static final int DEFAULT_WEATHER_THUNDER_WEIGHT = 5;
+    private static final double DEFAULT_RAIN_AFTER_RAIN_WEIGHT_MULTIPLIER = 0.5D;
     private static final double DEFAULT_THUNDER_AFTER_RAIN_WEIGHT_MULTIPLIER = 3.0D;
     private static final int DEFAULT_WEATHER_FORECAST_DAYS = 7;
-    private static final int DEFAULT_WEATHER_FORECAST_PERMISSION_LEVEL = 0;
+    private static final int DEFAULT_WEATHER_FORECAST_PERMISSION_LEVEL = 2;
     private static final boolean DEFAULT_SNOW_ABOVE_CLOUDS = true;
     private static final boolean DEFAULT_BIOME_COLORED_RAIN = true;
     private static final boolean DEFAULT_GRADIENT_CLOUDS = true;
@@ -129,12 +134,14 @@ public final class EncantationConfig {
     private static final boolean DEFAULT_DARK_MAROON_NETHER_LIGHTING = true;
     private static final boolean DEFAULT_PITCH_BLACK_END_LIGHTING = true;
     private static final boolean DEFAULT_ENABLE_END_FLASHES = true;
-    private static final boolean DEFAULT_UNDERWATER_BLUR_OVERLAY = true;
-    private static final boolean DEFAULT_UNDERWATER_FISHEYE_OVERLAY = true;
+    private static final boolean DEFAULT_DARKNESS_COLOR_SUPPRESSION = true;
     private static final boolean DEFAULT_DAMAGE_REDUCES_OXYGEN = true;
     private static final boolean DEFAULT_BOTTLE_RESTORES_OXYGEN_UNDERWATER = true;
     private static final boolean DEFAULT_TURTLE_SCUTE_DROPS = true;
     private static final boolean DEFAULT_TURTLE_SHELL_UPGRADE = true;
+    private static final boolean DEFAULT_COW_MILKING_COOLDOWN = true;
+    private static final boolean DEFAULT_MILK_NUTRITIONAL_VALUE = true;
+    private static final boolean DEFAULT_ANVIL_REWORK = true;
     private static final boolean DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION = true;
     private static final boolean DEFAULT_REMOVE_GLOW_LICHEN = true;
     private static final boolean DEFAULT_REMOVE_PHANTOMS = true;
@@ -145,7 +152,32 @@ public final class EncantationConfig {
     private static volatile Boolean serverSyncedModestMealsStamina;
     private static volatile Boolean serverSyncedRemoveGlowLichen;
     private static volatile Boolean serverSyncedRemovePhantoms;
+    private static volatile Boolean serverSyncedTurtleScuteDrops;
     private static volatile Boolean serverSyncedTurtleShellUpgrade;
+    private static volatile Boolean serverSyncedCowMilkingCooldown;
+    private static volatile Boolean serverSyncedMilkNutritionalValue;
+    private static volatile Boolean serverSyncedAnvilRework;
+    private static volatile Boolean serverSyncedEndLowGravity;
+    private static volatile Double serverSyncedEndGravityMultiplier;
+
+    // Volatile primitive caches for hot-path local config toggles (refreshed on config load/reload).
+    private static volatile boolean localCachesLoaded;
+    private static volatile boolean cachedBiomeColoredRain = DEFAULT_BIOME_COLORED_RAIN;
+    private static volatile boolean cachedSnowAboveClouds = DEFAULT_SNOW_ABOVE_CLOUDS;
+    private static volatile boolean cachedDamageReducesOxygen = DEFAULT_DAMAGE_REDUCES_OXYGEN;
+    private static volatile boolean cachedBottleRestoresOxygen = DEFAULT_BOTTLE_RESTORES_OXYGEN_UNDERWATER;
+    private static volatile boolean cachedTurtleScuteDrops = DEFAULT_TURTLE_SCUTE_DROPS;
+    private static volatile boolean cachedTurtleShellUpgrade = DEFAULT_TURTLE_SHELL_UPGRADE;
+    private static volatile boolean cachedCowMilkingCooldown = DEFAULT_COW_MILKING_COOLDOWN;
+    private static volatile boolean cachedMilkNutritionalValue = DEFAULT_MILK_NUTRITIONAL_VALUE;
+    private static volatile boolean cachedAnvilRework = DEFAULT_ANVIL_REWORK;
+    private static volatile boolean cachedEndLowGravity = EndGravityMath.DEFAULT_ENABLED;
+    private static volatile double cachedEndGravityMultiplier = EndGravityMath.DEFAULT_GRAVITY_MULTIPLIER;
+    private static volatile double cachedLocalEffectiveEndGravity = EndGravityMath.DEFAULT_GRAVITY_MULTIPLIER;
+    private static volatile double cachedClientEffectiveEndGravity = EndGravityMath.DEFAULT_GRAVITY_MULTIPLIER;
+    private static volatile boolean cachedRemoveGlowLichen = DEFAULT_REMOVE_GLOW_LICHEN;
+    private static volatile boolean cachedRemovePhantoms = DEFAULT_REMOVE_PHANTOMS;
+    private static volatile boolean cachedModestMealsStamina = true;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -197,11 +229,11 @@ public final class EncantationConfig {
                 .defineInRange("thunder_weight", DEFAULT_WEATHER_THUNDER_WEIGHT, 0, 10000);
 
         RAIN_AFTER_RAIN_WEIGHT_MULTIPLIER = builder
-                .comment("Multiplier applied to rain_weight when the previous day was Rain (e.g. 0.7 reduces consecutive rain weight by 30%).")
+                .comment("Multiplier applied to rain_weight when the previous day was Rain (e.g. 0.5 reduces consecutive rain weight by 50%).")
                 .defineInRange("rain_after_rain_weight_multiplier", DEFAULT_RAIN_AFTER_RAIN_WEIGHT_MULTIPLIER, 0.0D, 100.0D);
 
         THUNDER_AFTER_RAIN_WEIGHT_MULTIPLIER = builder
-                .comment("Multiplier applied to thunder_weight when the previous day was Rain (e.g. 3.0 turns 65/25/10 weights into 65/17.5/30 with default rain_after_rain_weight_multiplier).")
+                .comment("Multiplier applied to thunder_weight when the previous day was Rain (e.g. 3.0 turns 50/15/5 weights into 50/7.5/15 with default rain_after_rain_weight_multiplier).")
                 .defineInRange("thunder_after_rain_weight_multiplier", DEFAULT_THUNDER_AFTER_RAIN_WEIGHT_MULTIPLIER, 0.0D, 100.0D);
 
         builder.pop();
@@ -224,7 +256,7 @@ public final class EncantationConfig {
         builder.comment("Procedural blocky cloud noise settings (opens the live Cloud Noise Editor in-game)").push("cloud_noise");
 
         CLOUD_NOISE_TYPE = builder
-                .comment("Noise algorithm used to generate cloud formations: VANILLA, PERLIN, SIMPLEX, RIDGED, BILLOW, or CELLULAR.")
+                .comment("Noise algorithm used to generate cloud formations: VANILLA (square, edgy, noisy) or REALISTIC (smooth, big).")
                 .defineEnum("type", CloudNoiseSettings.DEFAULT.type());
 
         CLOUD_NOISE_SCALE = builder
@@ -292,6 +324,15 @@ public final class EncantationConfig {
                 .comment("Terrain fog geometry shape: SPHERE (default) or CYLINDER.")
                 .defineEnum("terrain_shape", FogControlSettings.DEFAULT_TERRAIN_SHAPE);
 
+        FOG_TERRAIN_HORIZON_BLEND_PERCENT = builder
+                .comment("Percentage (0 to 100, default 50) to blend final terrain fog color — including modded biome fog colors — into the horizon sky color.")
+                .defineInRange(
+                        "terrain_horizon_blend_percent",
+                        FogControlSettings.DEFAULT_HORIZON_BLEND_PERCENT,
+                        FogControlSettings.MIN_HORIZON_BLEND_PERCENT,
+                        FogControlSettings.MAX_HORIZON_BLEND_PERCENT
+                );
+
         builder.comment("Weather and atmospheric condition multipliers applied to terrain fog start/end distances").push("weather_multipliers");
 
         FOG_WEATHER_MULTIPLIERS_ENABLED = builder
@@ -321,20 +362,16 @@ public final class EncantationConfig {
         builder.comment("Time-of-day additive percentage-point shifts applied to terrain fog regardless of weather").push("time_of_day");
 
         FOG_TIME_OF_DAY_ENABLED = builder
-                .comment("If true, shifts Overworld terrain fog closer at night and pulls fog start in further during early morning mist.")
+                .comment("If true, shifts Overworld terrain fog closer at night (fading out smoothly from sunrise tick 0 to mid-morning).")
                 .define("enabled", FogControlSettings.DEFAULT_TIME_OF_DAY_FOG_ENABLED);
 
         FOG_NIGHT_START_OFFSET_PERCENT = builder
-                .comment("Percentage-point shift applied to terrain fog start at night regardless of weather (default -5.0%).")
+                .comment("Percentage-point shift applied to terrain fog start at night regardless of weather (default -50.0%, clamped at 0% minimum).")
                 .defineInRange("night_start_offset_percent", FogControlSettings.DEFAULT_NIGHT_START_OFFSET_PERCENT, FogControlSettings.MIN_TIME_OFFSET_PERCENT, FogControlSettings.MAX_TIME_OFFSET_PERCENT);
 
         FOG_NIGHT_END_OFFSET_PERCENT = builder
-                .comment("Percentage-point shift applied to terrain fog end at night regardless of weather (default -5.0%).")
+                .comment("Percentage-point shift applied to terrain fog end at night regardless of weather (default 0.0%).")
                 .defineInRange("night_end_offset_percent", FogControlSettings.DEFAULT_NIGHT_END_OFFSET_PERCENT, FogControlSettings.MIN_TIME_OFFSET_PERCENT, FogControlSettings.MAX_TIME_OFFSET_PERCENT);
-
-        FOG_MORNING_EXTRA_START_OFFSET_PERCENT = builder
-                .comment("Additional percentage-point shift applied to terrain fog start during early morning mist regardless of weather (default -5.0%, for -10.0% total at sunrise).")
-                .defineInRange("morning_extra_start_offset_percent", FogControlSettings.DEFAULT_MORNING_EXTRA_START_OFFSET_PERCENT, FogControlSettings.MIN_TIME_OFFSET_PERCENT, FogControlSettings.MAX_TIME_OFFSET_PERCENT);
 
         builder.pop();
 
@@ -349,11 +386,11 @@ public final class EncantationConfig {
                 .defineInRange("start_blocks", FogControlSettings.DEFAULT_WATER_START_BLOCKS, FogControlSettings.MIN_WATER_START_BLOCKS, FogControlSettings.MAX_WATER_START_BLOCKS);
 
         FOG_WATER_END_BLOCKS = builder
-                .comment("Maximum underwater fog end distance in blocks for normal biomes (default 30.0; vanilla is 96.0).")
+                .comment("Maximum underwater fog end distance in blocks for normal biomes (default 50.0; vanilla is 96.0).")
                 .defineInRange("end_blocks", FogControlSettings.DEFAULT_WATER_END_BLOCKS, FogControlSettings.MIN_WATER_END_BLOCKS, FogControlSettings.MAX_WATER_END_BLOCKS);
 
         FOG_WATER_CLOSER_BIOME_END_BLOCKS = builder
-                .comment("Maximum underwater fog end distance in blocks for biomes tagged minecraft:has_closer_water_fog, such as swamps (default 15.0; vanilla is 81.6).")
+                .comment("Maximum underwater fog end distance in blocks for biomes tagged minecraft:has_closer_water_fog, such as swamps (default 30.0; vanilla is 81.6).")
                 .defineInRange("closer_biome_end_blocks", FogControlSettings.DEFAULT_WATER_CLOSER_BIOME_END_BLOCKS, FogControlSettings.MIN_WATER_END_BLOCKS, FogControlSettings.MAX_WATER_END_BLOCKS);
 
         FOG_WATER_SHAPE = builder
@@ -373,7 +410,7 @@ public final class EncantationConfig {
                 .defineInRange("light_dark_level", WaterLightFogMath.DEFAULT_DARK_LIGHT_LEVEL, WaterLightFogMath.MIN_DARK_LIGHT_LEVEL, WaterLightFogMath.MAX_DARK_LIGHT_LEVEL);
 
         FOG_WATER_LIGHT_MAX_DESATURATION = builder
-                .comment("Maximum desaturation applied to underwater fog in complete darkness (0.0 = unchanged, 1.0 = grayscale, default 0.80).")
+                .comment("Maximum desaturation applied to underwater fog in complete darkness (0.0 = unchanged, 1.0 = grayscale, default 0.25).")
                 .defineInRange("light_max_desaturation", WaterLightFogMath.DEFAULT_MAX_DESATURATION, 0.0D, 1.0D);
 
         FOG_WATER_LIGHT_MIN_BRIGHTNESS = builder
@@ -397,7 +434,7 @@ public final class EncantationConfig {
                 .defineInRange("start_percent", FogControlSettings.DEFAULT_NETHER_START_PERCENT, FogControlSettings.MIN_START_PERCENT, FogControlSettings.MAX_START_PERCENT);
 
         FOG_NETHER_END_PERCENT = builder
-                .comment("Nether fog end distance as a percentage of render distance (default 50%).")
+                .comment("Nether fog end distance as a percentage of render distance (default 80%).")
                 .defineInRange("end_percent", FogControlSettings.DEFAULT_NETHER_END_PERCENT, FogControlSettings.MIN_END_PERCENT, FogControlSettings.MAX_END_PERCENT);
 
         FOG_NETHER_SHAPE = builder
@@ -413,7 +450,7 @@ public final class EncantationConfig {
                 .define("enabled", FogControlSettings.DEFAULT_END_ENABLED);
 
         FOG_END_START_PERCENT = builder
-                .comment("The End fog start distance as a percentage of render distance (default 25%).")
+                .comment("The End fog start distance as a percentage of render distance (default 35%).")
                 .defineInRange("start_percent", FogControlSettings.DEFAULT_END_START_PERCENT, FogControlSettings.MIN_START_PERCENT, FogControlSettings.MAX_START_PERCENT);
 
         FOG_END_END_PERCENT = builder
@@ -477,15 +514,11 @@ public final class EncantationConfig {
                 .comment("If true, periodically triggers End sky flashes with a lavender sky flare, delayed distant rumble, and lavender world illumination.")
                 .define("enable_end_flashes", DEFAULT_ENABLE_END_FLASHES);
 
+        DARKNESS_COLOR_SUPPRESSION = builder
+                .comment("If true, slowly adapts your eyes in darkness across all dimensions, gently increasing gamma (+0.20) and brightness (up to 5%) while suppressing dark color saturation and chroma range (Purkinje rod vision) and keeping bright light sources vivid.")
+                .define("darkness_color_suppression", DEFAULT_DARKNESS_COLOR_SUPPRESSION);
+
         builder.pop();
-
-        UNDERWATER_BLUR_OVERLAY = builder
-                .comment("If true, applies a subtle softening blur overlay to the 3D world while the camera is submerged in water (keeping HUD and menus sharp).")
-                .define("underwater_blur_overlay", DEFAULT_UNDERWATER_BLUR_OVERLAY);
-
-        UNDERWATER_FISHEYE_OVERLAY = builder
-                .comment("If true, applies a subtle convex fisheye lens distortion to the 3D world while the camera is submerged in water (keeping HUD and menus undistorted).")
-                .define("underwater_fisheye_overlay", DEFAULT_UNDERWATER_FISHEYE_OVERLAY);
 
         builder.pop();
 
@@ -552,6 +585,38 @@ public final class EncantationConfig {
         TURTLE_SHELL_UPGRADE = builder
                 .comment("If true, wearing a Turtle Shell replaces its vanilla 10-second Water Breathing with doubled oxygen (a second row of 10 bubbles) and prevents underwater bubble loss on hits.")
                 .define("turtle_shell_upgrade", DEFAULT_TURTLE_SHELL_UPGRADE);
+
+        builder.pop();
+
+        builder.comment("Milking cooldown and Milk Bucket nutrition settings").push("milk");
+
+        COW_MILKING_COOLDOWN = builder
+                .comment("If true, milking a Cow, Mooshroom (bucket or bowl), or Goat puts it on a 3-minute cooldown; attempting to milk while on cooldown shows angry villager particles and plays an angry moo/bleat.")
+                .define("cow_milking_cooldown", DEFAULT_COW_MILKING_COOLDOWN);
+
+        MILK_NUTRITIONAL_VALUE = builder
+                .comment("If true, drinking a Milk Bucket replenishes Steak-equivalent food (and with Modest Meals installed, 4 hearts of health regeneration over 12s plus 2 full stamina bolts).")
+                .define("milk_nutritional_value", DEFAULT_MILK_NUTRITIONAL_VALUE);
+
+        builder.pop();
+
+        builder.comment("Reworked Anvil, repair balance, and Smithing Table replacement settings").push("anvil");
+
+        ANVIL_REWORK = builder
+                .comment("If true, removes Anvil XP costs and prior-work limits, suppresses Anvil and crafting-grid item combining, makes Anvil repairs restore 50% durability per material, adds 5%-per-material crafting-grid repairs, adds a trim/upgrade template slot to the Anvil, and replaces the Smithing Table across recipes, structures, and Toolsmith villagers.")
+                .define("rework_anvil", DEFAULT_ANVIL_REWORK);
+
+        builder.pop();
+
+        builder.comment("Lunar low-gravity physics settings for The End dimension").push("end");
+
+        END_LOW_GRAVITY = builder
+                .comment("If true, reduces gravity in The End for players, mobs, projectiles, dropped items, falling blocks, and falling debris particles, with physically scaled safe fall distance and fall damage.")
+                .define("low_gravity", EndGravityMath.DEFAULT_ENABLED);
+
+        END_GRAVITY_MULTIPLIER = builder
+                .comment("Gravity scale in The End relative to the Overworld (default 0.30 = ~3.2-block lunar hops and 10-block safe fall distance; 0.165 = literal 1/6g Moon gravity).")
+                .defineInRange("gravity_multiplier", EndGravityMath.DEFAULT_GRAVITY_MULTIPLIER, EndGravityMath.MIN_GRAVITY_MULTIPLIER, EndGravityMath.MAX_GRAVITY_MULTIPLIER);
 
         builder.pop();
 
@@ -657,7 +722,8 @@ public final class EncantationConfig {
     }
 
     public static boolean getLocalSnowAboveCloudsEnabled() {
-        return SPEC.isLoaded() ? SNOW_ABOVE_CLOUDS.get() : DEFAULT_SNOW_ABOVE_CLOUDS;
+        ensureLocalCachesLoaded();
+        return cachedSnowAboveClouds;
     }
 
     public static boolean isSnowAboveCloudsEnabled(boolean isClientSide) {
@@ -671,7 +737,8 @@ public final class EncantationConfig {
     }
 
     public static boolean getLocalBiomeColoredRainEnabled() {
-        return SPEC.isLoaded() ? BIOME_COLORED_RAIN.get() : DEFAULT_BIOME_COLORED_RAIN;
+        ensureLocalCachesLoaded();
+        return cachedBiomeColoredRain;
     }
 
     public static boolean getLocalGradientCloudsEnabled() {
@@ -753,13 +820,13 @@ public final class EncantationConfig {
                         FOG_TERRAIN_END_PERCENT.get(),
                         FOG_TERRAIN_SHAPE.get()
                 ),
+                FOG_TERRAIN_HORIZON_BLEND_PERCENT.get(),
                 FOG_WEATHER_MULTIPLIERS_ENABLED.get(),
                 multipliers,
                 new TimeOfDayFogSettings(
                         FOG_TIME_OF_DAY_ENABLED.get(),
                         FOG_NIGHT_START_OFFSET_PERCENT.get(),
-                        FOG_NIGHT_END_OFFSET_PERCENT.get(),
-                        FOG_MORNING_EXTRA_START_OFFSET_PERCENT.get()
+                        FOG_NIGHT_END_OFFSET_PERCENT.get()
                 ),
                 new WaterFogSettings(
                         FOG_WATER_ENABLED.get(),
@@ -808,6 +875,7 @@ public final class EncantationConfig {
         FOG_TERRAIN_START_PERCENT.set(terrain.startPercent());
         FOG_TERRAIN_END_PERCENT.set(terrain.endPercent());
         FOG_TERRAIN_SHAPE.set(terrain.shape());
+        FOG_TERRAIN_HORIZON_BLEND_PERCENT.set(settings.horizonBlendPercent());
         FOG_WEATHER_MULTIPLIERS_ENABLED.set(settings.weatherMultipliersEnabled());
         for (FogCondition condition : FogCondition.cachedValues()) {
             FogMultiplier mult = settings.multiplierFor(condition);
@@ -818,7 +886,6 @@ public final class EncantationConfig {
         FOG_TIME_OF_DAY_ENABLED.set(tod.enabled());
         FOG_NIGHT_START_OFFSET_PERCENT.set(tod.nightStartOffsetPercent());
         FOG_NIGHT_END_OFFSET_PERCENT.set(tod.nightEndOffsetPercent());
-        FOG_MORNING_EXTRA_START_OFFSET_PERCENT.set(tod.morningExtraStartOffsetPercent());
         WaterFogSettings water = settings.water();
         FOG_WATER_ENABLED.set(water.enabled());
         FOG_WATER_START_BLOCKS.set(water.startBlocks());
@@ -908,16 +975,10 @@ public final class EncantationConfig {
                 : DEFAULT_ENABLE_END_FLASHES;
     }
 
-    public static boolean getLocalUnderwaterBlurOverlayEnabled() {
+    public static boolean getLocalDarknessColorSuppressionEnabled() {
         return SPEC.isLoaded()
-                ? UNDERWATER_BLUR_OVERLAY.get()
-                : DEFAULT_UNDERWATER_BLUR_OVERLAY;
-    }
-
-    public static boolean getLocalUnderwaterFisheyeOverlayEnabled() {
-        return SPEC.isLoaded()
-                ? UNDERWATER_FISHEYE_OVERLAY.get()
-                : DEFAULT_UNDERWATER_FISHEYE_OVERLAY;
+                ? DARKNESS_COLOR_SUPPRESSION.get()
+                : DEFAULT_DARKNESS_COLOR_SUPPRESSION;
     }
 
     public static boolean getLocalCompactPlayerSpawnExclusionEnabled() {
@@ -926,28 +987,80 @@ public final class EncantationConfig {
                 : DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION;
     }
 
+    public static void reloadLocalCaches() {
+        if (!SPEC.isLoaded()) {
+            return;
+        }
+        cachedBiomeColoredRain = BIOME_COLORED_RAIN.get();
+        cachedSnowAboveClouds = SNOW_ABOVE_CLOUDS.get();
+        cachedDamageReducesOxygen = DAMAGE_REDUCES_OXYGEN.get();
+        cachedBottleRestoresOxygen = BOTTLE_RESTORES_OXYGEN_UNDERWATER.get();
+        cachedTurtleScuteDrops = TURTLE_SCUTE_DROPS.get();
+        cachedTurtleShellUpgrade = TURTLE_SHELL_UPGRADE.get();
+        cachedCowMilkingCooldown = COW_MILKING_COOLDOWN.get();
+        cachedMilkNutritionalValue = MILK_NUTRITIONAL_VALUE.get();
+        cachedAnvilRework = ANVIL_REWORK.get();
+        boolean endLow = END_LOW_GRAVITY.get();
+        double endMult = EndGravityMath.sanitizeMultiplier(END_GRAVITY_MULTIPLIER.get());
+        cachedEndLowGravity = endLow;
+        cachedEndGravityMultiplier = endMult;
+        cachedRemoveGlowLichen = REMOVE_GLOW_LICHEN.get();
+        cachedRemovePhantoms = REMOVE_PHANTOMS.get();
+        cachedModestMealsStamina = MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.get();
+        refreshEffectiveEndGravityCaches();
+        localCachesLoaded = true;
+    }
+
+    private static void ensureLocalCachesLoaded() {
+        if (!localCachesLoaded && SPEC.isLoaded()) {
+            reloadLocalCaches();
+        }
+    }
+
+    private static void refreshEffectiveEndGravityCaches() {
+        boolean localEnabled = cachedEndLowGravity;
+        double localMult = cachedEndGravityMultiplier;
+        cachedLocalEffectiveEndGravity = (localEnabled && EndGravityMath.isReducedGravity(localMult))
+                ? localMult
+                : EndGravityMath.MAX_GRAVITY_MULTIPLIER;
+
+        Boolean syncedEnabled = serverSyncedEndLowGravity;
+        Double syncedMult = serverSyncedEndGravityMultiplier;
+        boolean clientEnabled = syncedEnabled != null ? syncedEnabled : localEnabled;
+        double clientMult = syncedMult != null ? syncedMult : localMult;
+        cachedClientEffectiveEndGravity = (clientEnabled && EndGravityMath.isReducedGravity(clientMult))
+                ? clientMult
+                : EndGravityMath.MAX_GRAVITY_MULTIPLIER;
+    }
+
     public static boolean getLocalDamageReducesOxygenEnabled() {
-        return SPEC.isLoaded()
-                ? DAMAGE_REDUCES_OXYGEN.get()
-                : DEFAULT_DAMAGE_REDUCES_OXYGEN;
+        ensureLocalCachesLoaded();
+        return cachedDamageReducesOxygen;
     }
 
     public static boolean getLocalBottleRestoresOxygenUnderwaterEnabled() {
-        return SPEC.isLoaded()
-                ? BOTTLE_RESTORES_OXYGEN_UNDERWATER.get()
-                : DEFAULT_BOTTLE_RESTORES_OXYGEN_UNDERWATER;
+        ensureLocalCachesLoaded();
+        return cachedBottleRestoresOxygen;
     }
 
     public static boolean getLocalTurtleScuteDropsEnabled() {
-        return SPEC.isLoaded()
-                ? TURTLE_SCUTE_DROPS.get()
-                : DEFAULT_TURTLE_SCUTE_DROPS;
+        ensureLocalCachesLoaded();
+        return cachedTurtleScuteDrops;
+    }
+
+    public static boolean isTurtleScuteDropsEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedTurtleScuteDrops;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalTurtleScuteDropsEnabled();
     }
 
     public static boolean getLocalTurtleShellUpgradeEnabled() {
-        return SPEC.isLoaded()
-                ? TURTLE_SHELL_UPGRADE.get()
-                : DEFAULT_TURTLE_SHELL_UPGRADE;
+        ensureLocalCachesLoaded();
+        return cachedTurtleShellUpgrade;
     }
 
     public static boolean isTurtleShellUpgradeEnabled(boolean isClientSide) {
@@ -960,10 +1073,98 @@ public final class EncantationConfig {
         return getLocalTurtleShellUpgradeEnabled();
     }
 
+    public static boolean getLocalCowMilkingCooldownEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedCowMilkingCooldown;
+    }
+
+    public static boolean isCowMilkingCooldownEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedCowMilkingCooldown;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalCowMilkingCooldownEnabled();
+    }
+
+    public static boolean getLocalMilkNutritionalValueEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedMilkNutritionalValue;
+    }
+
+    public static boolean isMilkNutritionalValueEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedMilkNutritionalValue;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalMilkNutritionalValueEnabled();
+    }
+
+    public static boolean getLocalAnvilReworkEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedAnvilRework;
+    }
+
+    public static boolean isAnvilReworkEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedAnvilRework;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalAnvilReworkEnabled();
+    }
+
+    public static boolean getEffectiveAnvilReworkEnabled() {
+        Boolean synced = serverSyncedAnvilRework;
+        return synced != null ? synced : getLocalAnvilReworkEnabled();
+    }
+
+    public static boolean getLocalEndLowGravityEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedEndLowGravity;
+    }
+
+    public static boolean isEndLowGravityEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedEndLowGravity;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalEndLowGravityEnabled();
+    }
+
+    public static double getLocalEndGravityMultiplier() {
+        ensureLocalCachesLoaded();
+        return cachedEndGravityMultiplier;
+    }
+
+    public static double getEndGravityMultiplier(boolean isClientSide) {
+        if (isClientSide) {
+            Double synced = serverSyncedEndGravityMultiplier;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalEndGravityMultiplier();
+    }
+
+    /**
+     * Single-read primitive getter returning the effective End gravity multiplier ({@code 1.0D} when disabled
+     * or at unity) for per-entity and per-particle hot paths.
+     */
+    public static double getEffectiveEndGravityMultiplier(boolean isClientSide) {
+        ensureLocalCachesLoaded();
+        return isClientSide ? cachedClientEffectiveEndGravity : cachedLocalEffectiveEndGravity;
+    }
+
     public static boolean getLocalRemoveGlowLichen() {
-        return SPEC.isLoaded()
-                ? REMOVE_GLOW_LICHEN.get()
-                : DEFAULT_REMOVE_GLOW_LICHEN;
+        ensureLocalCachesLoaded();
+        return cachedRemoveGlowLichen;
     }
 
     public static boolean isRemoveGlowLichenEnabled(boolean isClientSide) {
@@ -977,9 +1178,8 @@ public final class EncantationConfig {
     }
 
     public static boolean getLocalRemovePhantoms() {
-        return SPEC.isLoaded()
-                ? REMOVE_PHANTOMS.get()
-                : DEFAULT_REMOVE_PHANTOMS;
+        ensureLocalCachesLoaded();
+        return cachedRemovePhantoms;
     }
 
     public static boolean isRemovePhantomsEnabled(boolean isClientSide) {
@@ -993,7 +1193,8 @@ public final class EncantationConfig {
     }
 
     public static boolean getLocalModestMealsSwordBlockingStaminaEnabled() {
-        return !SPEC.isLoaded() || MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.get();
+        ensureLocalCachesLoaded();
+        return cachedModestMealsStamina;
     }
 
     public static boolean isModestMealsSwordBlockingStaminaEnabled(boolean isClientSide) {
@@ -1013,7 +1214,13 @@ public final class EncantationConfig {
             boolean modestMealsStaminaOnSwordBlocking,
             boolean removeGlowLichen,
             boolean removePhantoms,
-            boolean turtleShellUpgrade
+            boolean turtleScuteDrops,
+            boolean turtleShellUpgrade,
+            boolean cowMilkingCooldown,
+            boolean milkNutritionalValue,
+            boolean reworkAnvil,
+            boolean endLowGravity,
+            double endGravityMultiplier
     ) {
         serverSyncedRemoveShieldBlockDelay = removeShieldBlockDelay;
         serverSyncedRequireCoalToEditSigns = requireCoalToEditSigns;
@@ -1021,7 +1228,14 @@ public final class EncantationConfig {
         serverSyncedModestMealsStamina = modestMealsStaminaOnSwordBlocking;
         serverSyncedRemoveGlowLichen = removeGlowLichen;
         serverSyncedRemovePhantoms = removePhantoms;
+        serverSyncedTurtleScuteDrops = turtleScuteDrops;
         serverSyncedTurtleShellUpgrade = turtleShellUpgrade;
+        serverSyncedCowMilkingCooldown = cowMilkingCooldown;
+        serverSyncedMilkNutritionalValue = milkNutritionalValue;
+        serverSyncedAnvilRework = reworkAnvil;
+        serverSyncedEndLowGravity = endLowGravity;
+        serverSyncedEndGravityMultiplier = EndGravityMath.sanitizeMultiplier(endGravityMultiplier);
+        refreshEffectiveEndGravityCaches();
     }
 
     public static void clearServerSync() {
@@ -1031,6 +1245,13 @@ public final class EncantationConfig {
         serverSyncedModestMealsStamina = null;
         serverSyncedRemoveGlowLichen = null;
         serverSyncedRemovePhantoms = null;
+        serverSyncedTurtleScuteDrops = null;
         serverSyncedTurtleShellUpgrade = null;
+        serverSyncedCowMilkingCooldown = null;
+        serverSyncedMilkNutritionalValue = null;
+        serverSyncedAnvilRework = null;
+        serverSyncedEndLowGravity = null;
+        serverSyncedEndGravityMultiplier = null;
+        refreshEffectiveEndGravityCaches();
     }
 }

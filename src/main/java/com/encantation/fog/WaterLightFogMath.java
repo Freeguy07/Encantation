@@ -22,7 +22,7 @@ public final class WaterLightFogMath {
      */
     public static final double DEFAULT_BRIGHT_LIGHT_LEVEL = 14.0D;
     public static final double DEFAULT_DARK_LIGHT_LEVEL = 0.0D;
-    public static final double DEFAULT_MAX_DESATURATION = 0.80D;
+    public static final double DEFAULT_MAX_DESATURATION = 0.25D;
     public static final double DEFAULT_MIN_BRIGHTNESS = 0.12D;
     public static final double MIN_DISTANCE_SCALE = 0.10D;
     public static final double MAX_DISTANCE_SCALE = 1.0D;

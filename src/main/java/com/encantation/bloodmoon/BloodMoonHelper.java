@@ -50,6 +50,9 @@ public final class BloodMoonHelper {
     private static final float BLOOD_MOON_G = 0.18F;
     private static final float BLOOD_MOON_B = 0.14F;
 
+    // Slightly translucent Blood Moon disc alpha so it reads as an ethereal mirage rather than a physical body.
+    public static final float BLOOD_MOON_MIRAGE_ALPHA = 0.72F;
+
     // Pre-scaled [0..255] deep-crimson water target offsets tuned to harmonize with Blood Moon horizon fog.
     private static final float WATER_TARGET_BASE_R = 115.0F;
     private static final float WATER_TARGET_BASE_G = 10.0F;
@@ -232,6 +235,17 @@ public final class BloodMoonHelper {
 
     public static float moonBlue(float intensity) {
         return Mth.lerp(Mth.clamp(intensity, 0.0F, 1.0F), 1.0F, BLOOD_MOON_B);
+    }
+
+    /**
+     * Returns the alpha multiplier for the main red Blood Moon disc in {@code [BLOOD_MOON_MIRAGE_ALPHA, 1.0]},
+     * making the Blood Moon slightly translucent so it reads as an ethereal mirage rather than a solid body.
+     */
+    public static float moonAlphaScale(float intensity) {
+        if (!Float.isFinite(intensity) || intensity <= 0.0F) {
+            return 1.0F;
+        }
+        return Mth.lerp(Mth.clamp(intensity, 0.0F, 1.0F), 1.0F, BLOOD_MOON_MIRAGE_ALPHA);
     }
 
     /**

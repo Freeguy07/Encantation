@@ -3,18 +3,23 @@ package com.encantation.config;
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.encantation.Encantation;
+import com.encantation.weather.CloudNoiseSettings;
+import com.encantation.weather.CloudNoiseType;
 import net.neoforged.fml.loading.FMLPaths;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * One-time pre-load migrator that moves legacy top-level TOML keys in {@code encantation-common.toml}
- * into the reorganized {@code atmosphere}, {@code gameplay}, and {@code compatibility} categories.
+ * into the reorganized {@code atmosphere}, {@code gameplay}, and {@code compatibility} categories,
+ * and upgrades removed {@code cloud_noise.type} enum values to {@link CloudNoiseSettings#DEFAULT_TYPE}.
  */
 public final class EncantationConfigMigration {
     private static final String COMMON_CONFIG_FILE = Encantation.MODID + "-common.toml";
+    private static final List<String> CLOUD_NOISE_TYPE_PATH = List.of("atmosphere", "clouds", "cloud_noise", "type");
 
     private record KeyMapping(List<String> oldPath, List<String> newPath) {
     }
@@ -120,6 +125,14 @@ public final class EncantationConfigMigration {
                 changed = true;
             }
 
+            if (config.contains(CLOUD_NOISE_TYPE_PATH)) {
+                Object rawType = config.getRaw(CLOUD_NOISE_TYPE_PATH);
+                if (rawType instanceof String typeName && !isValidCloudNoiseType(typeName)) {
+                    config.set(CLOUD_NOISE_TYPE_PATH, CloudNoiseSettings.DEFAULT_TYPE.name());
+                    changed = true;
+                }
+            }
+
             for (List<String> legacyTable : LEGACY_TABLES) {
                 if (!config.contains(legacyTable)) {
                     continue;
@@ -136,6 +149,16 @@ public final class EncantationConfigMigration {
             }
             return changed;
         }
+    }
+
+    private static boolean isValidCloudNoiseType(String raw) {
+        String normalized = raw.trim().toUpperCase(Locale.ROOT);
+        for (CloudNoiseType type : CloudNoiseType.values()) {
+            if (type.name().equals(normalized)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static KeyMapping map(List<String> oldPath, List<String> newPath) {

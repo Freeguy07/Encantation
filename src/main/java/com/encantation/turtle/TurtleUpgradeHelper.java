@@ -93,22 +93,37 @@ public final class TurtleUpgradeHelper {
         return currentAir;
     }
 
+    public static int computeHudFullBubbles(int airSupply, int maxAirSupply) {
+        int clampedMax = Math.max(OxygenMechanicsHelper.AIR_TICKS_PER_BUBBLE, maxAirSupply);
+        int clampedAir = Math.min(airSupply, clampedMax);
+        if (clampedAir <= 0) {
+            return 0;
+        }
+        return Math.max(0, Mth.ceil((double) (clampedAir - 2) / (double) OxygenMechanicsHelper.AIR_TICKS_PER_BUBBLE));
+    }
+
+    public static int computeHudTotalBubbles(int airSupply, int maxAirSupply) {
+        int clampedMax = Math.max(OxygenMechanicsHelper.AIR_TICKS_PER_BUBBLE, maxAirSupply);
+        int clampedAir = Math.min(airSupply, clampedMax);
+        if (clampedAir <= 0) {
+            return 0;
+        }
+        return Math.max(0, Mth.ceil((double) clampedAir / (double) OxygenMechanicsHelper.AIR_TICKS_PER_BUBBLE));
+    }
+
+    public static int computeHudVisibleRows(int totalVisibleBubbles) {
+        return totalVisibleBubbles <= 0 ? 1 : ((totalVisibleBubbles - 1) / BUBBLES_PER_ROW) + 1;
+    }
+
     /**
      * Computes multi-row HUD bubble counts using vanilla's 30-air-ticks-per-bubble scale
      * so 600 max air renders as 2 rows of 10 bubbles (top row draining first).
      */
     public static HudBubbleLayout computeHudBubbleLayout(int airSupply, int maxAirSupply) {
-        int clampedMax = Math.max(OxygenMechanicsHelper.AIR_TICKS_PER_BUBBLE, maxAirSupply);
-        int clampedAir = Math.min(airSupply, clampedMax);
-        if (clampedAir <= 0) {
-            return new HudBubbleLayout(0, 0, 1);
-        }
-        double ticksPerBubble = OxygenMechanicsHelper.AIR_TICKS_PER_BUBBLE;
-        int full = Math.max(0, Mth.ceil((double) (clampedAir - 2) / ticksPerBubble));
-        int total = Math.max(0, Mth.ceil((double) clampedAir / ticksPerBubble));
+        int full = computeHudFullBubbles(airSupply, maxAirSupply);
+        int total = computeHudTotalBubbles(airSupply, maxAirSupply);
         int bursting = Math.max(0, total - full);
-        int visible = full + bursting;
-        int visibleRows = visible <= 0 ? 1 : ((visible - 1) / BUBBLES_PER_ROW) + 1;
+        int visibleRows = computeHudVisibleRows(full + bursting);
         return new HudBubbleLayout(full, bursting, visibleRows);
     }
 
@@ -119,12 +134,14 @@ public final class TurtleUpgradeHelper {
     }
 
     public static int computePlayerMaxAirSupply(Player player, int baseMaxAir) {
-        if (player == null) {
+        if (player == null || baseMaxAir <= 0) {
             return baseMaxAir;
         }
         boolean isClient = player.level() != null && player.level().isClientSide();
-        boolean enabled = EncantationConfig.isTurtleShellUpgradeEnabled(isClient);
-        return computeMaxAirSupply(baseMaxAir, isWearingTurtleShell(player), enabled);
+        if (!EncantationConfig.isTurtleShellUpgradeEnabled(isClient)) {
+            return baseMaxAir;
+        }
+        return isWearingTurtleShell(player) ? baseMaxAir * TURTLE_SHELL_MAX_AIR_MULTIPLIER : baseMaxAir;
     }
 
     public static boolean preventsHitOxygenLoss(Player player) {
@@ -173,16 +190,17 @@ public final class TurtleUpgradeHelper {
         if (player == null || turtle == null || !turtle.isAlive() || turtle.isBaby()) {
             return InteractionResult.PASS;
         }
-        if (!EncantationConfig.getLocalTurtleScuteDropsEnabled()) {
+        if (!stack.canPerformAction(ItemAbilities.BRUSH_BRUSH)) {
             return InteractionResult.PASS;
         }
-        if (!stack.canPerformAction(ItemAbilities.BRUSH_BRUSH)) {
+        boolean isClient = player.level().isClientSide();
+        if (!EncantationConfig.isTurtleScuteDropsEnabled(isClient)) {
             return InteractionResult.PASS;
         }
         if (player.getCooldowns().isOnCooldown(stack.getItem())) {
             return InteractionResult.CONSUME;
         }
-        if (player.level().isClientSide()) {
+        if (isClient) {
             return InteractionResult.SUCCESS;
         }
 

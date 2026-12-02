@@ -24,6 +24,32 @@ public final class CelestialSphereMath {
     public static final int PATCHES_PER_FACE = 16;
     public static final int TOTAL_PATCH_COUNT = CUBE_FACE_COUNT * PATCHES_PER_FACE;
     public static final int SPATIAL_BUCKET_COUNT = CUBE_FACE_COUNT * 256;
+    /**
+     * Maximum apparent visual magnitude {@code V} rendered on both the Overworld and End celestial domes.
+     * Drops the dimmest, tiniest ~68% of the BSC5 catalog ({@code V > 5.5}) to reduce night-sky noise
+     * while keeping all constellations and End Flash candidates intact.
+     */
+    public static final float MAX_RENDERED_STAR_MAGNITUDE = 5.5F;
+    /**
+     * Global star visibility multiplier applied uniformly to both the Overworld and End celestial domes
+     * so remaining stars appear slightly dimmer without altering intrinsic Blood Moon landmark thresholds.
+     */
+    public static final float STAR_BRIGHTNESS_SCALE = 0.78F;
+    /**
+     * Distance at which vanilla {@code LevelRenderer.renderSky} draws the Moon quad ({@code y = -100}).
+     */
+    public static final float MOON_QUAD_DISTANCE = 100.0F;
+    /**
+     * Fraction of the Moon quad half-size occupied by the solid 8x8 Moon body inside each 32x32 tile
+     * of {@code moon_phases.png} (pixels {@code [12..19]} out of {@code [0..31]} = {@code 8 / 32 = 0.25}),
+     * keeping the outer radial glow halo open to surrounding stars.
+     */
+    public static final float MOON_OPAQUE_BODY_RATIO = 0.25F;
+    /**
+     * Radial scale applied to the depth-only Moon occluder so it sits strictly in front of the
+     * radius-100 star sphere ({@code y = -90}) while preserving identical screen-space projection.
+     */
+    public static final float MOON_OCCLUDER_DEPTH_SCALE = 0.90F;
     private static final float INV_TWO_PI = (float) (1.0D / (Math.PI * 2.0D));
 
     private CelestialSphereMath() {
@@ -483,6 +509,52 @@ public final class CelestialSphereMath {
     public static float starBaseBrightness(float magnitude) {
         float t = Mth.clamp((6.8F - magnitude) / 8.3F, 0.0F, 1.0F);
         return 0.14F + (float) Math.pow(t, 1.65D) * 0.86F;
+    }
+
+    /**
+     * Returns {@code true} if a catalog star with apparent visual magnitude {@code V} is bright enough
+     * to be rendered on the Overworld and End celestial domes.
+     */
+    public static boolean isRenderableStarMagnitude(float magnitude) {
+        return Float.isFinite(magnitude) && magnitude <= MAX_RENDERED_STAR_MAGNITUDE;
+    }
+
+    /**
+     * Scales raw sky star visibility in {@code [0, 1]} by {@link #STAR_BRIGHTNESS_SCALE} so remaining
+     * stars across both the Overworld and The End render slightly dimmer.
+     */
+    public static float scaleStarVisibility(float rawVisibility) {
+        if (!Float.isFinite(rawVisibility)) {
+            return 0.0F;
+        }
+        return Mth.clamp(rawVisibility, 0.0F, 1.0F) * STAR_BRIGHTNESS_SCALE;
+    }
+
+    /**
+     * Computes the half-width at {@code y = -100} of the solid 8x8 Moon body inside a Moon quad
+     * of half-size {@code moonQuadSize} (e.g. {@code 20.0F}, or larger during a Blood Moon).
+     */
+    public static float moonOpaqueHalfSize(float moonQuadSize) {
+        if (!Float.isFinite(moonQuadSize) || moonQuadSize <= 0.0F) {
+            return 0.0F;
+        }
+        return moonQuadSize * MOON_OPAQUE_BODY_RATIO;
+    }
+
+    /**
+     * Computes the half-width of the depth-only Moon occluder quad at {@link #moonOccluderY()},
+     * matching the exact screen-space footprint of {@link #moonOpaqueHalfSize(float)} at {@code y = -100}.
+     */
+    public static float moonOccluderHalfSize(float moonQuadSize) {
+        return moonOpaqueHalfSize(moonQuadSize) * MOON_OCCLUDER_DEPTH_SCALE;
+    }
+
+    /**
+     * Returns the Y coordinate in Moon pose space where the depth-only Moon occluder quad is drawn
+     * ({@code -90.0F}), strictly closer than the radius-100 star sphere.
+     */
+    public static float moonOccluderY() {
+        return -MOON_QUAD_DISTANCE * MOON_OCCLUDER_DEPTH_SCALE;
     }
 
     /**

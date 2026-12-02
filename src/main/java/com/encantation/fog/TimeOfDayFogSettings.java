@@ -6,14 +6,12 @@ package com.encantation.fog;
 public record TimeOfDayFogSettings(
         boolean enabled,
         double nightStartOffsetPercent,
-        double nightEndOffsetPercent,
-        double morningExtraStartOffsetPercent
+        double nightEndOffsetPercent
 ) {
     public static final TimeOfDayFogSettings DEFAULT = new TimeOfDayFogSettings(
             FogControlSettings.DEFAULT_TIME_OF_DAY_FOG_ENABLED,
             FogControlSettings.DEFAULT_NIGHT_START_OFFSET_PERCENT,
-            FogControlSettings.DEFAULT_NIGHT_END_OFFSET_PERCENT,
-            FogControlSettings.DEFAULT_MORNING_EXTRA_START_OFFSET_PERCENT
+            FogControlSettings.DEFAULT_NIGHT_END_OFFSET_PERCENT
     );
 
     public TimeOfDayFogSettings {
@@ -29,20 +27,13 @@ public record TimeOfDayFogSettings(
                 FogControlSettings.MAX_TIME_OFFSET_PERCENT,
                 FogControlSettings.DEFAULT_NIGHT_END_OFFSET_PERCENT
         );
-        morningExtraStartOffsetPercent = clamp(
-                morningExtraStartOffsetPercent,
-                FogControlSettings.MIN_TIME_OFFSET_PERCENT,
-                FogControlSettings.MAX_TIME_OFFSET_PERCENT,
-                FogControlSettings.DEFAULT_MORNING_EXTRA_START_OFFSET_PERCENT
-        );
     }
 
     public TimeOfDayFogSettings withEnabled(boolean value) {
         return new TimeOfDayFogSettings(
                 value,
                 this.nightStartOffsetPercent,
-                this.nightEndOffsetPercent,
-                this.morningExtraStartOffsetPercent
+                this.nightEndOffsetPercent
         );
     }
 
@@ -50,8 +41,7 @@ public record TimeOfDayFogSettings(
         return new TimeOfDayFogSettings(
                 this.enabled,
                 value,
-                this.nightEndOffsetPercent,
-                this.morningExtraStartOffsetPercent
+                this.nightEndOffsetPercent
         );
     }
 
@@ -59,16 +49,6 @@ public record TimeOfDayFogSettings(
         return new TimeOfDayFogSettings(
                 this.enabled,
                 this.nightStartOffsetPercent,
-                value,
-                this.morningExtraStartOffsetPercent
-        );
-    }
-
-    public TimeOfDayFogSettings withMorningExtraStartOffsetPercent(double value) {
-        return new TimeOfDayFogSettings(
-                this.enabled,
-                this.nightStartOffsetPercent,
-                this.nightEndOffsetPercent,
                 value
         );
     }

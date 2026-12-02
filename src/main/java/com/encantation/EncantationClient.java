@@ -1,6 +1,7 @@
 package com.encantation;
 
 import com.encantation.bloodmoon.BloodMoonManager;
+import com.encantation.client.gui.AnvilScreenExtension;
 import com.encantation.client.gui.CloudNoiseScreen;
 import com.encantation.client.gui.EncantationConfigSectionScreen;
 import com.encantation.client.particle.BiomeRainSplashParticle;
@@ -10,6 +11,7 @@ import com.encantation.client.render.BloodMoonSectionReloader;
 import com.encantation.client.render.BloodMoonWaterTintCache;
 import com.encantation.client.render.CelestialStarRenderer;
 import com.encantation.client.render.CloudNoiseManager;
+import com.encantation.client.render.DarknessVisionTracker;
 import com.encantation.client.render.DimensionLightingConfig;
 import com.encantation.client.render.EncantationGammaOptions;
 import com.encantation.client.render.EndFlashManager;
@@ -17,7 +19,6 @@ import com.encantation.client.render.FogControlManager;
 import com.encantation.client.render.GameplayGammaRenderer;
 import com.encantation.client.render.GradientCloudRenderer;
 import com.encantation.client.render.MoonPhaseLightHelper;
-import com.encantation.client.render.UnderwaterBlurRenderer;
 import com.encantation.client.render.WaterLightFogTracker;
 import com.encantation.config.EncantationConfig;
 import com.encantation.mixin.client.CreativeModeTabsAccessor;
@@ -27,6 +28,7 @@ import com.encantation.network.SyncEndDragonPayload;
 import com.encantation.network.SyncWeatherCloudPayload;
 import com.encantation.registry.ModParticles;
 import com.encantation.weather.HighAltitudeWeatherHelper;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -44,6 +46,7 @@ import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
@@ -76,6 +79,7 @@ public class EncantationClient {
         modEventBus.addListener(EncantationClient::onConfigReloading);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onClientTick);
+        NeoForge.EVENT_BUS.addListener(EncantationClient::onScreenRenderPost);
         SyncConfigPayload.setClientSyncCallback(EncantationClient::invalidateCreativeTabsCache);
         SyncWeatherCloudPayload.setClientHandler(CloudNoiseManager::setSyncedWeather);
         SyncBloodMoonPayload.setClientHandler(BloodMoonManager::setClientSyncedState);
@@ -86,7 +90,20 @@ public class EncantationClient {
     }
 
     private static void invalidateCreativeTabsCache() {
-        CreativeModeTabsAccessor.encantation$setCachedParameters(null);
+        if (RenderSystem.isOnRenderThread()) {
+            CreativeModeTabsAccessor.encantation$setCachedParameters(null);
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft != null) {
+            minecraft.execute(() -> CreativeModeTabsAccessor.encantation$setCachedParameters(null));
+        }
+    }
+
+    private static void onScreenRenderPost(ScreenEvent.Render.Post event) {
+        if (event.getScreen() instanceof AnvilScreenExtension anvilScreen) {
+            anvilScreen.encantation$renderReworkedTooltips(event.getGuiGraphics(), event.getMouseX(), event.getMouseY());
+        }
     }
 
     private static void onRegisterParticleProviders(RegisterParticleProvidersEvent event) {
@@ -143,20 +160,6 @@ public class EncantationClient {
             Encantation.LOGGER.error("Failed to register gamma_blit shader; gameplay gamma correction will be disabled.", ex);
             GameplayGammaRenderer.setShader(null);
         }
-
-        try {
-            event.registerShader(
-                    new ShaderInstance(
-                            event.getResourceProvider(),
-                            UnderwaterBlurRenderer.SHADER_LOCATION,
-                            DefaultVertexFormat.BLIT_SCREEN
-                    ),
-                    UnderwaterBlurRenderer::setShader
-            );
-        } catch (IOException ex) {
-            Encantation.LOGGER.error("Failed to register underwater_blur shader; underwater blur overlay will be disabled.", ex);
-            UnderwaterBlurRenderer.setShader(null);
-        }
     }
 
     private static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
@@ -181,8 +184,8 @@ public class EncantationClient {
         CelestialStarRenderer.reloadConfig();
         MoonPhaseLightHelper.reloadConfig();
         DimensionLightingConfig.reloadConfig();
+        DarknessVisionTracker.reloadConfig();
         EndFlashManager.reloadConfig();
-        UnderwaterBlurRenderer.reloadConfig();
         invalidateCreativeTabsCache();
     }
 
@@ -191,13 +194,18 @@ public class EncantationClient {
         if (minecraft.options instanceof EncantationGammaOptions gammaOptions) {
             gammaOptions.encantation$flushBrightnessMigrationSave();
         }
+        if (minecraft.screen instanceof AnvilScreenExtension anvilScreen) {
+            anvilScreen.encantation$tickReworkedHints();
+        }
         EndFlashManager.onClientTick(minecraft.level, minecraft.gameRenderer.getMainCamera());
-        WaterLightFogTracker.onClientTick(minecraft.level, minecraft.gameRenderer.getMainCamera());
-        FogControlManager.onClientTick(
-                minecraft.level,
-                minecraft.gameRenderer.getMainCamera(),
-                minecraft.gameRenderer.getRenderDistance()
-        );
+        if (minecraft.level == null || !minecraft.isPaused()) {
+            WaterLightFogTracker.onClientTick(minecraft.level, minecraft.gameRenderer.getMainCamera());
+            FogControlManager.onClientTick(
+                    minecraft.level,
+                    minecraft.gameRenderer.getMainCamera(),
+                    minecraft.gameRenderer.getRenderDistance()
+            );
+        }
         if (minecraft.level == null) {
             return;
         }
@@ -230,7 +238,7 @@ public class EncantationClient {
         CloudNoiseManager.clearSyncedWeather();
         FogControlManager.resetTransientState();
         WaterLightFogTracker.reset();
-        UnderwaterBlurRenderer.reset();
+        DarknessVisionTracker.reset();
         EndFlashManager.reset();
         EndFlashManager.clearServerSyncedDragonAlive();
         BloodMoonManager.clearClientSyncedState();

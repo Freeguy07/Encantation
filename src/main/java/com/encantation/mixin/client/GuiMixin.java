@@ -53,21 +53,26 @@ public abstract class GuiMixin {
         int clampedAir = Math.min(player.getAirSupply(), maxAir);
         if (player.isEyeInFluid(FluidTags.WATER) || clampedAir < maxAir) {
             int baseY = guiGraphics.guiHeight() - this.rightHeight;
-            TurtleUpgradeHelper.HudBubbleLayout layout = TurtleUpgradeHelper.computeHudBubbleLayout(clampedAir, maxAir);
-            int fullBubbles = layout.fullBubbles();
-            int totalBubbles = layout.totalVisibleBubbles();
+            int fullBubbles = TurtleUpgradeHelper.computeHudFullBubbles(clampedAir, maxAir);
+            int totalBubbles = Math.min(
+                    TurtleUpgradeHelper.computeHudTotalBubbles(clampedAir, maxAir),
+                    TurtleUpgradeHelper.BUBBLES_PER_ROW * 6
+            );
+            int visibleRows = TurtleUpgradeHelper.computeHudVisibleRows(totalBubbles);
 
-            RenderSystem.enableBlend();
-            for (int index = 0; index < totalBubbles; index++) {
-                int row = index / TurtleUpgradeHelper.BUBBLES_PER_ROW;
-                int col = index % TurtleUpgradeHelper.BUBBLES_PER_ROW;
-                int x = rightX - col * 8 - 9;
-                int y = baseY - row * 10;
-                ResourceLocation sprite = index < fullBubbles ? AIR_SPRITE : AIR_BURSTING_SPRITE;
-                guiGraphics.blitSprite(sprite, x, y, 9, 9);
+            if (totalBubbles > 0) {
+                RenderSystem.enableBlend();
+                for (int index = 0; index < totalBubbles; index++) {
+                    int row = index / TurtleUpgradeHelper.BUBBLES_PER_ROW;
+                    int col = index % TurtleUpgradeHelper.BUBBLES_PER_ROW;
+                    int x = rightX - col * 8 - 9;
+                    int y = baseY - row * 10;
+                    ResourceLocation sprite = index < fullBubbles ? AIR_SPRITE : AIR_BURSTING_SPRITE;
+                    guiGraphics.blitSprite(sprite, x, y, 9, 9);
+                }
+                RenderSystem.disableBlend();
             }
-            RenderSystem.disableBlend();
-            this.rightHeight += 10 * layout.visibleRows();
+            this.rightHeight += 10 * visibleRows;
         }
         this.minecraft.getProfiler().pop();
     }

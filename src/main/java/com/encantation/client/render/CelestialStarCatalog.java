@@ -37,7 +37,7 @@ public final class CelestialStarCatalog {
             return null;
         }
         try (InputStream stream = resourceOpt.get().open()) {
-            List<StarEntry> stars = parse(stream);
+            List<StarEntry> stars = filterRenderable(parse(stream));
             if (stars.isEmpty()) {
                 Encantation.LOGGER.warn("Star catalog {} contained no valid stars; falling back to vanilla stars.", CATALOG_LOCATION);
                 return null;
@@ -47,6 +47,23 @@ public final class CelestialStarCatalog {
             Encantation.LOGGER.warn("Failed to load star catalog {}; falling back to vanilla stars.", CATALOG_LOCATION, ex);
             return null;
         }
+    }
+
+    /**
+     * Filters a parsed catalog to stars bright enough to render cleanly without dim, sub-pixel sky noise
+     * ({@code magnitude <= CelestialSphereMath.MAX_RENDERED_STAR_MAGNITUDE}).
+     */
+    public static List<StarEntry> filterRenderable(List<StarEntry> stars) {
+        if (stars == null || stars.isEmpty()) {
+            return List.of();
+        }
+        List<StarEntry> filtered = new ArrayList<>(Math.min(stars.size(), 3000));
+        for (StarEntry star : stars) {
+            if (CelestialSphereMath.isRenderableStarMagnitude(star.magnitude())) {
+                filtered.add(star);
+            }
+        }
+        return filtered;
     }
 
     public static List<StarEntry> parse(InputStream stream) throws IOException {

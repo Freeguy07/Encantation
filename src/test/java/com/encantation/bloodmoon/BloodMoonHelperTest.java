@@ -252,4 +252,12 @@ class BloodMoonHelperTest {
             }
         }
     }
+
+    @Test
+    void bloodMoonDiscIsSlightlyTranslucentWhileNormalMoonStaysOpaque() {
+        assertEquals(1.0F, BloodMoonHelper.moonAlphaScale(0.0F), 1.0E-6F);
+        assertEquals(1.0F, BloodMoonHelper.moonAlphaScale(Float.NaN), 1.0E-6F);
+        assertEquals(BloodMoonHelper.BLOOD_MOON_MIRAGE_ALPHA, BloodMoonHelper.moonAlphaScale(1.0F), 1.0E-6F);
+        assertTrue(BloodMoonHelper.BLOOD_MOON_MIRAGE_ALPHA > 0.55F && BloodMoonHelper.BLOOD_MOON_MIRAGE_ALPHA < 0.85F);
+    }
 }

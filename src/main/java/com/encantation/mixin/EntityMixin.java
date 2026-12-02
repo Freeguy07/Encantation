@@ -2,6 +2,7 @@ package com.encantation.mixin;
 
 import com.encantation.turtle.TurtleUpgradeHelper;
 import com.encantation.wetness.WetnessHelper;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -9,7 +10,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Entity.class)
 public abstract class EntityMixin {
@@ -24,13 +24,11 @@ public abstract class EntityMixin {
         }
     }
 
-    @Inject(method = "getMaxAirSupply", at = @At("RETURN"), cancellable = true)
-    private void encantation$doubleMaxAirWithTurtleShell(CallbackInfoReturnable<Integer> cir) {
+    @ModifyReturnValue(method = "getMaxAirSupply", at = @At("RETURN"))
+    private int encantation$doubleMaxAirWithTurtleShell(int originalMaxAir) {
         if ((Object) this instanceof Player player) {
-            int upgraded = TurtleUpgradeHelper.computePlayerMaxAirSupply(player, cir.getReturnValue());
-            if (upgraded != cir.getReturnValue()) {
-                cir.setReturnValue(upgraded);
-            }
+            return TurtleUpgradeHelper.computePlayerMaxAirSupply(player, originalMaxAir);
         }
+        return originalMaxAir;
     }
 }

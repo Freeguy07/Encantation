@@ -6,6 +6,7 @@ import com.encantation.config.EncantationConfig;
 import com.encantation.fog.FogControlMath;
 import com.encantation.fog.FogControlSettings;
 import com.encantation.fog.FogEnvironment;
+import com.encantation.fog.FogHorizonBlendMath;
 import com.encantation.fog.FogShapeMode;
 import com.encantation.fog.FogWeatherState;
 import com.encantation.fog.WaterFogTransition;
@@ -17,7 +18,9 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceKey;
@@ -29,6 +32,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.material.FogType;
+import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
 
@@ -81,8 +85,8 @@ public final class FogControlManager {
     }
 
     public static void reloadFromConfig() {
-        initializedFromConfig = true;
         liveSettings = EncantationConfig.getLocalFogControlSettings();
+        initializedFromConfig = true;
     }
 
     public static FogControlSettings getSettings() {
@@ -313,6 +317,117 @@ public final class FogControlManager {
         lastAppliedEnd = appliedEnd;
         lastAppliedEnvironment = environment;
         hasLastApplied = true;
+    }
+
+    private static final float[] SCRATCH_HORIZON_TARGET_RGB = new float[3];
+
+    /**
+     * Blends the final post-hook terrain fog color (including custom biome fog colors from
+     * biome JSONs and {@code ViewportEvent.ComputeFogColor} mods such as No Man's Land) toward
+     * the effective horizon sky color.
+     *
+     * @return {@code true} if {@code outRgb} was written and should replace the fog/clear color
+     */
+    public static boolean applyHorizonColorBlend(
+            @Nullable Camera camera,
+            float partialTicks,
+            @Nullable ClientLevel level,
+            int renderDistanceChunks,
+            float bossColorModifier,
+            float fogRed,
+            float fogGreen,
+            float fogBlue,
+            boolean hasCapturedSkyColor,
+            float capturedSkyR,
+            float capturedSkyG,
+            float capturedSkyB,
+            float[] outRgb
+    ) {
+        if (camera == null || level == null) {
+            return false;
+        }
+        FogControlSettings settings = getSettings();
+        if (!settings.isHorizonBlendActive()) {
+            return false;
+        }
+        if (camera.getFluidInCamera() != FogType.NONE) {
+            return false;
+        }
+        if (level.effects().skyType() != DimensionSpecialEffects.SkyType.NORMAL) {
+            return false;
+        }
+        Entity entity = camera.getEntity();
+        float nightVisionScale = 0.0F;
+        if (entity instanceof LivingEntity living) {
+            if (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS)) {
+                return false;
+            }
+            if (living.hasEffect(MobEffects.NIGHT_VISION)) {
+                nightVisionScale = GameRenderer.getNightVisionScale(living, partialTicks);
+            }
+        }
+
+        float skyR;
+        float skyG;
+        float skyB;
+        if (hasCapturedSkyColor) {
+            skyR = capturedSkyR;
+            skyG = capturedSkyG;
+            skyB = capturedSkyB;
+        } else {
+            Vec3 skyColor = level.getSkyColor(camera.getPosition(), partialTicks);
+            skyR = (float) skyColor.x;
+            skyG = (float) skyColor.y;
+            skyB = (float) skyColor.z;
+        }
+
+        float sunriseR = 0.0F;
+        float sunriseG = 0.0F;
+        float sunriseB = 0.0F;
+        float sunriseWeight = 0.0F;
+        if (renderDistanceChunks >= 4) {
+            float sunDirX = Mth.sin(level.getSunAngle(partialTicks)) > 0.0F ? -1.0F : 1.0F;
+            float lookDot = camera.getLookVector().x() * sunDirX;
+            if (lookDot > 0.0F) {
+                float[] sunrise = level.effects().getSunriseColor(level.getTimeOfDay(partialTicks), partialTicks);
+                if (sunrise != null) {
+                    sunriseR = sunrise[0];
+                    sunriseG = sunrise[1];
+                    sunriseB = sunrise[2];
+                    sunriseWeight = lookDot * sunrise[3];
+                }
+            }
+        }
+
+        float voidScale = ((float) camera.getPosition().y - (float) level.getMinBuildHeight())
+                * level.getLevelData().getClearColorScale();
+
+        FogHorizonBlendMath.computeHorizonTargetInto(
+                skyR,
+                skyG,
+                skyB,
+                sunriseR,
+                sunriseG,
+                sunriseB,
+                sunriseWeight,
+                voidScale,
+                bossColorModifier,
+                nightVisionScale,
+                SCRATCH_HORIZON_TARGET_RGB
+        );
+
+        float blendFactor = FogHorizonBlendMath.blendFactorFromPercent(settings.horizonBlendPercent());
+        FogHorizonBlendMath.blendFogIntoHorizon(
+                fogRed,
+                fogGreen,
+                fogBlue,
+                SCRATCH_HORIZON_TARGET_RGB[0],
+                SCRATCH_HORIZON_TARGET_RGB[1],
+                SCRATCH_HORIZON_TARGET_RGB[2],
+                blendFactor,
+                outRgb
+        );
+        return true;
     }
 
     private static boolean isInCloserWaterFogBiome(LocalPlayer localPlayer) {

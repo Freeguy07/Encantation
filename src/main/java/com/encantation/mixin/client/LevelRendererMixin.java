@@ -42,6 +42,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -135,6 +136,12 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
     private boolean encantation$drawingMoon;
 
     @Unique
+    private float encantation$skyMoonSize;
+
+    @Unique
+    private boolean encantation$moonDrawnThisSky;
+
+    @Unique
     private final ArrayList<SectionRenderDispatcher.RenderSection> encantation$pendingWaterSections = new ArrayList<>();
 
     @Unique
@@ -151,30 +158,76 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
         int lastChunkZ = Integer.MIN_VALUE;
         LevelChunk lastChunk = null;
 
-        for (SectionRenderDispatcher.RenderSection section : this.viewArea.sections) {
-            if (section == null || section.getCompiled().isEmpty(translucent)) {
-                continue;
+        SectionRenderDispatcher.RenderSection[] sections = this.viewArea.sections;
+        int totalSections = sections.length;
+        int gridY = this.level.getSectionsCount();
+        int gridXZ = 0;
+        if (gridY > 0 && totalSections % gridY == 0) {
+            int xzPlane = totalSections / gridY;
+            int candidate = (int) Math.round(Math.sqrt(xzPlane));
+            if (candidate > 0 && candidate * candidate == xzPlane) {
+                gridXZ = candidate;
             }
-            BlockPos origin = section.getOrigin();
-            int chunkX = SectionPos.blockToSectionCoord(origin.getX());
-            int chunkZ = SectionPos.blockToSectionCoord(origin.getZ());
-            if (chunkX != lastChunkX || chunkZ != lastChunkZ) {
-                lastChunk = this.level.getChunkSource().getChunkNow(chunkX, chunkZ);
-                lastChunkX = chunkX;
-                lastChunkZ = chunkZ;
+        }
+
+        if (gridXZ > 0) {
+            for (int k = 0; k < gridXZ; k++) {
+                int zBase = k * gridY;
+                for (int i = 0; i < gridXZ; i++) {
+                    for (int j = 0; j < gridY; j++) {
+                        SectionRenderDispatcher.RenderSection section = sections[(zBase + j) * gridXZ + i];
+                        if (section == null || section.getCompiled().isEmpty(translucent)) {
+                            continue;
+                        }
+                        BlockPos origin = section.getOrigin();
+                        int chunkX = SectionPos.blockToSectionCoord(origin.getX());
+                        int chunkZ = SectionPos.blockToSectionCoord(origin.getZ());
+                        if (chunkX != lastChunkX || chunkZ != lastChunkZ) {
+                            lastChunk = this.level.getChunkSource().getChunkNow(chunkX, chunkZ);
+                            lastChunkX = chunkX;
+                            lastChunkZ = chunkZ;
+                        }
+                        if (lastChunk == null) {
+                            continue;
+                        }
+                        int sectionIdx = this.level.getSectionIndex(origin.getY());
+                        if (sectionIdx < 0 || sectionIdx >= lastChunk.getSectionsCount()) {
+                            continue;
+                        }
+                        LevelChunkSection chunkSection = lastChunk.getSection(sectionIdx);
+                        if (chunkSection.hasOnlyAir() || !chunkSection.maybeHas(ENCANTATION$WATER_STATE_PREDICATE)) {
+                            continue;
+                        }
+                        this.encantation$pendingWaterSections.add(section);
+                    }
+                }
             }
-            if (lastChunk == null) {
-                continue;
+        } else {
+            for (SectionRenderDispatcher.RenderSection section : sections) {
+                if (section == null || section.getCompiled().isEmpty(translucent)) {
+                    continue;
+                }
+                BlockPos origin = section.getOrigin();
+                int chunkX = SectionPos.blockToSectionCoord(origin.getX());
+                int chunkZ = SectionPos.blockToSectionCoord(origin.getZ());
+                if (chunkX != lastChunkX || chunkZ != lastChunkZ) {
+                    lastChunk = this.level.getChunkSource().getChunkNow(chunkX, chunkZ);
+                    lastChunkX = chunkX;
+                    lastChunkZ = chunkZ;
+                }
+                if (lastChunk == null) {
+                    continue;
+                }
+                int sectionIdx = this.level.getSectionIndex(origin.getY());
+                if (sectionIdx < 0 || sectionIdx >= lastChunk.getSectionsCount()) {
+                    continue;
+                }
+                LevelChunkSection chunkSection = lastChunk.getSection(sectionIdx);
+                if (chunkSection.hasOnlyAir() || !chunkSection.maybeHas(ENCANTATION$WATER_STATE_PREDICATE)) {
+                    continue;
+                }
+                this.encantation$pendingWaterSections.add(section);
             }
-            int sectionIdx = this.level.getSectionIndex(origin.getY());
-            if (sectionIdx < 0 || sectionIdx >= lastChunk.getSectionsCount()) {
-                continue;
-            }
-            LevelChunkSection chunkSection = lastChunk.getSection(sectionIdx);
-            if (chunkSection.hasOnlyAir() || !chunkSection.maybeHas(ENCANTATION$WATER_STATE_PREDICATE)) {
-                continue;
-            }
-            this.encantation$pendingWaterSections.add(section);
         }
 
         if (this.encantation$pendingWaterSections.isEmpty()) {
@@ -373,6 +426,8 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
         this.encantation$skyBloodMoonIntensity = BloodMoonManager.getClientIntensity(this.level, partialTick);
         this.encantation$skyEndFlashIntensity = EndFlashManager.getClientSkyFlashIntensity(this.level, partialTick);
         this.encantation$drawingMoon = false;
+        this.encantation$skyMoonSize = 20.0F;
+        this.encantation$moonDrawnThisSky = false;
     }
 
     @Inject(method = "renderSky", at = @At("RETURN"))
@@ -391,6 +446,8 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
         this.encantation$skyBloodMoonIntensity = 0.0F;
         this.encantation$skyEndFlashIntensity = 0.0F;
         this.encantation$drawingMoon = false;
+        this.encantation$skyMoonSize = 20.0F;
+        this.encantation$moonDrawnThisSky = false;
     }
 
     @Inject(method = "renderEndSky", at = @At("HEAD"), cancellable = true)
@@ -455,7 +512,9 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
     @ModifyConstant(method = "renderSky", constant = @Constant(floatValue = 20.0F))
     private float encantation$scaleBloodMoonSize(float baseMoonSize) {
         float intensity = this.encantation$skyBloodMoonIntensity;
-        return intensity > 0.0F ? baseMoonSize * BloodMoonHelper.moonScale(intensity) : baseMoonSize;
+        float scaled = intensity > 0.0F ? baseMoonSize * BloodMoonHelper.moonScale(intensity) : baseMoonSize;
+        this.encantation$skyMoonSize = scaled;
+        return scaled;
     }
 
     @WrapOperation(
@@ -480,17 +539,19 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
     private void encantation$tintBloodMoonDisc(MeshData meshData, Operation<Void> original) {
         if (this.encantation$drawingMoon) {
             this.encantation$drawingMoon = false;
+            this.encantation$moonDrawnThisSky = true;
             float intensity = this.encantation$skyBloodMoonIntensity;
             if (intensity > 0.0F && this.level != null) {
-                float alpha = 1.0F - this.level.getRainLevel(this.encantation$skyPartialTick);
+                float baseAlpha = 1.0F - this.level.getRainLevel(this.encantation$skyPartialTick);
+                float mainAlpha = baseAlpha * BloodMoonHelper.moonAlphaScale(intensity);
                 RenderSystem.setShaderColor(
                         BloodMoonHelper.moonRed(intensity),
                         BloodMoonHelper.moonGreen(intensity),
                         BloodMoonHelper.moonBlue(intensity),
-                        alpha
+                        mainAlpha
                 );
                 original.call(meshData);
-                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, alpha);
+                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, baseAlpha);
                 return;
             }
         }
@@ -515,29 +576,50 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
             float partialTick = this.encantation$skyPartialTick;
             float starBrightness = this.level.getStarBrightness(partialTick) * (1.0F - this.level.getRainLevel(partialTick));
             float bloodMoonIntensity = this.encantation$skyBloodMoonIntensity;
-            if (this.encantation$skyFrustumMatrix != null && CelestialStarRenderer.isEnabled()) {
-                if (CelestialStarRenderer.render(
-                        this.level,
-                        this.encantation$skyFrustumMatrix,
-                        projectionMatrix,
-                        partialTick,
-                        starBrightness,
-                        bloodMoonIntensity
-                )) {
+            // Keep the physical normal Moon opaque to stars, while allowing surviving crimson stars
+            // to faintly show through the semi-transparent Blood Moon mirage.
+            boolean moonOccluded = this.encantation$moonDrawnThisSky
+                    && bloodMoonIntensity <= 0.05F
+                    && CelestialStarRenderer.drawMoonDepthOccluder(
+                            modelViewMatrix,
+                            projectionMatrix,
+                            shader,
+                            this.encantation$skyMoonSize
+                    );
+            try {
+                if (this.encantation$skyFrustumMatrix != null && CelestialStarRenderer.isEnabled()) {
+                    if (CelestialStarRenderer.render(
+                            this.level,
+                            this.encantation$skyFrustumMatrix,
+                            projectionMatrix,
+                            partialTick,
+                            starBrightness,
+                            bloodMoonIntensity
+                    )) {
+                        return;
+                    }
+                }
+                // Restore vanilla star buffer binding after depth occluder or custom starfield fallback
+                instance.bind();
+                if (bloodMoonIntensity > 0.0F && starBrightness > 0.0F) {
+                    float dim = Mth.lerp(bloodMoonIntensity, 1.0F, 0.35F);
+                    float r = starBrightness * dim;
+                    float g = starBrightness * dim * Mth.lerp(bloodMoonIntensity, 1.0F, 0.22F);
+                    float b = starBrightness * dim * Mth.lerp(bloodMoonIntensity, 1.0F, 0.16F);
+                    RenderSystem.setShaderColor(r, g, b, r);
+                    original.call(instance, modelViewMatrix, projectionMatrix, shader);
+                    RenderSystem.setShaderColor(starBrightness, starBrightness, starBrightness, starBrightness);
                     return;
                 }
-                // Restore vanilla star buffer binding if custom starfield fell back
-                instance.bind();
-            }
-            if (bloodMoonIntensity > 0.0F && starBrightness > 0.0F) {
-                float dim = Mth.lerp(bloodMoonIntensity, 1.0F, 0.35F);
-                float r = starBrightness * dim;
-                float g = starBrightness * dim * Mth.lerp(bloodMoonIntensity, 1.0F, 0.22F);
-                float b = starBrightness * dim * Mth.lerp(bloodMoonIntensity, 1.0F, 0.16F);
-                RenderSystem.setShaderColor(r, g, b, r);
                 original.call(instance, modelViewMatrix, projectionMatrix, shader);
-                RenderSystem.setShaderColor(starBrightness, starBrightness, starBrightness, starBrightness);
                 return;
+            } finally {
+                if (moonOccluded) {
+                    RenderSystem.depthMask(true);
+                    RenderSystem.clearDepth(1.0D);
+                    RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+                    RenderSystem.depthMask(false);
+                }
             }
         }
         original.call(instance, modelViewMatrix, projectionMatrix, shader);

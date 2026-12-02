@@ -23,6 +23,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.profiling.ProfilerFiller;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.lwjgl.opengl.GL11;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
@@ -87,6 +88,8 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
     // Built lazily per dimension on first render so Overworld-only or End-only sessions use half the VRAM.
     private final VertexBuffer[] faceBuffers = new VertexBuffer[CelestialSphereMath.CUBE_FACE_COUNT];
     private final VertexBuffer[] endFaceBuffers = new VertexBuffer[CelestialSphereMath.CUBE_FACE_COUNT];
+    @Nullable
+    private VertexBuffer moonOccluderBuffer;
     private boolean overworldBuffersUploaded;
     private boolean endBuffersUploaded;
     private final int[] faceStarts = new int[CelestialSphereMath.CUBE_FACE_COUNT];
@@ -127,6 +130,7 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
     // Reusable per-frame scratch state (zero per-frame heap allocations).
     private final Matrix4f celestialRotationScratch = new Matrix4f();
     private final Matrix4f modelViewScratch = new Matrix4f();
+    private final Matrix4f moonOccluderModelViewScratch = new Matrix4f();
     private final Matrix4f clipMatrixScratch = new Matrix4f();
     private final Vector3f horizonUpScratch = new Vector3f();
     private final Vector3f selectionZenithScratch = new Vector3f();
@@ -235,6 +239,10 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
             this.faceStarts[f] = 0;
             this.faceEnds[f] = 0;
             this.faceIndexCounts[f] = 0;
+        }
+        if (this.moonOccluderBuffer != null) {
+            this.moonOccluderBuffer.close();
+            this.moonOccluderBuffer = null;
         }
         this.overworldBuffersUploaded = false;
         this.endBuffersUploaded = false;
@@ -413,6 +421,86 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
                 vanillaStarBrightness,
                 bloodMoonIntensity
         );
+    }
+
+    /**
+     * Writes the Moon's opaque 8x8 central body into the depth buffer only (no color output)
+     * strictly closer than the radius-100 star sphere so stars rendered afterward fail depth
+     * testing behind the Moon while leaving the sky gradient and outer Moon halo untouched.
+     *
+     * @return {@code true} if the depth occluder was rendered and the caller should clear
+     *         the depth buffer after drawing stars.
+     */
+    public static boolean drawMoonDepthOccluder(
+            Matrix4f moonModelViewMatrix,
+            Matrix4f projectionMatrix,
+            ShaderInstance positionShader,
+            float moonQuadSize
+    ) {
+        return INSTANCE.drawMoonDepthOccluderInternal(
+                moonModelViewMatrix,
+                projectionMatrix,
+                positionShader,
+                moonQuadSize
+        );
+    }
+
+    private boolean drawMoonDepthOccluderInternal(
+            Matrix4f moonModelViewMatrix,
+            Matrix4f projectionMatrix,
+            @Nullable ShaderInstance positionShader,
+            float moonQuadSize
+    ) {
+        float halfSize = CelestialSphereMath.moonOccluderHalfSize(moonQuadSize);
+        if (halfSize <= 0.0F || positionShader == null) {
+            return false;
+        }
+        VertexBuffer buffer = ensureMoonOccluderBuffer();
+        if (buffer == null) {
+            return false;
+        }
+
+        this.moonOccluderModelViewScratch
+                .set(moonModelViewMatrix)
+                .translate(0.0F, CelestialSphereMath.moonOccluderY(), 0.0F)
+                .scale(halfSize, 1.0F, halfSize);
+
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthFunc(GL11.GL_LEQUAL);
+        RenderSystem.colorMask(false, false, false, false);
+        RenderSystem.depthMask(true);
+        try {
+            buffer.bind();
+            buffer.drawWithShader(this.moonOccluderModelViewScratch, projectionMatrix, positionShader);
+        } finally {
+            VertexBuffer.unbind();
+            RenderSystem.colorMask(true, true, true, true);
+            RenderSystem.depthMask(false);
+        }
+        return true;
+    }
+
+    @Nullable
+    private VertexBuffer ensureMoonOccluderBuffer() {
+        if (this.moonOccluderBuffer != null) {
+            return this.moonOccluderBuffer;
+        }
+        BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
+        // Matches vanilla's front-facing CCW moon quad winding as viewed from the origin looking along -Y.
+        builder.addVertex(-1.0F, 0.0F, 1.0F);
+        builder.addVertex(1.0F, 0.0F, 1.0F);
+        builder.addVertex(1.0F, 0.0F, -1.0F);
+        builder.addVertex(-1.0F, 0.0F, -1.0F);
+        MeshData mesh = builder.build();
+        if (mesh == null) {
+            return null;
+        }
+        VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
+        buffer.bind();
+        buffer.upload(mesh);
+        VertexBuffer.unbind();
+        this.moonOccluderBuffer = buffer;
+        return buffer;
     }
 
     /**
@@ -665,7 +753,7 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
             uniforms.starTime.set(this.shimmerTimeSeconds);
         }
         if (uniforms.starVisibility != null) {
-            uniforms.starVisibility.set(starVisibility);
+            uniforms.starVisibility.set(CelestialSphereMath.scaleStarVisibility(starVisibility));
         }
         if (uniforms.horizonFadeEnabled != null) {
             uniforms.horizonFadeEnabled.set(horizonFadeEnabled ? 1.0F : 0.0F);

@@ -15,7 +15,13 @@ public record SyncConfigPayload(
         boolean modestMealsStaminaOnSwordBlocking,
         boolean removeGlowLichen,
         boolean removePhantoms,
-        boolean turtleShellUpgrade
+        boolean turtleScuteDrops,
+        boolean turtleShellUpgrade,
+        boolean cowMilkingCooldown,
+        boolean milkNutritionalValue,
+        boolean reworkAnvil,
+        boolean endLowGravity,
+        double endGravityMultiplier
 ) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<SyncConfigPayload> TYPE =
             new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "sync_config"));
@@ -30,7 +36,13 @@ public record SyncConfigPayload(
                 buf.writeBoolean(payload.modestMealsStaminaOnSwordBlocking());
                 buf.writeBoolean(payload.removeGlowLichen());
                 buf.writeBoolean(payload.removePhantoms());
+                buf.writeBoolean(payload.turtleScuteDrops());
                 buf.writeBoolean(payload.turtleShellUpgrade());
+                buf.writeBoolean(payload.cowMilkingCooldown());
+                buf.writeBoolean(payload.milkNutritionalValue());
+                buf.writeBoolean(payload.reworkAnvil());
+                buf.writeBoolean(payload.endLowGravity());
+                buf.writeDouble(payload.endGravityMultiplier());
             },
             buf -> new SyncConfigPayload(
                     buf.readBoolean(),
@@ -39,7 +51,13 @@ public record SyncConfigPayload(
                     buf.readBoolean(),
                     buf.readBoolean(),
                     buf.readBoolean(),
-                    buf.readBoolean()
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readDouble()
             )
     );
 
@@ -55,7 +73,13 @@ public record SyncConfigPayload(
                 EncantationConfig.getLocalModestMealsSwordBlockingStaminaEnabled(),
                 EncantationConfig.getLocalRemoveGlowLichen(),
                 EncantationConfig.getLocalRemovePhantoms(),
-                EncantationConfig.getLocalTurtleShellUpgradeEnabled()
+                EncantationConfig.getLocalTurtleScuteDropsEnabled(),
+                EncantationConfig.getLocalTurtleShellUpgradeEnabled(),
+                EncantationConfig.getLocalCowMilkingCooldownEnabled(),
+                EncantationConfig.getLocalMilkNutritionalValueEnabled(),
+                EncantationConfig.getLocalAnvilReworkEnabled(),
+                EncantationConfig.getLocalEndLowGravityEnabled(),
+                EncantationConfig.getLocalEndGravityMultiplier()
         );
     }
 
@@ -68,7 +92,13 @@ public record SyncConfigPayload(
                     payload.modestMealsStaminaOnSwordBlocking(),
                     payload.removeGlowLichen(),
                     payload.removePhantoms(),
-                    payload.turtleShellUpgrade()
+                    payload.turtleScuteDrops(),
+                    payload.turtleShellUpgrade(),
+                    payload.cowMilkingCooldown(),
+                    payload.milkNutritionalValue(),
+                    payload.reworkAnvil(),
+                    payload.endLowGravity(),
+                    payload.endGravityMultiplier()
             );
             Runnable callback = clientSyncCallback;
             if (callback != null) {

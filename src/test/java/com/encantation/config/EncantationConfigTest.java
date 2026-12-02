@@ -27,6 +27,7 @@ class EncantationConfigTest {
         assertEquals(List.of("atmosphere", "weather", "biome_colored_rain"), EncantationConfig.BIOME_COLORED_RAIN.getPath());
         assertEquals(List.of("atmosphere", "weather", "forecast_days"), EncantationConfig.WEATHER_FORECAST_DAYS.getPath());
         assertEquals(List.of("atmosphere", "weather", "forecast_permission_level"), EncantationConfig.WEATHER_FORECAST_PERMISSION_LEVEL.getPath());
+        assertEquals(2, EncantationConfig.WEATHER_FORECAST_PERMISSION_LEVEL.getDefault());
 
         assertEquals(List.of("atmosphere", "weather", "weights", "clear_weight"), EncantationConfig.WEATHER_CLEAR_WEIGHT.getPath());
         assertEquals(List.of("atmosphere", "weather", "weights", "sunny_weight"), EncantationConfig.WEATHER_SUNNY_WEIGHT.getPath());
@@ -34,6 +35,7 @@ class EncantationConfigTest {
         assertEquals(List.of("atmosphere", "weather", "weights", "rain_weight"), EncantationConfig.WEATHER_RAIN_WEIGHT.getPath());
         assertEquals(List.of("atmosphere", "weather", "weights", "thunder_weight"), EncantationConfig.WEATHER_THUNDER_WEIGHT.getPath());
         assertEquals(List.of("atmosphere", "weather", "weights", "rain_after_rain_weight_multiplier"), EncantationConfig.RAIN_AFTER_RAIN_WEIGHT_MULTIPLIER.getPath());
+        assertEquals(0.5D, EncantationConfig.RAIN_AFTER_RAIN_WEIGHT_MULTIPLIER.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "weather", "weights", "thunder_after_rain_weight_multiplier"), EncantationConfig.THUNDER_AFTER_RAIN_WEIGHT_MULTIPLIER.getPath());
 
         assertEquals(List.of("atmosphere", "clouds", "gradient_clouds"), EncantationConfig.GRADIENT_CLOUDS.getPath());
@@ -41,10 +43,14 @@ class EncantationConfigTest {
         assertEquals(List.of("atmosphere", "clouds", "weather_cloud_coverage"), EncantationConfig.WEATHER_CLOUD_COVERAGE.getPath());
         assertEquals(List.of("atmosphere", "clouds", "cloud_noise", "type"), EncantationConfig.CLOUD_NOISE_TYPE.getPath());
         assertEquals(List.of("atmosphere", "clouds", "cloud_noise", "scale"), EncantationConfig.CLOUD_NOISE_SCALE.getPath());
+        assertEquals(11.0D, EncantationConfig.CLOUD_NOISE_SCALE.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "clouds", "cloud_noise", "coverage"), EncantationConfig.CLOUD_NOISE_COVERAGE.getPath());
         assertEquals(List.of("atmosphere", "clouds", "cloud_noise", "octaves"), EncantationConfig.CLOUD_NOISE_OCTAVES.getPath());
+        assertEquals(3, EncantationConfig.CLOUD_NOISE_OCTAVES.getDefault());
         assertEquals(List.of("atmosphere", "clouds", "cloud_noise", "persistence"), EncantationConfig.CLOUD_NOISE_PERSISTENCE.getPath());
+        assertEquals(0.60D, EncantationConfig.CLOUD_NOISE_PERSISTENCE.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "clouds", "cloud_noise", "lacunarity"), EncantationConfig.CLOUD_NOISE_LACUNARITY.getPath());
+        assertEquals(2.00D, EncantationConfig.CLOUD_NOISE_LACUNARITY.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "clouds", "cloud_noise", "stretch_x"), EncantationConfig.CLOUD_NOISE_STRETCH_X.getPath());
         assertEquals(List.of("atmosphere", "clouds", "cloud_noise", "stretch_z"), EncantationConfig.CLOUD_NOISE_STRETCH_Z.getPath());
         assertEquals(List.of("atmosphere", "clouds", "cloud_noise", "warp"), EncantationConfig.CLOUD_NOISE_WARP.getPath());
@@ -56,6 +62,8 @@ class EncantationConfigTest {
         assertEquals(List.of("atmosphere", "fog", "terrain_start_percent"), EncantationConfig.FOG_TERRAIN_START_PERCENT.getPath());
         assertEquals(List.of("atmosphere", "fog", "terrain_end_percent"), EncantationConfig.FOG_TERRAIN_END_PERCENT.getPath());
         assertEquals(List.of("atmosphere", "fog", "terrain_shape"), EncantationConfig.FOG_TERRAIN_SHAPE.getPath());
+        assertEquals(List.of("atmosphere", "fog", "terrain_horizon_blend_percent"), EncantationConfig.FOG_TERRAIN_HORIZON_BLEND_PERCENT.getPath());
+        assertEquals(50.0D, EncantationConfig.FOG_TERRAIN_HORIZON_BLEND_PERCENT.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "fog", "weather_multipliers", "enabled"), EncantationConfig.FOG_WEATHER_MULTIPLIERS_ENABLED.getPath());
         for (com.encantation.fog.FogCondition condition : com.encantation.fog.FogCondition.values()) {
             assertEquals(
@@ -69,12 +77,15 @@ class EncantationConfigTest {
         }
         assertEquals(List.of("atmosphere", "fog", "time_of_day", "enabled"), EncantationConfig.FOG_TIME_OF_DAY_ENABLED.getPath());
         assertEquals(List.of("atmosphere", "fog", "time_of_day", "night_start_offset_percent"), EncantationConfig.FOG_NIGHT_START_OFFSET_PERCENT.getPath());
+        assertEquals(-50.0D, EncantationConfig.FOG_NIGHT_START_OFFSET_PERCENT.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "fog", "time_of_day", "night_end_offset_percent"), EncantationConfig.FOG_NIGHT_END_OFFSET_PERCENT.getPath());
-        assertEquals(List.of("atmosphere", "fog", "time_of_day", "morning_extra_start_offset_percent"), EncantationConfig.FOG_MORNING_EXTRA_START_OFFSET_PERCENT.getPath());
+        assertEquals(0.0D, EncantationConfig.FOG_NIGHT_END_OFFSET_PERCENT.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "fog", "water", "enabled"), EncantationConfig.FOG_WATER_ENABLED.getPath());
         assertEquals(List.of("atmosphere", "fog", "water", "start_blocks"), EncantationConfig.FOG_WATER_START_BLOCKS.getPath());
         assertEquals(List.of("atmosphere", "fog", "water", "end_blocks"), EncantationConfig.FOG_WATER_END_BLOCKS.getPath());
+        assertEquals(50.0D, EncantationConfig.FOG_WATER_END_BLOCKS.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "fog", "water", "closer_biome_end_blocks"), EncantationConfig.FOG_WATER_CLOSER_BIOME_END_BLOCKS.getPath());
+        assertEquals(30.0D, EncantationConfig.FOG_WATER_CLOSER_BIOME_END_BLOCKS.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "fog", "water", "shape"), EncantationConfig.FOG_WATER_SHAPE.getPath());
         assertEquals(List.of("atmosphere", "fog", "water", "light_fog_enabled"), EncantationConfig.FOG_WATER_LIGHT_ENABLED.getPath());
         assertEquals(List.of("atmosphere", "fog", "water", "light_bright_level"), EncantationConfig.FOG_WATER_LIGHT_BRIGHT_LEVEL.getPath());
@@ -85,9 +96,11 @@ class EncantationConfigTest {
         assertEquals(List.of("atmosphere", "fog", "nether", "enabled"), EncantationConfig.FOG_NETHER_ENABLED.getPath());
         assertEquals(List.of("atmosphere", "fog", "nether", "start_percent"), EncantationConfig.FOG_NETHER_START_PERCENT.getPath());
         assertEquals(List.of("atmosphere", "fog", "nether", "end_percent"), EncantationConfig.FOG_NETHER_END_PERCENT.getPath());
+        assertEquals(80.0D, EncantationConfig.FOG_NETHER_END_PERCENT.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "fog", "nether", "shape"), EncantationConfig.FOG_NETHER_SHAPE.getPath());
         assertEquals(List.of("atmosphere", "fog", "end", "enabled"), EncantationConfig.FOG_END_ENABLED.getPath());
         assertEquals(List.of("atmosphere", "fog", "end", "start_percent"), EncantationConfig.FOG_END_START_PERCENT.getPath());
+        assertEquals(35.0D, EncantationConfig.FOG_END_START_PERCENT.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "fog", "end", "end_percent"), EncantationConfig.FOG_END_END_PERCENT.getPath());
         assertEquals(List.of("atmosphere", "fog", "end", "shape"), EncantationConfig.FOG_END_SHAPE.getPath());
         assertEquals(List.of("atmosphere", "fog", "end", "remove_boss_fog"), EncantationConfig.FOG_END_REMOVE_BOSS_FOG.getPath());
@@ -105,10 +118,8 @@ class EncantationConfigTest {
         assertEquals(List.of("atmosphere", "lighting", "dark_maroon_nether_lighting"), EncantationConfig.DARK_MAROON_NETHER_LIGHTING.getPath());
         assertEquals(List.of("atmosphere", "lighting", "pitch_black_end_lighting"), EncantationConfig.PITCH_BLACK_END_LIGHTING.getPath());
         assertEquals(List.of("atmosphere", "lighting", "enable_end_flashes"), EncantationConfig.ENABLE_END_FLASHES.getPath());
-        assertEquals(List.of("atmosphere", "underwater_blur_overlay"), EncantationConfig.UNDERWATER_BLUR_OVERLAY.getPath());
-        assertTrue(EncantationConfig.getLocalUnderwaterBlurOverlayEnabled());
-        assertEquals(List.of("atmosphere", "underwater_fisheye_overlay"), EncantationConfig.UNDERWATER_FISHEYE_OVERLAY.getPath());
-        assertTrue(EncantationConfig.getLocalUnderwaterFisheyeOverlayEnabled());
+        assertEquals(List.of("atmosphere", "lighting", "darkness_color_suppression"), EncantationConfig.DARKNESS_COLOR_SUPPRESSION.getPath());
+        assertTrue(EncantationConfig.getLocalDarknessColorSuppressionEnabled());
 
         assertEquals(List.of("gameplay", "combat", "remove_shield_block_delay"), EncantationConfig.REMOVE_SHIELD_BLOCK_DELAY.getPath());
         assertEquals(List.of("gameplay", "sleep", "prevent_beds_from_setting_respawn_point"), EncantationConfig.PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT.getPath());
@@ -124,12 +135,60 @@ class EncantationConfigTest {
         assertEquals(List.of("gameplay", "turtles", "turtle_shell_upgrade"), EncantationConfig.TURTLE_SHELL_UPGRADE.getPath());
         assertTrue(EncantationConfig.getLocalTurtleScuteDropsEnabled());
         assertTrue(EncantationConfig.getLocalTurtleShellUpgradeEnabled());
+        assertEquals(List.of("gameplay", "milk", "cow_milking_cooldown"), EncantationConfig.COW_MILKING_COOLDOWN.getPath());
+        assertEquals(List.of("gameplay", "milk", "milk_nutritional_value"), EncantationConfig.MILK_NUTRITIONAL_VALUE.getPath());
+        assertTrue(EncantationConfig.getLocalCowMilkingCooldownEnabled());
+        assertTrue(EncantationConfig.getLocalMilkNutritionalValueEnabled());
         assertEquals(List.of("gameplay", "removals", "remove_glow_lichen"), EncantationConfig.REMOVE_GLOW_LICHEN.getPath());
         assertEquals(List.of("gameplay", "removals", "remove_phantoms"), EncantationConfig.REMOVE_PHANTOMS.getPath());
         assertTrue(EncantationConfig.getLocalRemoveGlowLichen());
         assertTrue(EncantationConfig.getLocalRemovePhantoms());
+        assertEquals(List.of("gameplay", "anvil", "rework_anvil"), EncantationConfig.ANVIL_REWORK.getPath());
+        assertTrue(EncantationConfig.getLocalAnvilReworkEnabled());
+        assertEquals(List.of("gameplay", "end", "low_gravity"), EncantationConfig.END_LOW_GRAVITY.getPath());
+        assertEquals(List.of("gameplay", "end", "gravity_multiplier"), EncantationConfig.END_GRAVITY_MULTIPLIER.getPath());
+        assertTrue(EncantationConfig.getLocalEndLowGravityEnabled());
+        assertEquals(0.30D, EncantationConfig.getLocalEndGravityMultiplier(), 1.0E-9D);
 
         assertEquals(List.of("compatibility", "modest_meals", "stamina_consumed_on_sword_blocking"), EncantationConfig.MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.getPath());
+    }
+
+    @Test
+    void syncConfigPayloadCodecRoundTripsAnvilReworkAndEndGravityFlags() {
+        com.encantation.network.SyncConfigPayload original = new com.encantation.network.SyncConfigPayload(
+                true, false, true, false, true, false, false, true, false, true, false, false, 0.25D
+        );
+        io.netty.buffer.ByteBuf buffer = io.netty.buffer.Unpooled.buffer();
+        try {
+            com.encantation.network.SyncConfigPayload.STREAM_CODEC.encode(buffer, original);
+            com.encantation.network.SyncConfigPayload decoded = com.encantation.network.SyncConfigPayload.STREAM_CODEC.decode(buffer);
+            assertEquals(original, decoded);
+            assertFalse(decoded.turtleScuteDrops());
+            assertFalse(decoded.reworkAnvil());
+            assertFalse(decoded.endLowGravity());
+            assertEquals(0.25D, decoded.endGravityMultiplier(), 1.0E-9D);
+
+            EncantationConfig.applyServerSync(
+                    decoded.removeShieldBlockDelay(),
+                    decoded.requireCoalToEditSigns(),
+                    decoded.snowAboveClouds(),
+                    decoded.modestMealsStaminaOnSwordBlocking(),
+                    decoded.removeGlowLichen(),
+                    decoded.removePhantoms(),
+                    decoded.turtleScuteDrops(),
+                    decoded.turtleShellUpgrade(),
+                    decoded.cowMilkingCooldown(),
+                    decoded.milkNutritionalValue(),
+                    decoded.reworkAnvil(),
+                    decoded.endLowGravity(),
+                    decoded.endGravityMultiplier()
+            );
+            assertFalse(EncantationConfig.isTurtleScuteDropsEnabled(true));
+            assertEquals(1.0D, EncantationConfig.getEffectiveEndGravityMultiplier(true), 1.0E-9D);
+        } finally {
+            EncantationConfig.clearServerSync();
+            buffer.release();
+        }
     }
 
     @Test
@@ -215,7 +274,7 @@ class EncantationConfigTest {
             assertEquals(false, migrated.get(List.of("atmosphere", "clouds", "gradient_clouds")));
             assertEquals(false, migrated.get(List.of("atmosphere", "clouds", "noise_clouds")));
             assertEquals(false, migrated.get(List.of("atmosphere", "clouds", "weather_cloud_coverage")));
-            assertEquals("SIMPLEX", migrated.get(List.of("atmosphere", "clouds", "cloud_noise", "type")));
+            assertEquals("VANILLA", migrated.get(List.of("atmosphere", "clouds", "cloud_noise", "type")));
             assertEquals(42.0D, migrated.<Double>get(List.of("atmosphere", "clouds", "cloud_noise", "scale")), 1e-9);
             assertEquals(123456789, ((Number) migrated.get(List.of("atmosphere", "clouds", "cloud_noise", "seed"))).intValue());
 

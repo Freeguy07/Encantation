@@ -15,14 +15,39 @@ class FogControlSettingsTest {
     @Test
     void nullSubRecordsAndMultipliersFallBackToDefaults() {
         FogControlSettings settings = new FogControlSettings(
-                true, null, true, null, null, null, null, null,
+                true, null, Double.NaN, true, null, null, null, null, null,
                 FogControlSettings.DEFAULT_END_REMOVE_BOSS_FOG
         );
         assertEquals(FogControlSettings.DEFAULT, settings);
+        assertEquals(50.0D, settings.horizonBlendPercent(), EPS);
         for (FogCondition condition : FogCondition.cachedValues()) {
             assertSame(condition.defaultMultiplier(), settings.multiplierFor(condition));
         }
         assertSame(FogMultiplier.IDENTITY, settings.multiplierFor(null));
+    }
+
+    @Test
+    void horizonBlendDefaultsToFiftyPercentAndRespectsMasterToggle() {
+        FogControlSettings defaults = FogControlSettings.DEFAULT;
+        assertEquals(50.0D, defaults.horizonBlendPercent(), EPS);
+        assertTrue(defaults.isHorizonBlendActive());
+
+        // Master toggle OFF disables horizon blend
+        assertFalse(defaults.withEnabled(false).isHorizonBlendActive());
+
+        // Terrain distance override OFF still permits horizon color blending when master is ON
+        FogControlSettings terrainDistanceOff = defaults.withTerrain(defaults.terrain().withEnabled(false));
+        assertTrue(terrainDistanceOff.isHorizonBlendActive());
+
+        // 0% disables horizon blend cleanly
+        FogControlSettings zeroBlend = defaults.withHorizonBlendPercent(0.0D);
+        assertEquals(0.0D, zeroBlend.horizonBlendPercent(), EPS);
+        assertFalse(zeroBlend.isHorizonBlendActive());
+
+        // Out-of-range values clamp cleanly into [0, 100]
+        assertEquals(0.0D, defaults.withHorizonBlendPercent(-15.0D).horizonBlendPercent(), EPS);
+        assertEquals(100.0D, defaults.withHorizonBlendPercent(250.0D).horizonBlendPercent(), EPS);
+        assertEquals(50.0D, defaults.withHorizonBlendPercent(Double.NaN).horizonBlendPercent(), EPS);
     }
 
     @Test
@@ -49,10 +74,9 @@ class FogControlSettingsTest {
         assertEquals(FogControlSettings.DEFAULT_TERRAIN_END_PERCENT, dim.endPercent(), EPS);
         assertEquals(FogShapeMode.SPHERE, dim.shape());
 
-        TimeOfDayFogSettings tod = new TimeOfDayFogSettings(true, Double.NaN, -500.0D, 500.0D);
+        TimeOfDayFogSettings tod = new TimeOfDayFogSettings(true, Double.NaN, -500.0D);
         assertEquals(FogControlSettings.DEFAULT_NIGHT_START_OFFSET_PERCENT, tod.nightStartOffsetPercent(), EPS);
         assertEquals(FogControlSettings.MIN_TIME_OFFSET_PERCENT, tod.nightEndOffsetPercent(), EPS);
-        assertEquals(FogControlSettings.MAX_TIME_OFFSET_PERCENT, tod.morningExtraStartOffsetPercent(), EPS);
 
         WaterFogSettings water = new WaterFogSettings(true, Double.NEGATIVE_INFINITY, 9999.0D, -10.0D, null, null);
         assertEquals(FogControlSettings.DEFAULT_WATER_START_BLOCKS, water.startBlocks(), EPS);
@@ -67,6 +91,7 @@ class FogControlSettingsTest {
         FogControlSettings partial = new FogControlSettings(
                 true,
                 FogControlSettings.DEFAULT_TERRAIN,
+                FogControlSettings.DEFAULT_HORIZON_BLEND_PERCENT,
                 true,
                 Map.of(FogCondition.RAIN, new FogMultiplier(0.4D, 0.6D)),
                 TimeOfDayFogSettings.DEFAULT,
@@ -85,9 +110,9 @@ class FogControlSettingsTest {
     }
 
     @Test
-    void endDefaultsUseQuarterToFullRangeAndRemoveBossFogByDefault() {
+    void endDefaultsUseCalibratedRangeAndRemoveBossFogByDefault() {
         FogControlSettings defaults = FogControlSettings.DEFAULT;
-        assertEquals(25.0D, defaults.end().startPercent(), EPS);
+        assertEquals(35.0D, defaults.end().startPercent(), EPS);
         assertEquals(100.0D, defaults.end().endPercent(), EPS);
         assertEquals(FogShapeMode.SPHERE, defaults.end().shape());
         assertTrue(defaults.removeEndBossFog());

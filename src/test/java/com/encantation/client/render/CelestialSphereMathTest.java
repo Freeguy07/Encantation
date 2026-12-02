@@ -565,4 +565,81 @@ class CelestialSphereMathTest {
         assertEquals(1, isolated.length, "Only the genuinely isolated bright star (index 2) should pass");
         assertEquals(2, isolated[0]);
     }
+
+    @Test
+    void renderableCatalogFilterRemovesVeryDimTinyStarsAndPreservesLandmarks() throws IOException {
+        try (InputStream stream = CelestialSphereMathTest.class.getResourceAsStream(
+                "/assets/encantation/stars/bsc5_stars.tsv")) {
+            assertNotNull(stream);
+            List<CelestialStarCatalog.StarEntry> raw = CelestialStarCatalog.parse(stream);
+            List<CelestialStarCatalog.StarEntry> filtered = CelestialStarCatalog.filterRenderable(raw);
+
+            assertTrue(filtered.size() < raw.size() / 2,
+                    "Filtering V <= 5.5 should remove more than half of the dim BSC5 catalog, got " + filtered.size());
+            assertTrue(filtered.size() > 2000 && filtered.size() < 3500,
+                    "Expected ~2,887 renderable stars at V <= 5.5, got " + filtered.size());
+
+            int[] perFaceCounts = new int[CelestialSphereMath.CUBE_FACE_COUNT];
+            Vector3f unit = new Vector3f();
+            for (CelestialStarCatalog.StarEntry star : filtered) {
+                assertTrue(star.magnitude() <= CelestialSphereMath.MAX_RENDERED_STAR_MAGNITUDE,
+                        "Filtered star exceeded magnitude cutoff: " + star.magnitude());
+                CelestialSphereMath.equatorialToUnitVector(star.raDeg(), star.decDeg(), unit);
+                perFaceCounts[CelestialSphereMath.cubeFaceOf(unit.x, unit.y, unit.z)]++;
+            }
+            for (int face = 0; face < perFaceCounts.length; face++) {
+                assertTrue(perFaceCounts[face] > 200,
+                        "Each cube face should retain ample stars for balanced sky coverage, face " + face + " had " + perFaceCounts[face]);
+            }
+
+            // Key bright landmarks remain intact
+            assertEquals(-1.46F, filtered.get(0).magnitude(), 0.05F);
+            assertTrue(filtered.stream().anyMatch(s -> s.decDeg() > 89.0F && s.magnitude() < 2.5F), "Polaris must remain");
+            assertTrue(filtered.stream().anyMatch(s -> Math.abs(s.raDeg() - 186.65F) < 0.5F && s.magnitude() < 1.6F), "Acrux must remain");
+
+            // Cutoff boundary & non-finite handling
+            assertTrue(CelestialSphereMath.isRenderableStarMagnitude(CelestialSphereMath.MAX_RENDERED_STAR_MAGNITUDE));
+            assertFalse(CelestialSphereMath.isRenderableStarMagnitude(CelestialSphereMath.MAX_RENDERED_STAR_MAGNITUDE + 0.01F));
+            assertFalse(CelestialSphereMath.isRenderableStarMagnitude(Float.NaN));
+            assertFalse(CelestialSphereMath.isRenderableStarMagnitude(Float.NEGATIVE_INFINITY));
+        }
+    }
+
+    @Test
+    void starVisibilityScaleDimsRemainingStarsUniformlyAndClampsInputs() {
+        assertEquals(0.0F, CelestialSphereMath.scaleStarVisibility(0.0F), EPS);
+        assertEquals(0.0F, CelestialSphereMath.scaleStarVisibility(-0.5F), EPS);
+        assertEquals(0.0F, CelestialSphereMath.scaleStarVisibility(Float.NaN), EPS);
+        assertEquals(CelestialSphereMath.STAR_BRIGHTNESS_SCALE, CelestialSphereMath.scaleStarVisibility(1.0F), EPS);
+        assertEquals(CelestialSphereMath.STAR_BRIGHTNESS_SCALE, CelestialSphereMath.scaleStarVisibility(2.0F), EPS);
+        assertEquals(0.5F * CelestialSphereMath.STAR_BRIGHTNESS_SCALE, CelestialSphereMath.scaleStarVisibility(0.5F), EPS);
+        assertTrue(CelestialSphereMath.STAR_BRIGHTNESS_SCALE > 0.65F && CelestialSphereMath.STAR_BRIGHTNESS_SCALE < 0.90F,
+                "Remaining stars should be slightly dimmer without disappearing");
+    }
+
+    @Test
+    void moonDepthOccluderMatchesOpaqueBodyProjectionAndStaysInFrontOfStars() {
+        assertEquals(5.0F, CelestialSphereMath.moonOpaqueHalfSize(20.0F), EPS);
+        assertEquals(7.5F, CelestialSphereMath.moonOpaqueHalfSize(30.0F), EPS);
+        assertEquals(0.0F, CelestialSphereMath.moonOpaqueHalfSize(0.0F), EPS);
+        assertEquals(0.0F, CelestialSphereMath.moonOpaqueHalfSize(-20.0F), EPS);
+        assertEquals(0.0F, CelestialSphereMath.moonOpaqueHalfSize(Float.NaN), EPS);
+        assertEquals(0.0F, CelestialSphereMath.moonOpaqueHalfSize(Float.POSITIVE_INFINITY), EPS);
+
+        float occY = CelestialSphereMath.moonOccluderY();
+        assertEquals(-90.0F, occY, EPS);
+
+        for (float moonQuadSize : new float[]{20.0F, 30.0F, 40.0F, 60.0F}) {
+            float bodyHalf = CelestialSphereMath.moonOpaqueHalfSize(moonQuadSize);
+            float occHalf = CelestialSphereMath.moonOccluderHalfSize(moonQuadSize);
+
+            // Perspective projection (x / |y|) must match the exact 8x8 Moon body at y = -100
+            assertEquals(bodyHalf / CelestialSphereMath.MOON_QUAD_DISTANCE, occHalf / Math.abs(occY), EPS);
+
+            // Even the farthest corner of the occluder quad must lie strictly closer than the radius-100 star sphere
+            float cornerDist = (float) Math.sqrt((double) occY * occY + 2.0D * occHalf * occHalf);
+            assertTrue(cornerDist < CelestialSphereMath.STAR_SPHERE_RADIUS - 1.0F,
+                    "Moon occluder corner must remain strictly inside the star sphere, got " + cornerDist);
+        }
+    }
 }

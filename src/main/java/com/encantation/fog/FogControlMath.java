@@ -15,14 +15,14 @@ public final class FogControlMath {
     public static final double MAX_COMBINED_MULTIPLIER = 4.0D;
     public static final double END_DRAGON_FOG_END_PERCENT = 75.0D;
 
-    // Overworld time-of-day transition boundaries (in ticks within [0, 24000)).
-    public static final double MORNING_PEAK_END_TICK = 1000.0D;
-    public static final double MORNING_FADE_END_TICK = 2500.0D;
+    // Overworld night fog transition boundaries (in ticks within [0, 24000)).
+    // Night fog fades in across dusk [12000, 13500], holds through the night until sunrise (0),
+    // and fades out smoothly over [0, 2500].
+    public static final double NIGHT_FADE_START_TICK = 0.0D;
+    public static final double NIGHT_FADE_END_TICK = 2500.0D;
     public static final double DUSK_START_TICK = 12000.0D;
     public static final double DUSK_END_TICK = 13500.0D;
-    public static final double DAWN_START_TICK = 22500.0D;
-    public static final double MORNING_PEAK_START_TICK = 23500.0D;
-    public static final double DAWN_END_TICK = 24000.0D;
+    public static final double DAY_LENGTH_TICKS = 24000.0D;
 
     private FogControlMath() {
     }
@@ -77,9 +77,9 @@ public final class FogControlMath {
     }
 
     /**
-     * Computes smooth percentage-point shifts for night ({@code -5%} start &amp; end) and
-     * early morning mist (an additional {@code -5%} on start, peaking across sunrise and burning
-     * off smoothly by mid-morning), regardless of weather.
+     * Computes smooth percentage-point shifts for night fog (default {@code -50%} start and
+     * {@code 0%} end), fading in across dusk ({@code 12000..13500}), holding through the night
+     * until sunrise ({@code 0}), and fading smoothly out across {@code 0..2500}, regardless of weather.
      */
     public static TimeOfDayOffset timeOfDayOffset(
             FogControlSettings settings,
@@ -89,10 +89,11 @@ public final class FogControlMath {
             return TimeOfDayOffset.ZERO;
         }
         TimeOfDayFogSettings todSettings = settings.timeOfDay();
-        double tod = state.timeOfDayTicks();
-        double startOffset = computeTimeOfDayStartOffset(todSettings, tod);
-        double endOffset = computeTimeOfDayEndOffset(todSettings, tod);
-        return new TimeOfDayOffset(startOffset, endOffset);
+        double factor = nightFogFactor(normalizeTimeOfDay(state.timeOfDayTicks()));
+        return new TimeOfDayOffset(
+                todSettings.nightStartOffsetPercent() * factor,
+                todSettings.nightEndOffsetPercent() * factor
+        );
     }
 
     /**
@@ -145,9 +146,9 @@ public final class FogControlMath {
                 double endOffset = 0.0D;
                 TimeOfDayFogSettings todSettings = settings.timeOfDay();
                 if (todSettings.enabled() && Double.isFinite(timeOfDayTicks) && timeOfDayTicks >= 0.0D) {
-                    double tod = normalizeTimeOfDay(timeOfDayTicks);
-                    startOffset = computeTimeOfDayStartOffset(todSettings, tod);
-                    endOffset = computeTimeOfDayEndOffset(todSettings, tod);
+                    double factor = nightFogFactor(normalizeTimeOfDay(timeOfDayTicks));
+                    startOffset = todSettings.nightStartOffsetPercent() * factor;
+                    endOffset = todSettings.nightEndOffsetPercent() * factor;
                 }
 
                 double startPercent = Math.max(0.0D, terrain.startPercent() * startMult + startOffset);
@@ -268,54 +269,26 @@ public final class FogControlMath {
         return clamp(mult, MIN_COMBINED_MULTIPLIER, MAX_COMBINED_MULTIPLIER);
     }
 
-    private static double computeTimeOfDayStartOffset(TimeOfDayFogSettings settings, double tod) {
-        double nightStart = settings.nightStartOffsetPercent();
-        double morningPeakStart = nightStart + settings.morningExtraStartOffsetPercent();
-
-        if (tod <= MORNING_PEAK_END_TICK) {
-            return morningPeakStart;
+    private static double nightFogFactor(double tod) {
+        if (tod <= NIGHT_FADE_START_TICK) {
+            return 1.0D;
         }
-        if (tod < MORNING_FADE_END_TICK) {
-            double t = smoothstep((tod - MORNING_PEAK_END_TICK) / (MORNING_FADE_END_TICK - MORNING_PEAK_END_TICK));
-            return lerp(t, morningPeakStart, 0.0D);
+        if (tod < NIGHT_FADE_END_TICK) {
+            double t = smoothstep((tod - NIGHT_FADE_START_TICK) / (NIGHT_FADE_END_TICK - NIGHT_FADE_START_TICK));
+            return 1.0D - t;
         }
         if (tod <= DUSK_START_TICK) {
             return 0.0D;
         }
         if (tod < DUSK_END_TICK) {
-            double t = smoothstep((tod - DUSK_START_TICK) / (DUSK_END_TICK - DUSK_START_TICK));
-            return lerp(t, 0.0D, nightStart);
+            return smoothstep((tod - DUSK_START_TICK) / (DUSK_END_TICK - DUSK_START_TICK));
         }
-        if (tod <= DAWN_START_TICK) {
-            return nightStart;
-        }
-        if (tod < MORNING_PEAK_START_TICK) {
-            double t = smoothstep((tod - DAWN_START_TICK) / (MORNING_PEAK_START_TICK - DAWN_START_TICK));
-            return lerp(t, nightStart, morningPeakStart);
-        }
-        return morningPeakStart;
-    }
-
-    private static double computeTimeOfDayEndOffset(TimeOfDayFogSettings settings, double tod) {
-        double nightEnd = settings.nightEndOffsetPercent();
-
-        if (tod <= DUSK_START_TICK) {
-            return 0.0D;
-        }
-        if (tod < DUSK_END_TICK) {
-            double t = smoothstep((tod - DUSK_START_TICK) / (DUSK_END_TICK - DUSK_START_TICK));
-            return lerp(t, 0.0D, nightEnd);
-        }
-        if (tod <= DAWN_START_TICK) {
-            return nightEnd;
-        }
-        double t = smoothstep((tod - DAWN_START_TICK) / (DAWN_END_TICK - DAWN_START_TICK));
-        return lerp(t, nightEnd, 0.0D);
+        return 1.0D;
     }
 
     private static double normalizeTimeOfDay(double timeOfDayTicks) {
-        double wrapped = timeOfDayTicks % DAWN_END_TICK;
-        return wrapped < 0.0D ? wrapped + DAWN_END_TICK : wrapped;
+        double wrapped = timeOfDayTicks % DAY_LENGTH_TICKS;
+        return wrapped < 0.0D ? wrapped + DAY_LENGTH_TICKS : wrapped;
     }
 
     private static void writeFinalizedResult(

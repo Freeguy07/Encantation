@@ -26,12 +26,14 @@ public final class MoonPhaseLightHelper {
     public static final float DAWN_END_TICK = 23950.0F;
 
     /**
-     * Cool moonlight blue sky-light color target applied to Overworld nights
-     * (only affects {@code skyLight > 0}, leaving Blood Moons and {@code skyLight == 0} caves untouched).
+     * Desaturated silvery-blue moonlight sky-light color target applied to Overworld nights,
+     * matching the silvery-blue hue of {@link GradientCloudMath#MOON_HIGHLIGHT_R}..{@code B}
+     * while preserving night luminance (only affects {@code skyLight > 0}, leaving Blood Moons
+     * and {@code skyLight == 0} caves untouched).
      */
-    public static final float NIGHT_SKY_LIGHT_R = 0.26F;
-    public static final float NIGHT_SKY_LIGHT_G = 0.48F;
-    public static final float NIGHT_SKY_LIGHT_B = 1.22F;
+    public static final float NIGHT_SKY_LIGHT_R = 0.44F;
+    public static final float NIGHT_SKY_LIGHT_G = 0.55F;
+    public static final float NIGHT_SKY_LIGHT_B = 0.68F;
 
     private static final float INV_DUSK_DURATION = 1.0F / (DUSK_END_TICK - DUSK_START_TICK);
     private static final float INV_DAWN_DURATION = 1.0F / (DAWN_END_TICK - DAWN_START_TICK);

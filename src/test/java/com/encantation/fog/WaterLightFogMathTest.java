@@ -68,12 +68,17 @@ class WaterLightFogMathTest {
         assertTrue(luminance(dark) < luminance(dim));
         assertEquals(luminance(bright) * settings.minBrightness(), luminance(dark), 1.0E-3D);
 
-        // Saturation (normalized channel spread) strictly decreases as light drops
+        // Saturation (normalized channel spread) strictly decreases as light drops,
+        // while staying subtle enough to preserve most biome water color even in full depth/darkness
         double brightSpread = relativeSpread(bright);
         double dimSpread = relativeSpread(dim);
         double darkSpread = relativeSpread(dark);
+        assertEquals(0.25D, WaterLightFogMath.DEFAULT_MAX_DESATURATION, EPS_D);
         assertTrue(dimSpread < brightSpread);
         assertTrue(darkSpread < dimSpread);
+        assertTrue(darkSpread > brightSpread * 0.65D,
+                "Expected subtle depth desaturation preserving >65% of relative chroma, got darkSpread="
+                        + darkSpread + " vs brightSpread=" + brightSpread);
 
         // Hue ordering (b > g > r) is preserved rather than collapsing to an unrelated tint
         assertTrue(dark[2] > dark[1] && dark[1] > dark[0]);
