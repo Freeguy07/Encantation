@@ -4,13 +4,18 @@ import com.encantation.anvil.ToolsmithPoiHelper;
 import com.encantation.bloodmoon.BloodMoonManager;
 import com.encantation.config.EncantationConfig;
 import com.encantation.config.EncantationConfigMigration;
+import com.encantation.equipment.EquipmentHandlingEvents;
 import com.encantation.gravity.EndGravityEvents;
 import com.encantation.network.EncantationNetwork;
+import com.encantation.rail.RailPlacementEvents;
 import com.encantation.registry.ModAttachments;
+import com.encantation.registry.ModBlockEntities;
+import com.encantation.registry.ModBlocks;
 import com.encantation.registry.ModParticles;
 import com.encantation.registry.ModRecipeSerializers;
 import com.encantation.registry.ModSounds;
 import com.encantation.removal.ContentRemovalEvents;
+import com.encantation.stealth.StealthEvents;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.bus.api.IEventBus;
@@ -29,6 +34,8 @@ public class Encantation {
 
     public Encantation(IEventBus modEventBus, ModContainer container) {
         ModAttachments.ATTACHMENT_TYPES.register(modEventBus);
+        ModBlocks.BLOCKS.register(modEventBus);
+        ModBlockEntities.BLOCK_ENTITY_TYPES.register(modEventBus);
         ModParticles.PARTICLE_TYPES.register(modEventBus);
         ModRecipeSerializers.RECIPE_SERIALIZERS.register(modEventBus);
         ModSounds.SOUND_EVENTS.register(modEventBus);
@@ -40,6 +47,9 @@ public class Encantation {
         EncantationNetwork.register(modEventBus);
         ContentRemovalEvents.register(modEventBus);
         EndGravityEvents.register();
+        StealthEvents.register();
+        RailPlacementEvents.register();
+        EquipmentHandlingEvents.register();
     }
 
     private static void onCommonSetup(FMLCommonSetupEvent event) {

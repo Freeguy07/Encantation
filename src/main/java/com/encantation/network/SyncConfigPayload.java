@@ -21,7 +21,15 @@ public record SyncConfigPayload(
         boolean milkNutritionalValue,
         boolean reworkAnvil,
         boolean endLowGravity,
-        double endGravityMultiplier
+        double endGravityMultiplier,
+        boolean splineRailsEnabled,
+        int splineRailMaxLength,
+        boolean minecartMomentumPhysicsEnabled,
+        boolean noExtraWeaponDurabilityLoss,
+        boolean shovelExtraKnockback,
+        boolean hoeExtraReach,
+        double hoeAdditionalReach,
+        boolean pickaxeIgnoresArmor
 ) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<SyncConfigPayload> TYPE =
             new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "sync_config"));
@@ -43,6 +51,14 @@ public record SyncConfigPayload(
                 buf.writeBoolean(payload.reworkAnvil());
                 buf.writeBoolean(payload.endLowGravity());
                 buf.writeDouble(payload.endGravityMultiplier());
+                buf.writeBoolean(payload.splineRailsEnabled());
+                buf.writeInt(payload.splineRailMaxLength());
+                buf.writeBoolean(payload.minecartMomentumPhysicsEnabled());
+                buf.writeBoolean(payload.noExtraWeaponDurabilityLoss());
+                buf.writeBoolean(payload.shovelExtraKnockback());
+                buf.writeBoolean(payload.hoeExtraReach());
+                buf.writeDouble(payload.hoeAdditionalReach());
+                buf.writeBoolean(payload.pickaxeIgnoresArmor());
             },
             buf -> new SyncConfigPayload(
                     buf.readBoolean(),
@@ -57,7 +73,15 @@ public record SyncConfigPayload(
                     buf.readBoolean(),
                     buf.readBoolean(),
                     buf.readBoolean(),
-                    buf.readDouble()
+                    buf.readDouble(),
+                    buf.readBoolean(),
+                    buf.readInt(),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readDouble(),
+                    buf.readBoolean()
             )
     );
 
@@ -79,7 +103,15 @@ public record SyncConfigPayload(
                 EncantationConfig.getLocalMilkNutritionalValueEnabled(),
                 EncantationConfig.getLocalAnvilReworkEnabled(),
                 EncantationConfig.getLocalEndLowGravityEnabled(),
-                EncantationConfig.getLocalEndGravityMultiplier()
+                EncantationConfig.getLocalEndGravityMultiplier(),
+                EncantationConfig.getLocalSplineRailsEnabled(),
+                EncantationConfig.getLocalSplineRailMaxLength(),
+                EncantationConfig.getLocalMinecartMomentumPhysicsEnabled(),
+                EncantationConfig.getLocalNoExtraWeaponDurabilityLossEnabled(),
+                EncantationConfig.getLocalShovelExtraKnockbackEnabled(),
+                EncantationConfig.getLocalHoeExtraReachEnabled(),
+                EncantationConfig.getLocalHoeAdditionalReach(),
+                EncantationConfig.getLocalPickaxeIgnoresArmorEnabled()
         );
     }
 
@@ -98,7 +130,15 @@ public record SyncConfigPayload(
                     payload.milkNutritionalValue(),
                     payload.reworkAnvil(),
                     payload.endLowGravity(),
-                    payload.endGravityMultiplier()
+                    payload.endGravityMultiplier(),
+                    payload.splineRailsEnabled(),
+                    payload.splineRailMaxLength(),
+                    payload.minecartMomentumPhysicsEnabled(),
+                    payload.noExtraWeaponDurabilityLoss(),
+                    payload.shovelExtraKnockback(),
+                    payload.hoeExtraReach(),
+                    payload.hoeAdditionalReach(),
+                    payload.pickaxeIgnoresArmor()
             );
             Runnable callback = clientSyncCallback;
             if (callback != null) {

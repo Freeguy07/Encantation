@@ -20,35 +20,49 @@ import com.encantation.client.render.GameplayGammaRenderer;
 import com.encantation.client.render.GradientCloudRenderer;
 import com.encantation.client.render.MoonPhaseLightHelper;
 import com.encantation.client.render.WaterLightFogTracker;
+import com.encantation.client.render.rail.RailPlacementPreviewRenderer;
+import com.encantation.client.render.rail.SplineRailAnchorRenderer;
 import com.encantation.config.EncantationConfig;
+import com.encantation.equipment.EquipmentHandlingHelper;
 import com.encantation.mixin.client.CreativeModeTabsAccessor;
 import com.encantation.network.SyncBloodMoonPayload;
 import com.encantation.network.SyncConfigPayload;
 import com.encantation.network.SyncEndDragonPayload;
 import com.encantation.network.SyncWeatherCloudPayload;
+import com.encantation.rail.RailPlacementEvents;
+import com.encantation.rail.RailPlacementSession;
+import com.encantation.registry.ModBlockEntities;
 import com.encantation.registry.ModParticles;
 import com.encantation.weather.HighAltitudeWeatherHelper;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.config.ModConfigEvent;
+import net.neoforged.neoforge.client.event.AddAttributeTooltipsEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 
@@ -75,18 +89,42 @@ public class EncantationClient {
         modEventBus.addListener(EncantationClient::onRegisterClientReloadListeners);
         modEventBus.addListener(EncantationClient::onRegisterShaders);
         modEventBus.addListener(EncantationClient::onRegisterKeyMappings);
+        modEventBus.addListener(EncantationClient::onRegisterRenderers);
+        modEventBus.addListener(EncantationClient::onRegisterGuiLayers);
         modEventBus.addListener(EncantationClient::onConfigLoading);
         modEventBus.addListener(EncantationClient::onConfigReloading);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onClientTick);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onScreenRenderPost);
+        NeoForge.EVENT_BUS.addListener(EncantationClient::onAddAttributeTooltips);
+        NeoForge.EVENT_BUS.addListener(RailPlacementPreviewRenderer::onRenderLevelStage);
         SyncConfigPayload.setClientSyncCallback(EncantationClient::invalidateCreativeTabsCache);
         SyncWeatherCloudPayload.setClientHandler(CloudNoiseManager::setSyncedWeather);
         SyncBloodMoonPayload.setClientHandler(BloodMoonManager::setClientSyncedState);
         SyncEndDragonPayload.setClientHandler(EndFlashManager::setServerSyncedDragonAlive);
+        RailPlacementEvents.setClientSmoothCurveSupplier(RailPlacementPreviewRenderer::isSmoothCurveHeld);
         HighAltitudeWeatherHelper.setClientCloudHeightResolver(level ->
                 level instanceof ClientLevel clientLevel ? clientLevel.effects().getCloudHeight() : null
         );
+    }
+
+    private static void onAddAttributeTooltips(AddAttributeTooltipsEvent event) {
+        ItemStack stack = event.getStack();
+        if (EncantationConfig.getEffectiveShovelExtraKnockbackEnabled() && EquipmentHandlingHelper.isShovel(stack)) {
+            event.addTooltipLines(Component.translatable("tooltip.encantation.shovel_knockback").withStyle(ChatFormatting.BLUE));
+        }
+        if (EncantationConfig.getEffectiveHoeExtraReachEnabled() && EquipmentHandlingHelper.isHoe(stack)) {
+            double reach = EncantationConfig.getEffectiveHoeAdditionalReach();
+            if (reach > 1.0E-6D) {
+                event.addTooltipLines(Component.translatable(
+                        "tooltip.encantation.hoe_additional_reach",
+                        EquipmentHandlingHelper.formatReachValue(reach)
+                ).withStyle(ChatFormatting.BLUE));
+            }
+        }
+        if (EncantationConfig.getEffectivePickaxeIgnoresArmorEnabled() && EquipmentHandlingHelper.isPickaxe(stack)) {
+            event.addTooltipLines(Component.translatable("tooltip.encantation.pickaxe_pierces_armor").withStyle(ChatFormatting.BLUE));
+        }
     }
 
     private static void invalidateCreativeTabsCache() {
@@ -166,6 +204,18 @@ public class EncantationClient {
         event.register(OPEN_CLOUD_NOISE_KEY);
     }
 
+    private static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerBlockEntityRenderer(ModBlockEntities.SPLINE_RAIL_ANCHOR_BE.get(), SplineRailAnchorRenderer::new);
+    }
+
+    private static void onRegisterGuiLayers(RegisterGuiLayersEvent event) {
+        event.registerAbove(
+                VanillaGuiLayers.HOTBAR,
+                ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "rail_placement_hud"),
+                RailPlacementPreviewRenderer::renderHudOverlay
+        );
+    }
+
     private static void onConfigLoading(ModConfigEvent.Loading event) {
         if (event.getConfig().getSpec() == EncantationConfig.SPEC) {
             reloadClientConfigCaches();
@@ -205,6 +255,7 @@ public class EncantationClient {
                     minecraft.gameRenderer.getMainCamera(),
                     minecraft.gameRenderer.getRenderDistance()
             );
+            RailPlacementPreviewRenderer.clientTick();
         }
         if (minecraft.level == null) {
             return;
@@ -242,6 +293,8 @@ public class EncantationClient {
         EndFlashManager.reset();
         EndFlashManager.clearServerSyncedDragonAlive();
         BloodMoonManager.clearClientSyncedState();
+        RailPlacementSession.clearClientSelection();
+        RailPlacementPreviewRenderer.resetPreview();
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.levelRenderer instanceof BloodMoonSectionReloader reloader) {
             reloader.encantation$clearBloodMoonSectionReload();

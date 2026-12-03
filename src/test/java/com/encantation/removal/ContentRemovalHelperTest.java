@@ -15,7 +15,10 @@ class ContentRemovalHelperTest {
 
     @Test
     void serverSyncOverridesClientRemovalConfigValues() {
-        EncantationConfig.applyServerSync(true, true, true, true, false, false, false, false, false, false, false, false, 0.20D);
+        EncantationConfig.applyServerSync(
+                true, true, true, true, false, false, false, false, false, false, false, false, 0.20D, false, 64, false,
+                false, false, false, 2.0D, false
+        );
         assertFalse(EncantationConfig.isRemoveGlowLichenEnabled(true));
         assertFalse(EncantationConfig.isRemovePhantomsEnabled(true));
         assertFalse(EncantationConfig.isTurtleScuteDropsEnabled(true));
@@ -25,6 +28,8 @@ class ContentRemovalHelperTest {
         assertFalse(EncantationConfig.isAnvilReworkEnabled(true));
         assertFalse(EncantationConfig.isEndLowGravityEnabled(true));
         org.junit.jupiter.api.Assertions.assertEquals(0.20D, EncantationConfig.getEndGravityMultiplier(true), 1.0E-9D);
+        assertFalse(EncantationConfig.isSplineRailsEnabled(true));
+        org.junit.jupiter.api.Assertions.assertEquals(64, EncantationConfig.getSplineRailMaxLength(true));
         assertTrue(EncantationConfig.isRemoveGlowLichenEnabled(false));
         assertTrue(EncantationConfig.isRemovePhantomsEnabled(false));
         assertTrue(EncantationConfig.isTurtleScuteDropsEnabled(false));
@@ -34,6 +39,8 @@ class ContentRemovalHelperTest {
         assertTrue(EncantationConfig.isAnvilReworkEnabled(false));
         assertTrue(EncantationConfig.isEndLowGravityEnabled(false));
         org.junit.jupiter.api.Assertions.assertEquals(0.30D, EncantationConfig.getEndGravityMultiplier(false), 1.0E-9D);
+        assertTrue(EncantationConfig.isSplineRailsEnabled(false));
+        org.junit.jupiter.api.Assertions.assertEquals(32, EncantationConfig.getSplineRailMaxLength(false));
 
         EncantationConfig.clearServerSync();
         assertTrue(EncantationConfig.isRemoveGlowLichenEnabled(true));
@@ -45,6 +52,8 @@ class ContentRemovalHelperTest {
         assertTrue(EncantationConfig.isAnvilReworkEnabled(true));
         assertTrue(EncantationConfig.isEndLowGravityEnabled(true));
         org.junit.jupiter.api.Assertions.assertEquals(0.30D, EncantationConfig.getEndGravityMultiplier(true), 1.0E-9D);
+        assertTrue(EncantationConfig.isSplineRailsEnabled(true));
+        org.junit.jupiter.api.Assertions.assertEquals(32, EncantationConfig.getSplineRailMaxLength(true));
     }
 
     @Test

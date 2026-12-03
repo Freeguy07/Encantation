@@ -1,5 +1,6 @@
 package com.encantation.config;
 
+import com.encantation.equipment.EquipmentHandlingHelper;
 import com.encantation.fog.DimensionFogSettings;
 import com.encantation.fog.FogCondition;
 import com.encantation.fog.FogControlSettings;
@@ -10,6 +11,9 @@ import com.encantation.fog.WaterFogSettings;
 import com.encantation.fog.WaterLightFogMath;
 import com.encantation.fog.WaterLightFogSettings;
 import com.encantation.gravity.EndGravityMath;
+import com.encantation.rail.MinecartMomentumPhysics;
+import com.encantation.rail.SplineCurve;
+import com.encantation.stealth.StealthMath;
 import com.encantation.weather.CloudNoiseSettings;
 import com.encantation.weather.CloudNoiseType;
 import net.neoforged.neoforge.common.ModConfigSpec;
@@ -20,6 +24,11 @@ import java.util.Map;
 public final class EncantationConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue REMOVE_SHIELD_BLOCK_DELAY;
+    public static final ModConfigSpec.BooleanValue NO_EXTRA_WEAPON_DURABILITY_LOSS;
+    public static final ModConfigSpec.BooleanValue SHOVEL_EXTRA_KNOCKBACK;
+    public static final ModConfigSpec.BooleanValue HOE_EXTRA_REACH;
+    public static final ModConfigSpec.DoubleValue HOE_ADDITIONAL_REACH;
+    public static final ModConfigSpec.BooleanValue PICKAXE_IGNORES_ARMOR;
     public static final ModConfigSpec.BooleanValue REQUIRE_COAL_TO_EDIT_SIGNS;
     public static final ModConfigSpec.BooleanValue CONSUME_COAL_ON_SIGN_EDIT;
     public static final ModConfigSpec.BooleanValue ENABLE_DAILY_WEATHER_CYCLE;
@@ -105,6 +114,17 @@ public final class EncantationConfig {
     public static final ModConfigSpec.BooleanValue COMPACT_PLAYER_SPAWN_EXCLUSION;
     public static final ModConfigSpec.BooleanValue REMOVE_GLOW_LICHEN;
     public static final ModConfigSpec.BooleanValue REMOVE_PHANTOMS;
+    public static final ModConfigSpec.BooleanValue ENABLE_CROUCH_STEALTH;
+    public static final ModConfigSpec.DoubleValue STEALTH_MOB_FOV_DEGREES;
+    public static final ModConfigSpec.BooleanValue ENABLE_STEALTH_NOTICE_SOUND;
+    public static final ModConfigSpec.BooleanValue ENABLE_SPLINE_RAILS;
+    public static final ModConfigSpec.IntValue SPLINE_RAIL_MAX_LENGTH;
+    public static final ModConfigSpec.BooleanValue ROTATE_CAMERA_ON_SPLINES;
+    public static final ModConfigSpec.BooleanValue SHOW_RAIL_PLACEMENT_PREVIEW;
+    public static final ModConfigSpec.IntValue SPLINE_RENDER_SUBDIVISIONS_PER_BLOCK;
+    public static final ModConfigSpec.IntValue SPLINE_RENDER_MAX_SEGMENTS;
+    public static final ModConfigSpec.BooleanValue ENABLE_MINECART_MOMENTUM_PHYSICS;
+    public static final ModConfigSpec.DoubleValue MINECART_SOUND_VOLUME_MULTIPLIER;
     public static final ModConfigSpec.BooleanValue MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING;
 
     private static final boolean DEFAULT_ENABLE_DAILY_WEATHER_CYCLE = true;
@@ -145,6 +165,7 @@ public final class EncantationConfig {
     private static final boolean DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION = true;
     private static final boolean DEFAULT_REMOVE_GLOW_LICHEN = true;
     private static final boolean DEFAULT_REMOVE_PHANTOMS = true;
+    private static final boolean DEFAULT_SHOW_RAIL_PLACEMENT_PREVIEW = false;
 
     private static volatile Boolean serverSyncedRemoveShieldBlockDelay;
     private static volatile Boolean serverSyncedRequireCoalToEditSigns;
@@ -159,6 +180,14 @@ public final class EncantationConfig {
     private static volatile Boolean serverSyncedAnvilRework;
     private static volatile Boolean serverSyncedEndLowGravity;
     private static volatile Double serverSyncedEndGravityMultiplier;
+    private static volatile Boolean serverSyncedSplineRailsEnabled;
+    private static volatile Integer serverSyncedSplineRailMaxLength;
+    private static volatile Boolean serverSyncedMinecartMomentumPhysicsEnabled;
+    private static volatile Boolean serverSyncedNoExtraWeaponDurabilityLoss;
+    private static volatile Boolean serverSyncedShovelExtraKnockback;
+    private static volatile Boolean serverSyncedHoeExtraReach;
+    private static volatile Double serverSyncedHoeAdditionalReach;
+    private static volatile Boolean serverSyncedPickaxeIgnoresArmor;
 
     // Volatile primitive caches for hot-path local config toggles (refreshed on config load/reload).
     private static volatile boolean localCachesLoaded;
@@ -177,6 +206,22 @@ public final class EncantationConfig {
     private static volatile double cachedClientEffectiveEndGravity = EndGravityMath.DEFAULT_GRAVITY_MULTIPLIER;
     private static volatile boolean cachedRemoveGlowLichen = DEFAULT_REMOVE_GLOW_LICHEN;
     private static volatile boolean cachedRemovePhantoms = DEFAULT_REMOVE_PHANTOMS;
+    private static volatile boolean cachedCrouchStealth = StealthMath.DEFAULT_ENABLED;
+    private static volatile double cachedStealthCosHalfFov = StealthMath.cosHalfFov(StealthMath.DEFAULT_FOV_DEGREES);
+    private static volatile boolean cachedStealthNoticeSound = StealthMath.DEFAULT_NOTICE_SOUND_ENABLED;
+    private static volatile boolean cachedSplineRailsEnabled = SplineCurve.DEFAULT_ENABLED;
+    private static volatile int cachedSplineRailMaxLength = SplineCurve.DEFAULT_MAX_LENGTH;
+    private static volatile boolean cachedRotateCameraOnSplines = SplineCurve.DEFAULT_ROTATE_CAMERA;
+    private static volatile boolean cachedShowRailPlacementPreview = DEFAULT_SHOW_RAIL_PLACEMENT_PREVIEW;
+    private static volatile int cachedSplineRenderSubdivisionsPerBlock = SplineCurve.DEFAULT_RENDER_SUBDIVISIONS_PER_BLOCK;
+    private static volatile int cachedSplineRenderMaxSegments = SplineCurve.DEFAULT_RENDER_MAX_SEGMENTS;
+    private static volatile boolean cachedMinecartMomentumPhysicsEnabled = MinecartMomentumPhysics.DEFAULT_ENABLED;
+    private static volatile double cachedMinecartSoundVolumeMultiplier = MinecartMomentumPhysics.DEFAULT_MINECART_SOUND_VOLUME_MULTIPLIER;
+    private static volatile boolean cachedNoExtraWeaponDurabilityLoss = EquipmentHandlingHelper.DEFAULT_NO_EXTRA_WEAPON_DURABILITY_LOSS;
+    private static volatile boolean cachedShovelExtraKnockback = EquipmentHandlingHelper.DEFAULT_SHOVEL_EXTRA_KNOCKBACK;
+    private static volatile boolean cachedHoeExtraReach = EquipmentHandlingHelper.DEFAULT_HOE_EXTRA_REACH;
+    private static volatile double cachedHoeAdditionalReach = EquipmentHandlingHelper.DEFAULT_HOE_ADDITIONAL_REACH;
+    private static volatile boolean cachedPickaxeIgnoresArmor = EquipmentHandlingHelper.DEFAULT_PICKAXE_IGNORES_ARMOR;
     private static volatile boolean cachedModestMealsStamina = true;
 
     static {
@@ -530,6 +575,51 @@ public final class EncantationConfig {
                 .comment("If true, removes the vanilla 5-tick (0.25s) warm-up delay before shields block incoming damage.")
                 .define("remove_shield_block_delay", true);
 
+        builder.comment("Improved equipment handling for tools used in combat and interaction").push("equipment");
+
+        NO_EXTRA_WEAPON_DURABILITY_LOSS = builder
+                .comment("If true, axes, pickaxes, shovels, hoes, and other non-weapon tools lose 1 durability instead of 2 when used to attack entities.")
+                .define("no_extra_weapon_durability_loss", EquipmentHandlingHelper.DEFAULT_NO_EXTRA_WEAPON_DURABILITY_LOSS);
+
+        SHOVEL_EXTRA_KNOCKBACK = builder
+                .comment("If true, shovels deal 1.5x knockback strength (applying to base knockback, sprinting hits, and Knockback enchantments on shovels).")
+                .define("shovel_extra_knockback", EquipmentHandlingHelper.DEFAULT_SHOVEL_EXTRA_KNOCKBACK);
+
+        HOE_EXTRA_REACH = builder
+                .comment("If true, holding a hoe grants additional entity and block interaction reach.")
+                .define("hoe_extra_reach", EquipmentHandlingHelper.DEFAULT_HOE_EXTRA_REACH);
+
+        HOE_ADDITIONAL_REACH = builder
+                .comment("Additional entity and block reach in blocks granted while holding a hoe when hoe_extra_reach is enabled (default 3.0).")
+                .defineInRange(
+                        "hoe_additional_reach",
+                        EquipmentHandlingHelper.DEFAULT_HOE_ADDITIONAL_REACH,
+                        EquipmentHandlingHelper.MIN_HOE_ADDITIONAL_REACH,
+                        EquipmentHandlingHelper.MAX_HOE_ADDITIONAL_REACH
+                );
+
+        PICKAXE_IGNORES_ARMOR = builder
+                .comment("If true, direct melee attacks with pickaxes pierce target armor and armor toughness.")
+                .define("pickaxe_ignores_armor", EquipmentHandlingHelper.DEFAULT_PICKAXE_IGNORES_ARMOR);
+
+        builder.pop();
+
+        builder.pop();
+
+        builder.comment("Lightweight crouch-stealth mob vision and notice alert settings").push("stealth");
+
+        ENABLE_CROUCH_STEALTH = builder
+                .comment("If true, mobs do not react to crouching players unless the player is within the mob's field of vision and unobstructed line of sight.")
+                .define("enable_crouch_stealth", StealthMath.DEFAULT_ENABLED);
+
+        STEALTH_MOB_FOV_DEGREES = builder
+                .comment("Total viewing cone angle in degrees within which mobs can spot a crouching player (default 120.0 = 60 degrees to each side).")
+                .defineInRange("mob_fov_degrees", StealthMath.DEFAULT_FOV_DEGREES, StealthMath.MIN_FOV_DEGREES, StealthMath.MAX_FOV_DEGREES);
+
+        ENABLE_STEALTH_NOTICE_SOUND = builder
+                .comment("If true, untargeted mobs play a random high-pitched sound from their ambient sound pool (falling back to hurt/death sounds for ambient-silent mobs) when they first notice a player.")
+                .define("enable_notice_sound", StealthMath.DEFAULT_NOTICE_SOUND_ENABLED);
+
         builder.pop();
 
         builder.comment("Bed respawn and sleep mechanics settings").push("sleep");
@@ -629,6 +719,42 @@ public final class EncantationConfig {
         REMOVE_PHANTOMS = builder
                 .comment("If true, completely removes Phantoms, Phantom Spawn Eggs, and vanilla's insomnia/nightmare phantom spawning mechanic.")
                 .define("remove_phantoms", DEFAULT_REMOVE_PHANTOMS);
+
+        builder.pop();
+
+        builder.comment("Create-style 3D curved normal rails, wall/ceiling rail placement, camera rotation, and visual bend quality").push("rails");
+
+        ENABLE_SPLINE_RAILS = builder
+                .comment("If true, Shift + Right-Clicking any rail with a normal rail creates Create-style 3D curved rails across floors, walls, and ceilings, and all 4 vanilla rail types can be placed flush on walls and ceilings.")
+                .define("enable_spline_rails", SplineCurve.DEFAULT_ENABLED);
+
+        SPLINE_RAIL_MAX_LENGTH = builder
+                .comment("Maximum arc length in blocks for a single curved normal-rail spline (default 32; range 8 to 128).")
+                .defineInRange("max_spline_length", SplineCurve.DEFAULT_MAX_LENGTH, SplineCurve.MIN_MAX_LENGTH, SplineCurve.MAX_MAX_LENGTH);
+
+        ROTATE_CAMERA_ON_SPLINES = builder
+                .comment("If true, riding a minecart on slopes, walls, ceilings, or loops pitches and rolls your camera to match the 3D rail orientation.")
+                .define("rotate_camera_on_splines", SplineCurve.DEFAULT_ROTATE_CAMERA);
+
+        SHOW_RAIL_PLACEMENT_PREVIEW = builder
+                .comment("Client-side toggle. If true, shows the placement orientation preview overlay when holding rails outside spline placement mode (default false; spline rail previews are always shown).")
+                .define("show_rail_placement_preview", DEFAULT_SHOW_RAIL_PLACEMENT_PREVIEW);
+
+        SPLINE_RENDER_SUBDIVISIONS_PER_BLOCK = builder
+                .comment("Visual rail bend quality: number of 2D rail plane subdivisions per block along curved rails (default 4; higher values look smoother on tight loops and spirals).")
+                .defineInRange("render_subdivisions_per_block", SplineCurve.DEFAULT_RENDER_SUBDIVISIONS_PER_BLOCK, SplineCurve.MIN_RENDER_SUBDIVISIONS_PER_BLOCK, SplineCurve.MAX_RENDER_SUBDIVISIONS_PER_BLOCK);
+
+        SPLINE_RENDER_MAX_SEGMENTS = builder
+                .comment("Visual rail bend quality: maximum rendered 2D rail plane segments per single curved rail span (default 256).")
+                .defineInRange("render_max_segments", SplineCurve.DEFAULT_RENDER_MAX_SEGMENTS, SplineCurve.MIN_RENDER_MAX_SEGMENTS, SplineCurve.MAX_RENDER_MAX_SEGMENTS);
+
+        ENABLE_MINECART_MOMENTUM_PHYSICS = builder
+                .comment("If true, reworks minecart physics with uncapped momentum, realistic ramp jumps and airborne arcs, tiered furnace minecart fuel speeds (lava 32 b/s, coal/charcoal 16 b/s, other fuels 8 b/s), 8 b/s powered rail boost cap, 1 b/s player push cap, upside-down stall detachment, and high-speed sharp corner derailment.")
+                .define("enable_minecart_momentum_physics", MinecartMomentumPhysics.DEFAULT_ENABLED);
+
+        MINECART_SOUND_VOLUME_MULTIPLIER = builder
+                .comment("Client-side volume multiplier for minecart rolling and riding sounds (0.50 = 50% of vanilla volume, 0.0 = muted, 1.0 = vanilla).")
+                .defineInRange("minecart_sound_volume_multiplier", MinecartMomentumPhysics.DEFAULT_MINECART_SOUND_VOLUME_MULTIPLIER, 0.0D, 1.0D);
 
         builder.pop();
         builder.pop();
@@ -1006,9 +1132,110 @@ public final class EncantationConfig {
         cachedEndGravityMultiplier = endMult;
         cachedRemoveGlowLichen = REMOVE_GLOW_LICHEN.get();
         cachedRemovePhantoms = REMOVE_PHANTOMS.get();
+        cachedCrouchStealth = ENABLE_CROUCH_STEALTH.get();
+        cachedStealthCosHalfFov = StealthMath.cosHalfFov(STEALTH_MOB_FOV_DEGREES.get());
+        cachedStealthNoticeSound = ENABLE_STEALTH_NOTICE_SOUND.get();
+        cachedSplineRailsEnabled = ENABLE_SPLINE_RAILS.get();
+        cachedSplineRailMaxLength = SplineCurve.sanitizeMaxLength(SPLINE_RAIL_MAX_LENGTH.get());
+        cachedRotateCameraOnSplines = ROTATE_CAMERA_ON_SPLINES.get();
+        cachedShowRailPlacementPreview = SHOW_RAIL_PLACEMENT_PREVIEW.get();
+        cachedSplineRenderSubdivisionsPerBlock = SplineCurve.sanitizeSubdivisionsPerBlock(SPLINE_RENDER_SUBDIVISIONS_PER_BLOCK.get());
+        cachedSplineRenderMaxSegments = SplineCurve.sanitizeMaxRenderSegments(SPLINE_RENDER_MAX_SEGMENTS.get());
+        cachedMinecartMomentumPhysicsEnabled = ENABLE_MINECART_MOMENTUM_PHYSICS.get();
+        cachedMinecartSoundVolumeMultiplier = Math.max(0.0D, Math.min(1.0D, MINECART_SOUND_VOLUME_MULTIPLIER.get()));
+        cachedNoExtraWeaponDurabilityLoss = NO_EXTRA_WEAPON_DURABILITY_LOSS.get();
+        cachedShovelExtraKnockback = SHOVEL_EXTRA_KNOCKBACK.get();
+        cachedHoeExtraReach = HOE_EXTRA_REACH.get();
+        cachedHoeAdditionalReach = EquipmentHandlingHelper.sanitizeHoeAdditionalReach(HOE_ADDITIONAL_REACH.get());
+        cachedPickaxeIgnoresArmor = PICKAXE_IGNORES_ARMOR.get();
         cachedModestMealsStamina = MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.get();
         refreshEffectiveEndGravityCaches();
         localCachesLoaded = true;
+    }
+
+    public static boolean getLocalCrouchStealthEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedCrouchStealth;
+    }
+
+    public static double getLocalStealthCosHalfFov() {
+        ensureLocalCachesLoaded();
+        return cachedStealthCosHalfFov;
+    }
+
+    public static boolean getLocalStealthNoticeSoundEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedStealthNoticeSound;
+    }
+
+    public static boolean getLocalSplineRailsEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedSplineRailsEnabled;
+    }
+
+    public static boolean isSplineRailsEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedSplineRailsEnabled;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalSplineRailsEnabled();
+    }
+
+    public static int getLocalSplineRailMaxLength() {
+        ensureLocalCachesLoaded();
+        return cachedSplineRailMaxLength;
+    }
+
+    public static int getSplineRailMaxLength(boolean isClientSide) {
+        if (isClientSide) {
+            Integer synced = serverSyncedSplineRailMaxLength;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalSplineRailMaxLength();
+    }
+
+    public static boolean getLocalRotateCameraOnSplinesEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedRotateCameraOnSplines;
+    }
+
+    public static boolean getLocalShowRailPlacementPreviewEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedShowRailPlacementPreview;
+    }
+
+    public static int getLocalSplineRenderSubdivisionsPerBlock() {
+        ensureLocalCachesLoaded();
+        return cachedSplineRenderSubdivisionsPerBlock;
+    }
+
+    public static int getLocalSplineRenderMaxSegments() {
+        ensureLocalCachesLoaded();
+        return cachedSplineRenderMaxSegments;
+    }
+
+    public static boolean getLocalMinecartMomentumPhysicsEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedMinecartMomentumPhysicsEnabled;
+    }
+
+    public static boolean isMinecartMomentumPhysicsEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedMinecartMomentumPhysicsEnabled;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalMinecartMomentumPhysicsEnabled();
+    }
+
+    public static double getLocalMinecartSoundVolumeMultiplier() {
+        ensureLocalCachesLoaded();
+        return cachedMinecartSoundVolumeMultiplier;
     }
 
     private static void ensureLocalCachesLoaded() {
@@ -1197,6 +1424,101 @@ public final class EncantationConfig {
         return cachedModestMealsStamina;
     }
 
+    public static boolean getLocalNoExtraWeaponDurabilityLossEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedNoExtraWeaponDurabilityLoss;
+    }
+
+    public static boolean isNoExtraWeaponDurabilityLossEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedNoExtraWeaponDurabilityLoss;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalNoExtraWeaponDurabilityLossEnabled();
+    }
+
+    public static boolean getLocalShovelExtraKnockbackEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedShovelExtraKnockback;
+    }
+
+    public static boolean isShovelExtraKnockbackEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedShovelExtraKnockback;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalShovelExtraKnockbackEnabled();
+    }
+
+    public static boolean getEffectiveShovelExtraKnockbackEnabled() {
+        Boolean synced = serverSyncedShovelExtraKnockback;
+        return synced != null ? synced : getLocalShovelExtraKnockbackEnabled();
+    }
+
+    public static boolean getLocalHoeExtraReachEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedHoeExtraReach;
+    }
+
+    public static boolean isHoeExtraReachEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedHoeExtraReach;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalHoeExtraReachEnabled();
+    }
+
+    public static boolean getEffectiveHoeExtraReachEnabled() {
+        Boolean synced = serverSyncedHoeExtraReach;
+        return synced != null ? synced : getLocalHoeExtraReachEnabled();
+    }
+
+    public static double getLocalHoeAdditionalReach() {
+        ensureLocalCachesLoaded();
+        return cachedHoeAdditionalReach;
+    }
+
+    public static double getHoeAdditionalReach(boolean isClientSide) {
+        if (isClientSide) {
+            Double synced = serverSyncedHoeAdditionalReach;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalHoeAdditionalReach();
+    }
+
+    public static double getEffectiveHoeAdditionalReach() {
+        Double synced = serverSyncedHoeAdditionalReach;
+        return synced != null ? synced : getLocalHoeAdditionalReach();
+    }
+
+    public static boolean getLocalPickaxeIgnoresArmorEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedPickaxeIgnoresArmor;
+    }
+
+    public static boolean isPickaxeIgnoresArmorEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedPickaxeIgnoresArmor;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalPickaxeIgnoresArmorEnabled();
+    }
+
+    public static boolean getEffectivePickaxeIgnoresArmorEnabled() {
+        Boolean synced = serverSyncedPickaxeIgnoresArmor;
+        return synced != null ? synced : getLocalPickaxeIgnoresArmorEnabled();
+    }
+
     public static boolean isModestMealsSwordBlockingStaminaEnabled(boolean isClientSide) {
         if (isClientSide) {
             Boolean synced = serverSyncedModestMealsStamina;
@@ -1220,7 +1542,15 @@ public final class EncantationConfig {
             boolean milkNutritionalValue,
             boolean reworkAnvil,
             boolean endLowGravity,
-            double endGravityMultiplier
+            double endGravityMultiplier,
+            boolean splineRailsEnabled,
+            int splineRailMaxLength,
+            boolean minecartMomentumPhysicsEnabled,
+            boolean noExtraWeaponDurabilityLoss,
+            boolean shovelExtraKnockback,
+            boolean hoeExtraReach,
+            double hoeAdditionalReach,
+            boolean pickaxeIgnoresArmor
     ) {
         serverSyncedRemoveShieldBlockDelay = removeShieldBlockDelay;
         serverSyncedRequireCoalToEditSigns = requireCoalToEditSigns;
@@ -1235,6 +1565,14 @@ public final class EncantationConfig {
         serverSyncedAnvilRework = reworkAnvil;
         serverSyncedEndLowGravity = endLowGravity;
         serverSyncedEndGravityMultiplier = EndGravityMath.sanitizeMultiplier(endGravityMultiplier);
+        serverSyncedSplineRailsEnabled = splineRailsEnabled;
+        serverSyncedSplineRailMaxLength = SplineCurve.sanitizeMaxLength(splineRailMaxLength);
+        serverSyncedMinecartMomentumPhysicsEnabled = minecartMomentumPhysicsEnabled;
+        serverSyncedNoExtraWeaponDurabilityLoss = noExtraWeaponDurabilityLoss;
+        serverSyncedShovelExtraKnockback = shovelExtraKnockback;
+        serverSyncedHoeExtraReach = hoeExtraReach;
+        serverSyncedHoeAdditionalReach = EquipmentHandlingHelper.sanitizeHoeAdditionalReach(hoeAdditionalReach);
+        serverSyncedPickaxeIgnoresArmor = pickaxeIgnoresArmor;
         refreshEffectiveEndGravityCaches();
     }
 
@@ -1252,6 +1590,14 @@ public final class EncantationConfig {
         serverSyncedAnvilRework = null;
         serverSyncedEndLowGravity = null;
         serverSyncedEndGravityMultiplier = null;
+        serverSyncedSplineRailsEnabled = null;
+        serverSyncedSplineRailMaxLength = null;
+        serverSyncedMinecartMomentumPhysicsEnabled = null;
+        serverSyncedNoExtraWeaponDurabilityLoss = null;
+        serverSyncedShovelExtraKnockback = null;
+        serverSyncedHoeExtraReach = null;
+        serverSyncedHoeAdditionalReach = null;
+        serverSyncedPickaxeIgnoresArmor = null;
         refreshEffectiveEndGravityCaches();
     }
 }

@@ -27,6 +27,8 @@ public class EncantationMixinPlugin implements IMixinConfigPlugin {
             "com.encantation.mixin.compat.SodiumGameOptionPagesMixin";
     private static final String SODIUM_08_INT_OPTION_BUILDER_MIXIN =
             "com.encantation.mixin.compat.SodiumIntegerOptionBuilderMixin";
+    private static final String SODIUM_LEVEL_COLOR_CACHE_MIXIN =
+            "com.encantation.mixin.compat.SodiumLevelColorCacheMixin";
 
     private static volatile boolean foodValuesMixinApplied;
 
@@ -50,7 +52,8 @@ public class EncantationMixinPlugin implements IMixinConfigPlugin {
             return isModLoaded(MODEST_MEALS_MOD_ID) && isClassPresent(targetClassName);
         }
         if (SODIUM_06_OPTION_PAGES_MIXIN.equals(mixinClassName)
-                || SODIUM_08_INT_OPTION_BUILDER_MIXIN.equals(mixinClassName)) {
+                || SODIUM_08_INT_OPTION_BUILDER_MIXIN.equals(mixinClassName)
+                || SODIUM_LEVEL_COLOR_CACHE_MIXIN.equals(mixinClassName)) {
             return isModLoaded(SODIUM_MOD_ID) && isClassPresent(targetClassName);
         }
         return true;

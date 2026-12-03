@@ -3,12 +3,17 @@ package com.encantation.network;
 import com.encantation.bloodmoon.BloodMoonManager;
 import com.encantation.config.EncantationConfig;
 import com.encantation.lighting.EndDragonFightState;
+import com.encantation.rail.MinecartEngine;
+import com.encantation.rail.MinecartEngineState;
+import com.encantation.rail.SplineCartAccess;
 import com.encantation.weather.DailyWeatherManager;
 import com.encantation.weather.WeatherType;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.end.EndDragonFight;
 import net.neoforged.bus.api.IEventBus;
@@ -21,7 +26,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 public final class EncantationNetwork {
-    private static final String PROTOCOL_VERSION = "11";
+    private static final String PROTOCOL_VERSION = "15";
 
     private EncantationNetwork() {
     }
@@ -31,6 +36,7 @@ public final class EncantationNetwork {
         modEventBus.addListener(EncantationNetwork::onConfigReloading);
         NeoForge.EVENT_BUS.addListener(EncantationNetwork::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(EncantationNetwork::onPlayerChangedDimension);
+        NeoForge.EVENT_BUS.addListener(EncantationNetwork::onStartTracking);
     }
 
     private static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
@@ -55,6 +61,21 @@ public final class EncantationNetwork {
                 SyncEndDragonPayload.STREAM_CODEC,
                 SyncEndDragonPayload::handleClient
         );
+        registrar.playToClient(
+                SyncRailSelectionPayload.TYPE,
+                SyncRailSelectionPayload.STREAM_CODEC,
+                SyncRailSelectionPayload::handleClient
+        );
+        registrar.playToServer(
+                PlaceSplineRailPayload.TYPE,
+                PlaceSplineRailPayload.STREAM_CODEC,
+                PlaceSplineRailPayload::handleServer
+        );
+        registrar.playToClient(
+                SyncMinecartStatePayload.TYPE,
+                SyncMinecartStatePayload.STREAM_CODEC,
+                SyncMinecartStatePayload::handleClient
+        );
     }
 
     private static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
@@ -75,6 +96,16 @@ public final class EncantationNetwork {
             MinecraftServer server = serverPlayer.getServer();
             if (server != null) {
                 sendToPlayer(serverPlayer, new SyncEndDragonPayload(isEndDragonAlive(server)));
+            }
+        }
+    }
+
+    private static void onStartTracking(PlayerEvent.StartTracking event) {
+        if (event.getEntity() instanceof ServerPlayer serverPlayer
+                && event.getTarget() instanceof AbstractMinecart cart) {
+            MinecartEngineState state = ((SplineCartAccess) cart).encantation$getEngineState();
+            if (MinecartEngine.isEngineManagingCart(cart, state) && state.isEngineInitialized()) {
+                sendToPlayer(serverPlayer, SyncMinecartStatePayload.of(cart, state, true, null));
             }
         }
     }
@@ -124,9 +155,17 @@ public final class EncantationNetwork {
         }
     }
 
-    private static void sendToPlayer(ServerPlayer player, CustomPacketPayload payload) {
+    public static void sendToPlayer(ServerPlayer player, CustomPacketPayload payload) {
         if (player.connection != null && player.connection.hasChannel(payload.type())) {
             PacketDistributor.sendToPlayer(player, payload);
         }
+    }
+
+    public static void sendToServer(CustomPacketPayload payload) {
+        PacketDistributor.sendToServer(payload);
+    }
+
+    public static void sendToTrackingEntity(Entity entity, CustomPacketPayload payload) {
+        PacketDistributor.sendToPlayersTrackingEntity(entity, payload);
     }
 }

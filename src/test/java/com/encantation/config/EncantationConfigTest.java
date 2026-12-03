@@ -122,6 +122,16 @@ class EncantationConfigTest {
         assertTrue(EncantationConfig.getLocalDarknessColorSuppressionEnabled());
 
         assertEquals(List.of("gameplay", "combat", "remove_shield_block_delay"), EncantationConfig.REMOVE_SHIELD_BLOCK_DELAY.getPath());
+        assertEquals(List.of("gameplay", "combat", "equipment", "no_extra_weapon_durability_loss"), EncantationConfig.NO_EXTRA_WEAPON_DURABILITY_LOSS.getPath());
+        assertEquals(List.of("gameplay", "combat", "equipment", "shovel_extra_knockback"), EncantationConfig.SHOVEL_EXTRA_KNOCKBACK.getPath());
+        assertEquals(List.of("gameplay", "combat", "equipment", "hoe_extra_reach"), EncantationConfig.HOE_EXTRA_REACH.getPath());
+        assertEquals(List.of("gameplay", "combat", "equipment", "hoe_additional_reach"), EncantationConfig.HOE_ADDITIONAL_REACH.getPath());
+        assertEquals(List.of("gameplay", "combat", "equipment", "pickaxe_ignores_armor"), EncantationConfig.PICKAXE_IGNORES_ARMOR.getPath());
+        assertTrue(EncantationConfig.getLocalNoExtraWeaponDurabilityLossEnabled());
+        assertTrue(EncantationConfig.getLocalShovelExtraKnockbackEnabled());
+        assertTrue(EncantationConfig.getLocalHoeExtraReachEnabled());
+        assertEquals(3.0D, EncantationConfig.getLocalHoeAdditionalReach(), 1.0E-9D);
+        assertTrue(EncantationConfig.getLocalPickaxeIgnoresArmorEnabled());
         assertEquals(List.of("gameplay", "sleep", "prevent_beds_from_setting_respawn_point"), EncantationConfig.PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT.getPath());
         assertEquals(List.of("gameplay", "sleep", "enable_sleep_nightmares"), EncantationConfig.ENABLE_SLEEP_NIGHTMARES.getPath());
         assertEquals(List.of("gameplay", "signs", "require_coal_to_edit_signs"), EncantationConfig.REQUIRE_COAL_TO_EDIT_SIGNS.getPath());
@@ -149,6 +159,8 @@ class EncantationConfigTest {
         assertEquals(List.of("gameplay", "end", "gravity_multiplier"), EncantationConfig.END_GRAVITY_MULTIPLIER.getPath());
         assertTrue(EncantationConfig.getLocalEndLowGravityEnabled());
         assertEquals(0.30D, EncantationConfig.getLocalEndGravityMultiplier(), 1.0E-9D);
+        assertEquals(List.of("gameplay", "rails", "enable_minecart_momentum_physics"), EncantationConfig.ENABLE_MINECART_MOMENTUM_PHYSICS.getPath());
+        assertTrue(EncantationConfig.getLocalMinecartMomentumPhysicsEnabled());
 
         assertEquals(List.of("compatibility", "modest_meals", "stamina_consumed_on_sword_blocking"), EncantationConfig.MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.getPath());
     }
@@ -156,7 +168,8 @@ class EncantationConfigTest {
     @Test
     void syncConfigPayloadCodecRoundTripsAnvilReworkAndEndGravityFlags() {
         com.encantation.network.SyncConfigPayload original = new com.encantation.network.SyncConfigPayload(
-                true, false, true, false, true, false, false, true, false, true, false, false, 0.25D
+                true, false, true, false, true, false, false, true, false, true, false, false, 0.25D, false, 48, false,
+                false, false, false, 4.5D, false
         );
         io.netty.buffer.ByteBuf buffer = io.netty.buffer.Unpooled.buffer();
         try {
@@ -167,6 +180,14 @@ class EncantationConfigTest {
             assertFalse(decoded.reworkAnvil());
             assertFalse(decoded.endLowGravity());
             assertEquals(0.25D, decoded.endGravityMultiplier(), 1.0E-9D);
+            assertFalse(decoded.splineRailsEnabled());
+            assertEquals(48, decoded.splineRailMaxLength());
+            assertFalse(decoded.minecartMomentumPhysicsEnabled());
+            assertFalse(decoded.noExtraWeaponDurabilityLoss());
+            assertFalse(decoded.shovelExtraKnockback());
+            assertFalse(decoded.hoeExtraReach());
+            assertEquals(4.5D, decoded.hoeAdditionalReach(), 1.0E-9D);
+            assertFalse(decoded.pickaxeIgnoresArmor());
 
             EncantationConfig.applyServerSync(
                     decoded.removeShieldBlockDelay(),
@@ -181,10 +202,34 @@ class EncantationConfigTest {
                     decoded.milkNutritionalValue(),
                     decoded.reworkAnvil(),
                     decoded.endLowGravity(),
-                    decoded.endGravityMultiplier()
+                    decoded.endGravityMultiplier(),
+                    decoded.splineRailsEnabled(),
+                    decoded.splineRailMaxLength(),
+                    decoded.minecartMomentumPhysicsEnabled(),
+                    decoded.noExtraWeaponDurabilityLoss(),
+                    decoded.shovelExtraKnockback(),
+                    decoded.hoeExtraReach(),
+                    decoded.hoeAdditionalReach(),
+                    decoded.pickaxeIgnoresArmor()
             );
             assertFalse(EncantationConfig.isTurtleScuteDropsEnabled(true));
             assertEquals(1.0D, EncantationConfig.getEffectiveEndGravityMultiplier(true), 1.0E-9D);
+            assertFalse(EncantationConfig.isSplineRailsEnabled(true));
+            assertEquals(48, EncantationConfig.getSplineRailMaxLength(true));
+            assertTrue(EncantationConfig.isSplineRailsEnabled(false));
+            assertEquals(32, EncantationConfig.getSplineRailMaxLength(false));
+            assertFalse(EncantationConfig.isMinecartMomentumPhysicsEnabled(true));
+            assertTrue(EncantationConfig.isMinecartMomentumPhysicsEnabled(false));
+            assertFalse(EncantationConfig.isNoExtraWeaponDurabilityLossEnabled(true));
+            assertTrue(EncantationConfig.isNoExtraWeaponDurabilityLossEnabled(false));
+            assertFalse(EncantationConfig.isShovelExtraKnockbackEnabled(true));
+            assertTrue(EncantationConfig.isShovelExtraKnockbackEnabled(false));
+            assertFalse(EncantationConfig.isHoeExtraReachEnabled(true));
+            assertEquals(4.5D, EncantationConfig.getHoeAdditionalReach(true), 1.0E-9D);
+            assertTrue(EncantationConfig.isHoeExtraReachEnabled(false));
+            assertEquals(3.0D, EncantationConfig.getHoeAdditionalReach(false), 1.0E-9D);
+            assertFalse(EncantationConfig.isPickaxeIgnoresArmorEnabled(true));
+            assertTrue(EncantationConfig.isPickaxeIgnoresArmorEnabled(false));
         } finally {
             EncantationConfig.clearServerSync();
             buffer.release();
