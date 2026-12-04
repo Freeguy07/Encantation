@@ -2,12 +2,9 @@ package com.encantation.mixin.client;
 
 import com.encantation.bloodmoon.BloodMoonHelper;
 import com.encantation.bloodmoon.BloodMoonManager;
-import com.encantation.client.render.DarknessVisionTracker;
 import com.encantation.client.render.DimensionLightingConfig;
 import com.encantation.client.render.EndFlashManager;
-import com.encantation.client.render.GammaHelper;
 import com.encantation.client.render.MoonPhaseLightHelper;
-import com.encantation.lighting.DarknessVisionMath;
 import com.encantation.lighting.DimensionLightingMath;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -84,13 +81,6 @@ public abstract class LightTextureMixin {
             @Local(argsOnly = true) float partialTicks
     ) {
         Vector3f skyLightColor = original.call(instance, other, t);
-        if (this.minecraft.options != null) {
-            Double currentBrightness = this.minecraft.options.gamma().get();
-            if (currentBrightness == null
-                    || Math.abs(currentBrightness - GammaHelper.DEFAULT_VANILLA_BRIGHTNESS) > 1.0E-6D) {
-                this.minecraft.options.gamma().set(GammaHelper.DEFAULT_VANILLA_BRIGHTNESS);
-            }
-        }
         ClientLevel level = this.minecraft.level;
 
         float nightVisionScale = 0.0F;
@@ -137,16 +127,8 @@ public abstract class LightTextureMixin {
             skyLightColor.mul(nightScale);
         }
 
-        float caveShadowHeadroom = DarknessVisionMath.computeCaveShadowHeadroom(
-                isOverworld,
-                pitchBlackCaves,
-                DarknessVisionTracker.isEnabled(),
-                nightVisionScale
-        );
-        DarknessVisionTracker.setUploadedCaveShadowHeadroom(caveShadowHeadroom);
-
         if (pitchBlackCaves) {
-            this.encantation$ambientFloor = DimensionLightingMath.pitchBlackAmbientFloor(nightVisionScale, caveShadowHeadroom);
+            this.encantation$ambientFloor = DimensionLightingMath.pitchBlackAmbientFloor(nightVisionScale);
         } else if (this.encantation$netherMaroonLighting || this.encantation$endPitchBlack) {
             this.encantation$ambientFloor = DimensionLightingMath.dimDimensionAmbientFloor(nightVisionScale);
         } else if (nightScale < 1.0F && level != null) {

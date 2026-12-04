@@ -19,15 +19,6 @@ public final class DimensionLightingMath {
      */
     public static final float CAVE_AMBIENT_FLOOR = 0.005F;
 
-    /**
-     * Precision-preserving Overworld cave lightmap ambient floor ({@code 4/255} texel) used when
-     * both Pitch-Black Caves and eye-adapted darkness vision are enabled so unlit cave surfaces
-     * retain non-zero {@code 1..3/255} texture detail in the 8-bit main framebuffer instead of
-     * being crushed to {@code 0/255}. The post-process shader smoothly maps this headroom back to
-     * pitch black when unadapted and lifts it smoothly in 32-bit float as eyes adapt.
-     */
-    public static final float CAVE_HEADROOM_AMBIENT_FLOOR = 0.012F;
-
     /** Subtle minimum lightmap ambient floor for the Nether and The End (25% of vanilla's 0.04F). */
     public static final float DIM_DIMENSION_AMBIENT_FLOOR = 0.01F;
 
@@ -74,17 +65,7 @@ public final class DimensionLightingMath {
      * Conduit Power.
      */
     public static float pitchBlackAmbientFloor(float nightVisionScale) {
-        return pitchBlackAmbientFloor(nightVisionScale, 0.0F);
-    }
-
-    /**
-     * Computes the Overworld cave &amp; New Moon lightmap ambient floor, optionally including
-     * {@code shadowHeadroom} ({@code [0, 1]}) so 8-bit framebuffer cave detail survives for
-     * per-frame 32-bit float eye-adaptation brightness smoothing.
-     */
-    public static float pitchBlackAmbientFloor(float nightVisionScale, float shadowHeadroom) {
-        float baseFloor = lerp(clamp01(shadowHeadroom), CAVE_AMBIENT_FLOOR, CAVE_HEADROOM_AMBIENT_FLOOR);
-        return lerp(clamp01(nightVisionScale), baseFloor, VANILLA_AMBIENT_FLOOR);
+        return lerp(clamp01(nightVisionScale), CAVE_AMBIENT_FLOOR, VANILLA_AMBIENT_FLOOR);
     }
 
     /**

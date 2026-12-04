@@ -16,10 +16,6 @@ class DimensionLightingMathTest {
         assertEquals(0.0225F, DimensionLightingMath.pitchBlackAmbientFloor(0.5F), EPS);
         assertEquals(DimensionLightingMath.VANILLA_AMBIENT_FLOOR, DimensionLightingMath.pitchBlackAmbientFloor(1.0F), EPS);
         assertEquals(DimensionLightingMath.CAVE_AMBIENT_FLOOR, DimensionLightingMath.pitchBlackAmbientFloor(-1.0F), EPS);
-        assertEquals(DimensionLightingMath.CAVE_HEADROOM_AMBIENT_FLOOR,
-                DimensionLightingMath.pitchBlackAmbientFloor(0.0F, 1.0F), EPS);
-        assertEquals(DimensionLightingMath.VANILLA_AMBIENT_FLOOR,
-                DimensionLightingMath.pitchBlackAmbientFloor(1.0F, 1.0F), EPS);
 
         // Verify post-gamma luminance is near pitch-black (~0.010, ~#030303 at gamma=0.25)
         float caveOut = simulateLightTextureChannel(0.0F, 0.25F, DimensionLightingMath.CAVE_AMBIENT_FLOOR);
