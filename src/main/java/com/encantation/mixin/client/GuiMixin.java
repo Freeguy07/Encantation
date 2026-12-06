@@ -1,8 +1,10 @@
 package com.encantation.mixin.client;
 
+import com.encantation.client.VehicleJumpClientController;
 import com.encantation.oxygen.OxygenMechanicsHelper;
 import com.encantation.turtle.TurtleUpgradeHelper;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
@@ -15,6 +17,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Gui.class)
 public abstract class GuiMixin {
@@ -28,6 +31,18 @@ public abstract class GuiMixin {
 
     @Shadow
     @Final
+    private static ResourceLocation JUMP_BAR_BACKGROUND_SPRITE;
+
+    @Shadow
+    @Final
+    private static ResourceLocation JUMP_BAR_COOLDOWN_SPRITE;
+
+    @Shadow
+    @Final
+    private static ResourceLocation JUMP_BAR_PROGRESS_SPRITE;
+
+    @Shadow
+    @Final
     private Minecraft minecraft;
 
     @Shadow
@@ -35,6 +50,39 @@ public abstract class GuiMixin {
 
     @Shadow
     protected abstract Player getCameraPlayer();
+
+    @Inject(method = "maybeRenderJumpMeter", at = @At("HEAD"), cancellable = true)
+    private void encantation$renderVehicleJumpMeter(
+            GuiGraphics guiGraphics,
+            DeltaTracker deltaTracker,
+            CallbackInfo ci
+    ) {
+        if (!VehicleJumpClientController.shouldRenderJumpMeter(this.minecraft.player)) {
+            return;
+        }
+        ci.cancel();
+        this.minecraft.getProfiler().push("jumpBar");
+        int x = guiGraphics.guiWidth() / 2 - 91;
+        int y = guiGraphics.guiHeight() - 32 + 3;
+        float scale = VehicleJumpClientController.getJumpScale();
+        int filled = (int) (scale * 183.0F);
+        RenderSystem.disableBlend();
+        guiGraphics.blitSprite(JUMP_BAR_BACKGROUND_SPRITE, x, y, 182, 5);
+        if (VehicleJumpClientController.isShowingCooldown(this.minecraft.player)) {
+            guiGraphics.blitSprite(JUMP_BAR_COOLDOWN_SPRITE, x, y, 182, 5);
+        } else if (filled > 0) {
+            guiGraphics.blitSprite(JUMP_BAR_PROGRESS_SPRITE, 182, 5, 0, 0, x, y, filled, 5);
+        }
+        RenderSystem.enableBlend();
+        this.minecraft.getProfiler().pop();
+    }
+
+    @Inject(method = "isExperienceBarVisible", at = @At("HEAD"), cancellable = true)
+    private void encantation$hideXpBarDuringVehicleJumpCharge(CallbackInfoReturnable<Boolean> cir) {
+        if (VehicleJumpClientController.shouldRenderJumpMeter(this.minecraft.player)) {
+            cir.setReturnValue(false);
+        }
+    }
 
     @Inject(method = "renderAirLevel", at = @At("HEAD"), cancellable = true)
     private void encantation$renderMultiRowAirLevel(GuiGraphics guiGraphics, CallbackInfo ci) {

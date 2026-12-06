@@ -10,10 +10,12 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.state.BlockState;
@@ -21,6 +23,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.Tags;
+import org.jetbrains.annotations.Nullable;
 
 public final class WetnessHelper {
     public static final int WET_DURATION_TICKS = 280;
@@ -97,7 +100,14 @@ public final class WetnessHelper {
         }
     }
 
+    public static boolean isProtectedFromLiquidByVehicle(@Nullable Entity vehicle) {
+        return vehicle instanceof Boat boat && !boat.isUnderWater();
+    }
+
     public static boolean isInWetLiquid(LivingEntity entity) {
+        if (isProtectedFromLiquidByVehicle(entity.getVehicle())) {
+            return false;
+        }
         Level level = entity.level();
         AABB box = entity.getBoundingBox().deflate(0.001D);
         int minX = Mth.floor(box.minX);

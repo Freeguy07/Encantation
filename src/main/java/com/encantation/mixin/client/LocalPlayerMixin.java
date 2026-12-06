@@ -1,7 +1,12 @@
 package com.encantation.mixin.client;
 
+import com.encantation.client.VehicleJumpClientController;
 import com.encantation.combat.SwordBlockingHelper;
+import com.encantation.rail.MinecartEngine;
+import com.encantation.rail.MinecartEngineState;
+import com.encantation.rail.SplineCartAccess;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -11,11 +16,23 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LocalPlayer.class)
 public abstract class LocalPlayerMixin {
     @Shadow
     protected int sprintTriggerTime;
+
+    @Inject(method = "getViewYRot", at = @At("HEAD"), cancellable = true)
+    private void encantation$useImmediateYawOnManagedMinecart(float partialTick, CallbackInfoReturnable<Float> cir) {
+        LocalPlayer self = (LocalPlayer) (Object) this;
+        if (self.getVehicle() instanceof AbstractMinecart cart) {
+            MinecartEngineState state = ((SplineCartAccess) cart).encantation$getEngineState();
+            if (MinecartEngine.isEngineManagingCart(cart, state)) {
+                cir.setReturnValue(self.getYRot());
+            }
+        }
+    }
 
     @ModifyConstant(
             method = "aiStep",
@@ -54,5 +71,10 @@ public abstract class LocalPlayerMixin {
                 self.setSprinting(false);
             }
         }
+    }
+
+    @Inject(method = "aiStep", at = @At("TAIL"))
+    private void encantation$tickVehicleJumpCharge(CallbackInfo ci) {
+        VehicleJumpClientController.tick((LocalPlayer) (Object) this);
     }
 }
