@@ -815,6 +815,28 @@ class RailConnectivityTest {
         ));
     }
 
+    @Test
+    void orphanSavedDataPersistsAndConsumesUnloadedPartnerTombstonesOnce() {
+        SplineRailOrphanSavedData data = new SplineRailOrphanSavedData();
+        BlockPos anchorA = new BlockPos(0, 64, 0);
+        BlockPos anchorB = new BlockPos(32, 64, 0);
+        BlockPos anchorC = new BlockPos(0, 64, 32);
+
+        // Anchor A breaks while Anchor B's chunk is unloaded
+        data.recordPendingDetach(anchorB, anchorA);
+        data.recordPendingDetach(anchorC, anchorA);
+        // Reconnecting C <-> A clears both directions
+        data.clearPendingDetachPair(anchorA, anchorC);
+
+        net.minecraft.nbt.CompoundTag saved = data.save(new net.minecraft.nbt.CompoundTag(), null);
+        SplineRailOrphanSavedData reloaded = SplineRailOrphanSavedData.load(saved, null);
+
+        assertTrue(reloaded.consumePendingDetaches(anchorC).isEmpty(), "Cleared pair should not persist");
+        java.util.Set<BlockPos> consumedForB = reloaded.consumePendingDetaches(anchorB);
+        assertEquals(java.util.Set.of(anchorA), consumedForB);
+        assertTrue(reloaded.consumePendingDetaches(anchorB).isEmpty(), "Tombstone must be consumed once");
+    }
+
     private static void assertVecClose(Vec3 expected, Vec3 actual, double tol) {
         assertEquals(expected.x, actual.x, tol, "X mismatch: expected=" + expected + " actual=" + actual);
         assertEquals(expected.y, actual.y, tol, "Y mismatch: expected=" + expected + " actual=" + actual);

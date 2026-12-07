@@ -1,6 +1,7 @@
 package com.encantation.network;
 
 import com.encantation.Encantation;
+import com.encantation.rail.MinecartEngine;
 import com.encantation.rail.MinecartEngineState;
 import com.encantation.rail.SplineCartAccess;
 import com.encantation.rail.TrackSegment;
@@ -42,7 +43,9 @@ public record SyncMinecartStatePayload(
         boolean hasExitUp,
         float exitUpX,
         float exitUpY,
-        float exitUpZ
+        float exitUpZ,
+        int containerFillByte,
+        boolean activelyBraking
 ) implements CustomPacketPayload {
     public static final Type<SyncMinecartStatePayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "sync_minecart_state"));
@@ -55,6 +58,8 @@ public record SyncMinecartStatePayload(
     private static final int FLAG_SNAP = 1;
     private static final int FLAG_HAS_EXIT_UP = 2;
     private static final int FLAG_VANILLA_RESET = 4;
+    private static final int FLAG_HAS_CONTAINER_FILL = 8;
+    private static final int FLAG_ACTIVELY_BRAKING = 16;
 
     public static SyncMinecartStatePayload of(
             AbstractMinecart cart,
@@ -62,6 +67,12 @@ public record SyncMinecartStatePayload(
             boolean snap,
             @Nullable Vec3 exitUp
     ) {
+        if (!cart.level().isClientSide) {
+            MinecartEngine.refreshServerContainerFill(cart, state);
+        }
+        int fillByte = state.containerFillByte();
+        boolean braking = state.isActivelyBraking();
+
         if (state.mode() == MinecartEngineState.Mode.ON_TRACK) {
             BlockPos start = state.startPos() != null ? state.startPos() : BlockPos.ZERO;
             BlockPos end = state.endPos() != null ? state.endPos() : start;
@@ -78,7 +89,9 @@ public record SyncMinecartStatePayload(
                     state.trackSpeed(),
                     0.0D, 0.0D, 0.0D,
                     0.0D, 0.0D, 0.0D,
-                    false, 0.0F, 1.0F, 0.0F
+                    false, 0.0F, 1.0F, 0.0F,
+                    fillByte,
+                    braking
             );
         }
         Vec3 vel = cart.getDeltaMovement();
@@ -99,7 +112,9 @@ public record SyncMinecartStatePayload(
                 hasUp,
                 hasUp ? (float) exitUp.x : 0.0F,
                 hasUp ? (float) exitUp.y : 1.0F,
-                hasUp ? (float) exitUp.z : 0.0F
+                hasUp ? (float) exitUp.z : 0.0F,
+                fillByte,
+                braking
         );
     }
 
@@ -118,7 +133,9 @@ public record SyncMinecartStatePayload(
                 0.0D,
                 cart.getX(), cart.getY(), cart.getZ(),
                 vel.x, vel.y, vel.z,
-                false, 0.0F, 1.0F, 0.0F
+                false, 0.0F, 1.0F, 0.0F,
+                0,
+                false
         );
     }
 
@@ -126,9 +143,12 @@ public record SyncMinecartStatePayload(
         ByteBufCodecs.VAR_INT.encode(buf, payload.entityId());
         buf.writeByte(payload.mode().id());
         ByteBufCodecs.VAR_INT.encode(buf, payload.seq());
+        boolean hasContainerFill = payload.containerFillByte() > 0;
         int flags = (payload.snap() ? FLAG_SNAP : 0)
                 | (payload.hasExitUp() ? FLAG_HAS_EXIT_UP : 0)
-                | (payload.vanillaFallbackReset() ? FLAG_VANILLA_RESET : 0);
+                | (payload.vanillaFallbackReset() ? FLAG_VANILLA_RESET : 0)
+                | (hasContainerFill ? FLAG_HAS_CONTAINER_FILL : 0)
+                | (payload.activelyBraking() ? FLAG_ACTIVELY_BRAKING : 0);
         buf.writeByte(flags);
 
         if (payload.mode() == MinecartEngineState.Mode.ON_TRACK && !payload.vanillaFallbackReset()) {
@@ -150,6 +170,9 @@ public record SyncMinecartStatePayload(
                 buf.writeFloat(payload.exitUpZ());
             }
         }
+        if (hasContainerFill) {
+            buf.writeByte(payload.containerFillByte() & 0xFF);
+        }
     }
 
     private static SyncMinecartStatePayload decode(ByteBuf buf) {
@@ -160,6 +183,8 @@ public record SyncMinecartStatePayload(
         boolean snap = (flags & FLAG_SNAP) != 0;
         boolean hasExitUp = (flags & FLAG_HAS_EXIT_UP) != 0;
         boolean vanillaReset = (flags & FLAG_VANILLA_RESET) != 0;
+        boolean hasContainerFill = (flags & FLAG_HAS_CONTAINER_FILL) != 0;
+        boolean activelyBraking = (flags & FLAG_ACTIVELY_BRAKING) != 0;
 
         if (mode == MinecartEngineState.Mode.ON_TRACK && !vanillaReset) {
             TrackSegment.Kind kind = TrackSegment.Kind.fromId(buf.readByte());
@@ -167,9 +192,11 @@ public record SyncMinecartStatePayload(
             BlockPos endPos = BlockPos.STREAM_CODEC.decode(buf);
             double distance = buf.readDouble();
             double speed = buf.readDouble();
+            int containerFillByte = hasContainerFill ? buf.readUnsignedByte() : 0;
             return new SyncMinecartStatePayload(
                     entityId, mode, seq, snap, false, kind, startPos, endPos, distance, speed,
-                    0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, false, 0.0F, 1.0F, 0.0F
+                    0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, false, 0.0F, 1.0F, 0.0F,
+                    containerFillByte, activelyBraking
             );
         }
 
@@ -187,10 +214,12 @@ public record SyncMinecartStatePayload(
             exitUpY = buf.readFloat();
             exitUpZ = buf.readFloat();
         }
+        int containerFillByte = hasContainerFill ? buf.readUnsignedByte() : 0;
         return new SyncMinecartStatePayload(
                 entityId, mode, seq, snap, vanillaReset,
                 TrackSegment.Kind.VANILLA_RAIL, BlockPos.ZERO, BlockPos.ZERO, 0.0D, 0.0D,
-                posX, posY, posZ, velX, velY, velZ, hasExitUp, exitUpX, exitUpY, exitUpZ
+                posX, posY, posZ, velX, velY, velZ, hasExitUp, exitUpX, exitUpY, exitUpZ,
+                containerFillByte, activelyBraking
         );
     }
 
@@ -205,30 +234,51 @@ public record SyncMinecartStatePayload(
             Entity entity = level.getEntity(payload.entityId());
             if (entity instanceof AbstractMinecart cart && entity instanceof SplineCartAccess access) {
                 MinecartEngineState state = access.encantation$getEngineState();
-                if (payload.vanillaFallbackReset()) {
-                    state.resetToVanilla();
-                    Vec3 pos = new Vec3(payload.posX(), payload.posY(), payload.posZ());
-                    Vec3 vel = new Vec3(payload.velX(), payload.velY(), payload.velZ());
-                    cart.setPos(pos.x, pos.y, pos.z);
-                    cart.setDeltaMovement(vel);
+                Vec3 pos = new Vec3(payload.posX(), payload.posY(), payload.posZ());
+                Vec3 vel = new Vec3(payload.velX(), payload.velY(), payload.velZ());
+                Vec3 exitUp = new Vec3(payload.exitUpX(), payload.exitUpY(), payload.exitUpZ());
+                if (!state.isEngineInitialized() && !payload.vanillaFallbackReset()) {
+                    // Apply the very first state packet immediately so newly spawned carts render
+                    // with the right orientation/position on frame 0.
+                    state.applyClientSync(
+                            cart,
+                            level,
+                            payload.mode(),
+                            payload.seq(),
+                            payload.snap(),
+                            payload.trackKind(),
+                            payload.startPos(),
+                            payload.endPos(),
+                            payload.distance(),
+                            payload.speed(),
+                            pos,
+                            vel,
+                            payload.hasExitUp(),
+                            exitUp,
+                            payload.containerFillByte(),
+                            payload.activelyBraking()
+                    );
                     return;
                 }
-                state.applyClientSync(
-                        cart,
-                        level,
+                // Buffer subsequent packets until the start of the next 20Hz client tick so
+                // mid-tick arrivals never mutate interpolation state between render frames.
+                state.enqueueClientSync(new MinecartEngineState.PendingClientSync(
                         payload.mode(),
                         payload.seq(),
                         payload.snap(),
+                        payload.vanillaFallbackReset(),
                         payload.trackKind(),
                         payload.startPos(),
                         payload.endPos(),
                         payload.distance(),
                         payload.speed(),
-                        new Vec3(payload.posX(), payload.posY(), payload.posZ()),
-                        new Vec3(payload.velX(), payload.velY(), payload.velZ()),
+                        pos,
+                        vel,
                         payload.hasExitUp(),
-                        new Vec3(payload.exitUpX(), payload.exitUpY(), payload.exitUpZ())
-                );
+                        exitUp,
+                        payload.containerFillByte(),
+                        payload.activelyBraking()
+                ));
             }
         });
     }

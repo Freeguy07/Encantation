@@ -48,22 +48,32 @@ class MinecartMomentumPhysicsTest {
     }
 
     @Test
-    void furnaceFuelTiersMatchLava32Coal16Other8AndRejectNonFuel() {
-        // Lava bucket -> 32 b/s (1.6 b/t), 18000 ticks
+    void furnaceFuelTiersMatchLava32Coal16Other8Single8MinuteFuelAndRejectNonFuel() {
+        int eightMinTicks = 8 * 60 * 20; // 9,600 ticks
+        assertEquals(eightMinTicks, MinecartMomentumPhysics.FURNACE_SINGLE_FUEL_TICKS);
+
+        // Lava bucket -> 32 b/s (1.6 b/t), 9,600 ticks (8 minutes)
         assertEquals(1.60D, MinecartMomentumPhysics.computeFuelSpeedCap(true, false, 20000), 1.0E-9D);
-        assertEquals(18000, MinecartMomentumPhysics.computeFuelTicks(true, false, 20000));
+        assertEquals(eightMinTicks, MinecartMomentumPhysics.computeFuelTicks(true, false, 20000));
 
-        // Coal / Charcoal -> 16 b/s (0.8 b/t), 3600 ticks
+        // Coal / Charcoal -> 16 b/s (0.8 b/t), 9,600 ticks (8 minutes)
         assertEquals(0.80D, MinecartMomentumPhysics.computeFuelSpeedCap(false, true, 1600), 1.0E-9D);
-        assertEquals(3600, MinecartMomentumPhysics.computeFuelTicks(false, true, 1600));
+        assertEquals(eightMinTicks, MinecartMomentumPhysics.computeFuelTicks(false, true, 1600));
 
-        // Other burnable fuels (e.g. planks, blaze rod) -> 8 b/s (0.4 b/t)
+        // Other burnable fuels (e.g. planks, blaze rod, stick) -> 8 b/s (0.4 b/t), 9,600 ticks (8 minutes)
         assertEquals(0.40D, MinecartMomentumPhysics.computeFuelSpeedCap(false, false, 300), 1.0E-9D);
-        assertTrue(MinecartMomentumPhysics.computeFuelTicks(false, false, 300) > 0);
+        assertEquals(eightMinTicks, MinecartMomentumPhysics.computeFuelTicks(false, false, 300));
+        assertEquals(eightMinTicks, MinecartMomentumPhysics.computeFuelTicks(false, false, 100));
 
         // Non-fuel item -> 0 (rejected)
         assertEquals(0.0D, MinecartMomentumPhysics.computeFuelSpeedCap(false, false, 0), 1.0E-9D);
         assertEquals(0, MinecartMomentumPhysics.computeFuelTicks(false, false, 0));
+
+        // Only 1 fuel can be in a furnace minecart at a time
+        assertTrue(MinecartMomentumPhysics.canAcceptFurnaceFuel(0, false));
+        assertFalse(MinecartMomentumPhysics.canAcceptFurnaceFuel(1, true));
+        assertFalse(MinecartMomentumPhysics.canAcceptFurnaceFuel(eightMinTicks, true));
+        assertFalse(MinecartMomentumPhysics.canAcceptFurnaceFuel(0, true));
 
         // Furnace acceleration reaches each fuel tier cap without slowing faster downhill carts
         for (double tierCap : new double[]{
@@ -82,10 +92,13 @@ class MinecartMomentumPhysicsTest {
 
     @Test
     void furnaceAccelerationRampsGraduallyOver2s4s8sAndUsesFueledRollingDrag() {
-        // Fueled empty furnace cart uses low occupied rolling drag (0.997); unfueled empty uses vanilla 0.96 drag
+        // Fueled furnace cart uses low locomotive rolling drag (0.997); regular carts always use 0.96 whether empty or occupied
         double fueledDrag = MinecartMomentumPhysics.railDragFor(false, true, false);
         assertEquals(0.997D, fueledDrag, 1.0E-9D);
         assertEquals(0.96D, MinecartMomentumPhysics.railDragFor(false, false, false), 1.0E-9D);
+        assertEquals(0.96D, MinecartMomentumPhysics.railDragFor(true, false, false), 1.0E-9D);
+        assertEquals(0.96D * 0.95D, MinecartMomentumPhysics.railDragFor(false, false, true), 1.0E-9D);
+        assertEquals(0.96D * 0.95D, MinecartMomentumPhysics.railDragFor(true, false, true), 1.0E-9D);
         assertEquals(0.997D * 0.95D,
                 MinecartMomentumPhysics.railDragFor(false, true, true), 1.0E-9D);
 
@@ -548,7 +561,7 @@ class MinecartMomentumPhysicsTest {
         double[] rearResult = simulateTwoTrackCarts(0.0D, 4.0D, 3.0D, 0.0D, false, 0.0D, maxLand, 20);
         assertTrue(rearResult[0] >= MinecartMomentumPhysics.CART_CONTACT_SPACING - 0.15D,
                 "80 b/s rear-end must never clip or pass through target; minGap=" + rearResult[0]);
-        assertTrue(rearResult[2] > 2.5D,
+        assertTrue(rearResult[2] > 1.2D,
                 "Stationary target should be launched forward at high speed; vB=" + rearResult[2]);
 
         // 2. Head-on at 80 b/s (+4.0 vs -4.0)
@@ -585,12 +598,8 @@ class MinecartMomentumPhysicsTest {
             if (aIsFueledFurnace) {
                 vA = MinecartMomentumPhysics.applyFurnaceAccel(vA, 1.0D, aFuelCap);
             }
-            vA *= aIsFueledFurnace
-                    ? MinecartMomentumPhysics.railDragFor(false, true, false)
-                    : MinecartMomentumPhysics.OCCUPIED_DRAG;
-            vB *= aIsFueledFurnace
-                    ? MinecartMomentumPhysics.EMPTY_DRAG
-                    : MinecartMomentumPhysics.OCCUPIED_DRAG;
+            vA *= MinecartMomentumPhysics.railDragFor(true, aIsFueledFurnace, false);
+            vB *= MinecartMomentumPhysics.railDragFor(false, false, false);
 
             boolean bFirst = vB > 0.02D;
             for (int turn = 0; turn < 2; turn++) {
@@ -644,4 +653,224 @@ class MinecartMomentumPhysicsTest {
         }
         return new double[]{minGap, vA, vB};
     }
+
+    @Test
+    void bumperStopDistanceKeepsCartHitboxFlushAgainstBlockFaceOnFlatAndDescendingRails() {
+        double halfWidth = 0.49D;
+
+        // 1-block flat rail (EAST_WEST / SINGLE_ANCHOR, endpoint on block boundary +0.5 from center):
+        // Forward stop at 0.51 -> front face at 0.51 + 0.49 = 1.00 (flush, zero penetration into block x >= 1.0)
+        double flatFwd = MinecartMomentumPhysics.computeBumperStopDistance(1.0D, true, 0.5D, halfWidth, 1.0D);
+        assertEquals(0.51D, flatFwd, 1.0E-9D);
+
+        // Backward stop at 0.49 -> rear face at 0.49 - 0.49 = 0.00 (flush against block x <= 0.0)
+        double flatBack = MinecartMomentumPhysics.computeBumperStopDistance(1.0D, false, 0.5D, halfWidth, 1.0D);
+        assertEquals(0.49D, flatBack, 1.0E-9D);
+
+        // 45-degree descending rail (ASCENDING_EAST exited backward toward x = 0, arcLength = sqrt(2)):
+        // Stops at s = 0.49 * sqrt(2), which evaluates to world x = 0.49 (flush against block x <= 0.0)
+        TrackSegment slope = TrackSegment.vanillaRail(new BlockPos(0, 64, 0), RailShape.ASCENDING_EAST);
+        double slopeBack = MinecartMomentumPhysics.computeBumperStopDistance(
+                slope.arcLength(), false, 0.5D, halfWidth, 1.0D / Math.sqrt(2.0D)
+        );
+        SplineCurve.Frame stoppedOnSlope = slope.evaluateAtDistance(slopeBack);
+        assertEquals(0.49D, stoppedOnSlope.position().x, 1.0E-6D);
+
+        // Short quarter-circle curved rail (arcLength = pi/4 ~ 0.7854) caps cleanly at midpoint
+        double curveFwd = MinecartMomentumPhysics.computeBumperStopDistance(
+                TrackSegment.CURVE_ARC_LENGTH, true, 0.5D, halfWidth, 1.0D
+        );
+        assertEquals(TrackSegment.CURVE_ARC_LENGTH * 0.5D, curveFwd, 1.0E-9D);
+
+        // Legacy center-anchored spline (endpoint at block center, proj = 0.0) stops 0.05 before endpoint
+        double legacyFwd = MinecartMomentumPhysics.computeBumperStopDistance(5.0D, true, 0.0D, halfWidth, 1.0D);
+        assertEquals(4.95D, legacyFwd, 1.0E-9D);
+    }
+
+    @Test
+    void safeCellInteriorOriginFitsStrictlyInsideRailCellWithoutTouchingNeighborBlocks() {
+        BlockPos cell = new BlockPos(10, 64, -4);
+        double halfW = 0.49D;
+        double height = 0.70D;
+
+        Vec3[] normals = new Vec3[]{
+                new Vec3(0.0D, 1.0D, 0.0D),                       // Floor
+                new Vec3(0.0D, -1.0D, 0.0D),                      // Ceiling
+                new Vec3(1.0D, 0.0D, 0.0D),                       // Wall
+                new Vec3(-1.0D, 1.0D, 0.0D).normalize()           // 45-deg slope
+        };
+
+        for (Vec3 up : normals) {
+            Vec3 origin = MinecartMomentumPhysics.computeSafeCellInteriorOrigin(cell, up, height);
+            assertTrue(origin.x - halfW > cell.getX() + 1.0E-4D, "minX must clear west neighbor");
+            assertTrue(origin.x + halfW < cell.getX() + 1.0D - 1.0E-4D, "maxX must clear east neighbor");
+            assertTrue(origin.y > cell.getY() + 1.0E-4D, "minY must clear floor neighbor");
+            assertTrue(origin.y + height < cell.getY() + 1.0D - 1.0E-4D, "maxY must clear ceiling neighbor");
+            assertTrue(origin.z - halfW > cell.getZ() + 1.0E-4D, "minZ must clear north neighbor");
+            assertTrue(origin.z + halfW < cell.getZ() + 1.0D - 1.0E-4D, "maxZ must clear south neighbor");
+        }
+    }
+
+    @Test
+    void clampBlockedVelocityAxesZeroesImpactedAxesAndPreservesTangentialSlideAndOpposingMotion() {
+        // High-speed 80 b/s (4.0 b/t) plunge at 45 deg into a solid wall (X blocked, Y free)
+        Vec3 plungeStep = new Vec3(0.32D, -0.32D, 0.0D);
+        Vec3 wallActual = new Vec3(0.01D, -0.32D, 0.0D);
+        Vec3 postWallVel = MinecartMomentumPhysics.clampBlockedVelocityAxes(
+                plungeStep, wallActual, new Vec3(2.83D, -2.83D, 0.0D)
+        );
+        assertEquals(0.0D, postWallVel.x, 1.0E-9D);
+        assertEquals(-2.83D, postWallVel.y, 1.0E-9D);
+
+        // High-speed plunge into a solid floor (Y blocked, X free to skid forward)
+        Vec3 floorActual = new Vec3(0.32D, -0.02D, 0.0D);
+        Vec3 postFloorVel = MinecartMomentumPhysics.clampBlockedVelocityAxes(
+                plungeStep, floorActual, new Vec3(2.83D, -2.83D, 0.0D)
+        );
+        assertEquals(2.83D, postFloorVel.x, 1.0E-9D);
+        assertEquals(0.0D, postFloorVel.y, 1.0E-9D);
+
+        // Upward velocity (+Y) is NOT zeroed if a downward alignment sweep (-Y) touches the floor below
+        Vec3 alignStep = new Vec3(0.30D, -0.05D, 0.0D);
+        Vec3 alignActual = new Vec3(0.30D, 0.0D, 0.0D);
+        Vec3 upwardLaunchVel = MinecartMomentumPhysics.clampBlockedVelocityAxes(
+                alignStep, alignActual, new Vec3(1.20D, 0.60D, 0.0D)
+        );
+        assertEquals(1.20D, upwardLaunchVel.x, 1.0E-9D);
+        assertEquals(0.60D, upwardLaunchVel.y, 1.0E-9D);
+    }
+
+    @Test
+    void containerCapacitySlowdownScalesToExact2xDampingAtFullCapacity() {
+        // Slot fill normalization handles 64-stack items, 16-stack items, and non-stackable 1-stack tools/potions
+        assertEquals(0.0D, MinecartMomentumPhysics.computeNormalizedSlotFill(0, 64, 64), 1.0E-9D);
+        assertEquals(0.5D, MinecartMomentumPhysics.computeNormalizedSlotFill(32, 64, 64), 1.0E-9D);
+        assertEquals(1.0D, MinecartMomentumPhysics.computeNormalizedSlotFill(64, 64, 64), 1.0E-9D);
+        assertEquals(0.5D, MinecartMomentumPhysics.computeNormalizedSlotFill(8, 16, 64), 1.0E-9D);
+        assertEquals(1.0D, MinecartMomentumPhysics.computeNormalizedSlotFill(1, 1, 64), 1.0E-9D);
+
+        // Quantization round-trip (0..255 byte sync)
+        assertEquals(0, MinecartMomentumPhysics.quantizeFillRatio(0.0D));
+        assertEquals(255, MinecartMomentumPhysics.quantizeFillRatio(1.0D));
+        assertEquals(0.0D, MinecartMomentumPhysics.dequantizeFillRatio(0), 1.0E-9D);
+        assertEquals(1.0D, MinecartMomentumPhysics.dequantizeFillRatio(255), 1.0E-9D);
+        assertEquals(0.5D, MinecartMomentumPhysics.dequantizeFillRatio(MinecartMomentumPhysics.quantizeFillRatio(0.5D)), 0.004D);
+
+        // Empty (0.0) = d^1 (1x slowdown); Half (0.5) = d^1.5 (1.5x slowdown); Full (1.0) = d^2 (exact 2x slowdown)
+        double emptyRail = MinecartMomentumPhysics.railDragFor(false, false, false, 0.0D);
+        double halfRail = MinecartMomentumPhysics.railDragFor(false, false, false, 0.5D);
+        double fullRail = MinecartMomentumPhysics.railDragFor(false, false, false, 1.0D);
+        assertEquals(MinecartMomentumPhysics.EMPTY_DRAG, emptyRail, 1.0E-9D);
+        assertEquals(Math.pow(MinecartMomentumPhysics.EMPTY_DRAG, 1.5D), halfRail, 1.0E-9D);
+        assertEquals(MinecartMomentumPhysics.EMPTY_DRAG * MinecartMomentumPhysics.EMPTY_DRAG, fullRail, 1.0E-9D);
+
+        // 1 tick at full capacity equals 2 ticks when empty -> exact half stopping distance / half speed half-life
+        double brakeEmpty = MinecartMomentumPhysics.scaleDragByFillRatio(MinecartMomentumPhysics.UNPOWERED_BRAKE_FACTOR, 0.0D);
+        double brakeFull = MinecartMomentumPhysics.scaleDragByFillRatio(MinecartMomentumPhysics.UNPOWERED_BRAKE_FACTOR, 1.0D);
+        assertEquals(0.50D, brakeEmpty, 1.0E-9D);
+        assertEquals(0.25D, brakeFull, 1.0E-9D);
+
+        double skidEmpty = MinecartMomentumPhysics.scaleDragByFillRatio(MinecartMomentumPhysics.GROUND_SKID_DRAG, 0.0D);
+        double skidFull = MinecartMomentumPhysics.scaleDragByFillRatio(MinecartMomentumPhysics.GROUND_SKID_DRAG, 1.0D);
+        assertEquals(0.86D, skidEmpty, 1.0E-9D);
+        assertEquals(0.86D * 0.86D, skidFull, 1.0E-9D);
+    }
+
+    @Test
+    void horseJumpChargeCurveMatchesVanillaSweetSpotAndOverholdDecay() {
+        assertEquals(0.0F, MinecartMomentumPhysics.computeHorseJumpScale(0), 1.0E-6F);
+        assertEquals(0.0F, MinecartMomentumPhysics.computeHorseJumpScale(-5), 1.0E-6F);
+
+        for (int tick = 1; tick <= 9; tick++) {
+            assertEquals(tick * 0.1F, MinecartMomentumPhysics.computeHorseJumpScale(tick), 1.0E-6F);
+        }
+        // Sweet spot at tick 10 = 1.0
+        assertEquals(1.0F, MinecartMomentumPhysics.computeHorseJumpScale(10), 1.0E-6F);
+        // Over-holding past tick 10 settles smoothly toward 0.8
+        assertEquals(0.9F, MinecartMomentumPhysics.computeHorseJumpScale(11), 1.0E-6F);
+        assertTrue(MinecartMomentumPhysics.computeHorseJumpScale(20) > 0.8F
+                && MinecartMomentumPhysics.computeHorseJumpScale(20) < 0.85F);
+        assertEquals(0.8F, MinecartMomentumPhysics.computeHorseJumpScale(1000), 1.0E-3F);
+    }
+
+    @Test
+    void calibratedMinecartJumpReachesExact1Point5BlocksAtFullChargeAndScalesProportionally() {
+        double g = MinecartMomentumPhysics.DEFAULT_MINECART_GRAVITY_LAND;
+        double drag = MinecartMomentumPhysics.AIR_DRAG;
+
+        double fullVy = MinecartMomentumPhysics.computeMinecartJumpVelocity(1.0F);
+        double fullApex = MinecartMomentumPhysics.simulateDiscreteJumpApex(fullVy, g, drag);
+        assertEquals(1.50D, fullApex, 1.0E-4D);
+
+        double halfVy = MinecartMomentumPhysics.computeMinecartJumpVelocity(0.5F);
+        double halfApex = MinecartMomentumPhysics.simulateDiscreteJumpApex(halfVy, g, drag);
+        assertEquals(0.75D, halfApex, 1.0E-4D);
+
+        double overheldVy = MinecartMomentumPhysics.computeMinecartJumpVelocity(0.8F);
+        double overheldApex = MinecartMomentumPhysics.simulateDiscreteJumpApex(overheldVy, g, drag);
+        assertEquals(1.20D, overheldApex, 1.0E-4D);
+
+        assertEquals(0.0D, MinecartMomentumPhysics.computeMinecartJumpVelocity(0.0F), 1.0E-9D);
+
+        double prevApex = 0.0D;
+        for (int step = 1; step <= 10; step++) {
+            float scale = step * 0.1F;
+            double vy = MinecartMomentumPhysics.computeMinecartJumpVelocity(scale);
+            double apex = MinecartMomentumPhysics.simulateDiscreteJumpApex(vy, g, drag);
+            assertTrue(apex > prevApex, "Jump apex must increase monotonically with charge scale");
+            prevApex = apex;
+        }
+    }
+
+    @Test
+    void manualRiderHandbrakeDeceleratesOpposingTravelAndStopsWithoutSignReversal() {
+        // Forward input aligned with travel direction does not brake
+        assertEquals(0.80D, MinecartMomentumPhysics.applyRiderHandbrake(0.80D, 1.0D), 1.0E-9D);
+        assertEquals(-0.80D, MinecartMomentumPhysics.applyRiderHandbrake(-0.80D, -1.0D), 1.0E-9D);
+        assertEquals(0.80D, MinecartMomentumPhysics.applyRiderHandbrake(0.80D, 0.0D), 1.0E-9D);
+
+        // Reverse input opposing travel actively decelerates and triggers braking spark threshold
+        double afterOneTick = MinecartMomentumPhysics.applyRiderHandbrake(0.80D, -1.0D);
+        assertTrue(afterOneTick < 0.80D);
+        assertTrue(0.80D - afterOneTick >= MinecartMomentumPhysics.BRAKE_SPARK_MIN_DECEL);
+
+        // Repeated reverse handbraking brings high-speed positive and negative carts cleanly to 0.0 without reversing sign
+        double posSpeed = 1.60D;
+        for (int t = 0; t < 40; t++) {
+            posSpeed = MinecartMomentumPhysics.applyRiderHandbrake(posSpeed, -1.0D);
+            assertTrue(posSpeed >= 0.0D, "Handbrake must never flip positive speed negative");
+        }
+        assertEquals(0.0D, posSpeed, 1.0E-9D);
+
+        double negSpeed = -1.60D;
+        for (int t = 0; t < 40; t++) {
+            negSpeed = MinecartMomentumPhysics.applyRiderHandbrake(negSpeed, 1.0D);
+            assertTrue(negSpeed <= 0.0D, "Handbrake must never flip negative speed positive");
+        }
+        assertEquals(0.0D, negSpeed, 1.0E-9D);
+    }
+
+    @Test
+    void curvedRailOutwardNormalPointsAwayFromInsideCornerForAllCurvedShapes() {
+        // SOUTH_EAST connects +Z and +X (inside corner at +X,+Z -> outward centrifugal normal points -X,-Z)
+        Vec3 se = CavernsAndChasmsCompat.computeCurvedRailOutwardNormal(RailShape.SOUTH_EAST);
+        assertTrue(se.x < -0.7D && se.z < -0.7D);
+        assertEquals(1.0D, se.length(), 1.0E-6D);
+
+        // SOUTH_WEST connects +Z and -X (inside corner at -X,+Z -> outward normal points +X,-Z)
+        Vec3 sw = CavernsAndChasmsCompat.computeCurvedRailOutwardNormal(RailShape.SOUTH_WEST);
+        assertTrue(sw.x > 0.7D && sw.z < -0.7D);
+        assertEquals(1.0D, sw.length(), 1.0E-6D);
+
+        // NORTH_WEST connects -Z and -X (inside corner at -X,-Z -> outward normal points +X,+Z)
+        Vec3 nw = CavernsAndChasmsCompat.computeCurvedRailOutwardNormal(RailShape.NORTH_WEST);
+        assertTrue(nw.x > 0.7D && nw.z > 0.7D);
+        assertEquals(1.0D, nw.length(), 1.0E-6D);
+
+        // NORTH_EAST connects -Z and +X (inside corner at +X,-Z -> outward normal points -X,+Z)
+        Vec3 ne = CavernsAndChasmsCompat.computeCurvedRailOutwardNormal(RailShape.NORTH_EAST);
+        assertTrue(ne.x < -0.7D && ne.z > 0.7D);
+        assertEquals(1.0D, ne.length(), 1.0E-6D);
+    }
 }
+

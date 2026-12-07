@@ -50,6 +50,7 @@ public final class RailPlacementSolver {
             boolean valid,
             @Nullable SplineCurve curve,
             BlockPos startPos,
+            Direction startAttachedFace,
             RailPose resolvedStartPose,
             BlockPos endPos,
             RailPose resolvedEndPose,
@@ -282,7 +283,7 @@ public final class RailPlacementSolver {
         BlockPos startPos = selection.startPos();
         BlockState startState = level.getBlockState(startPos);
         if (!isAnyRailBlock(startState)) {
-            return new Result(false, null, startPos, selection.startPose(), clickedPos, selection.startPose(),
+            return new Result(false, null, startPos, Direction.DOWN, selection.startPose(), clickedPos, selection.startPose(),
                     Direction.DOWN, false, false, 0, availableRails, "encantation.rail.status.start_missing");
         }
 
@@ -305,19 +306,19 @@ public final class RailPlacementSolver {
         EndpointInfo endpoint = resolveTargetEndpoint(level, player, clickedPos, clickedFace, playerLook, hitLocation);
         if (endpoint == null) {
             BlockPos blockedPos = level.getBlockState(clickedPos).canBeReplaced() ? clickedPos : clickedPos.relative(clickedFace);
-            return new Result(false, null, startPos, baseStartPose, blockedPos, baseStartPose,
+            return new Result(false, null, startPos, startAttachedFace, baseStartPose, blockedPos, baseStartPose,
                     clickedFace.getOpposite(), false, false, 0, availableRails, "encantation.rail.status.blocked");
         }
 
         if (startPos.equals(endpoint.pos())) {
-            return new Result(false, null, startPos, baseStartPose, endpoint.pos(), endpoint.pose(),
+            return new Result(false, null, startPos, startAttachedFace, baseStartPose, endpoint.pos(), endpoint.pose(),
                     endpoint.attachedFace(), endpoint.existingRail(), false, 0, availableRails, "encantation.rail.status.second_point");
         }
 
         // Reject duplicate connection between the exact same two anchors.
         if (level.getBlockEntity(startPos) instanceof SplineRailAnchorBlockEntity startBe
                 && startBe.getConnectionTo(endpoint.pos()) != null) {
-            return new Result(false, null, startPos, baseStartPose, endpoint.pos(), endpoint.pose(),
+            return new Result(false, null, startPos, startAttachedFace, baseStartPose, endpoint.pos(), endpoint.pose(),
                     endpoint.attachedFace(), endpoint.existingRail(), false, 0, availableRails, "encantation.rail.status.already_connected");
         }
 
@@ -343,7 +344,7 @@ public final class RailPlacementSolver {
                 : 0;
 
         if (!geom.valid()) {
-            return new Result(false, geom.curve(), startPos, geom.resolvedStartPose(), endpoint.pos(), geom.resolvedEndPose(),
+            return new Result(false, geom.curve(), startPos, startAttachedFace, geom.resolvedStartPose(), endpoint.pos(), geom.resolvedEndPose(),
                     endpoint.attachedFace(), endpoint.existingRail(), false, requiredRails, availableRails, geom.statusTranslationKey());
         }
 
@@ -357,13 +358,13 @@ public final class RailPlacementSolver {
         }
 
         if (!player.getAbilities().instabuild && availableRails < requiredRails) {
-            return new Result(false, geom.curve(), startPos, geom.resolvedStartPose(), endpoint.pos(), geom.resolvedEndPose(),
+            return new Result(false, geom.curve(), startPos, startAttachedFace, geom.resolvedStartPose(), endpoint.pos(), geom.resolvedEndPose(),
                     endpoint.attachedFace(), endpoint.existingRail(), straightVanillaGround, requiredRails, availableRails,
                     "encantation.rail.status.not_enough_rails");
         }
 
         String validKey = straightVanillaGround ? "encantation.rail.status.valid_straight" : "encantation.rail.status.valid";
-        return new Result(true, geom.curve(), startPos, geom.resolvedStartPose(), endpoint.pos(), geom.resolvedEndPose(),
+        return new Result(true, geom.curve(), startPos, startAttachedFace, geom.resolvedStartPose(), endpoint.pos(), geom.resolvedEndPose(),
                 endpoint.attachedFace(), endpoint.existingRail(), straightVanillaGround, requiredRails, availableRails, validKey);
     }
 
@@ -434,12 +435,8 @@ public final class RailPlacementSolver {
         if (!result.valid()) {
             return List.of();
         }
-        BlockState startState = level.getBlockState(result.startPos());
-        Direction startAttachedFace = startState.getBlock() instanceof SplineRailAnchorBlock
-                ? startState.getValue(SplineRailAnchorBlock.ATTACHED_FACE)
-                : Direction.DOWN;
         return resolveStraightGroundVanillaPositions(
-                level, player, result.startPos(), startAttachedFace, result.resolvedStartPose(),
+                level, player, result.startPos(), result.startAttachedFace(), result.resolvedStartPose(),
                 result.endPos(), result.endAttachedFace(), result.resolvedEndPose(), result.endIsExistingRail()
         );
     }

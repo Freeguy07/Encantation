@@ -10,12 +10,12 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -34,12 +34,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * and all connected {@link SplineConnection} curves.
  */
 public class SplineRailAnchorBlockEntity extends BlockEntity {
-    private static final ConcurrentHashMap<Level, ConcurrentHashMap<Long, Set<SplineRailAnchorBlockEntity>>> SERVER_SPATIAL_INDEX =
+    private static final ConcurrentHashMap<Level, ConcurrentHashMap<Long, Set<SplineRailAnchorBlockEntity>>> SPATIAL_INDEX =
+            new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Level, Set<SplineRailAnchorBlockEntity>> CONNECTED_ANCHORS_BY_LEVEL =
             new ConcurrentHashMap<>();
 
     private RailPose anchorPose;
     private final Map<BlockPos, SplineConnection> connections = new LinkedHashMap<>();
+    private final Map<BlockPos, SplineConnection> unmodifiableConnections = Collections.unmodifiableMap(this.connections);
     private final Set<Long> indexedChunks = new HashSet<>();
+    private final AABB tileRenderBoundingBox;
 
     private boolean dropsSuppressed;
     private long detectorActiveUntilTick = Long.MIN_VALUE;
@@ -60,13 +64,11 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
                 ? state.getValue(SplineRailAnchorBlock.ATTACHED_FACE)
                 : Direction.DOWN;
         this.anchorPose = RailPose.fromSurfaceAndLook(pos, attachedFace, new Vec3(0.0D, 0.0D, 1.0D));
+        this.tileRenderBoundingBox = new AABB(pos).inflate(0.5D);
     }
 
     public static Set<SplineRailAnchorBlockEntity> getPrimaryAnchorsInChunk(Level level, int chunkX, int chunkZ) {
-        if (level.isClientSide) {
-            return Collections.emptySet();
-        }
-        Map<Long, Set<SplineRailAnchorBlockEntity>> byChunk = SERVER_SPATIAL_INDEX.get(level);
+        Map<Long, Set<SplineRailAnchorBlockEntity>> byChunk = SPATIAL_INDEX.get(level);
         if (byChunk == null) {
             return Collections.emptySet();
         }
@@ -75,20 +77,39 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
     }
 
     /**
+     * Returns all currently loaded {@link SplineRailAnchorBlockEntity} instances in {@code level}
+     * that hold at least one outgoing {@link SplineConnection} (primary or secondary).
+     */
+    public static Set<SplineRailAnchorBlockEntity> getLoadedConnectedAnchors(Level level) {
+        Set<SplineRailAnchorBlockEntity> set = CONNECTED_ANCHORS_BY_LEVEL.get(level);
+        return set != null && !set.isEmpty() ? set : Collections.emptySet();
+    }
+
+    /**
      * Releases all spatial index entries owned by {@code level} when a dimension or world unloads,
      * preventing {@link Level} instances from being retained across world switches.
      */
     public static void clearSpatialIndex(Level level) {
         if (level != null) {
-            SERVER_SPATIAL_INDEX.remove(level);
+            SPATIAL_INDEX.remove(level);
+            CONNECTED_ANCHORS_BY_LEVEL.remove(level);
         }
+    }
+
+    /**
+     * Releases all client-side spatial index maps when disconnecting from a world/server.
+     */
+    public static void clearClientSpatialIndexes() {
+        SPATIAL_INDEX.keySet().removeIf(lvl -> lvl.isClientSide);
+        CONNECTED_ANCHORS_BY_LEVEL.keySet().removeIf(lvl -> lvl.isClientSide);
     }
 
     private void reindexSpatial() {
         unregisterSpatial();
-        if (this.level == null || this.level.isClientSide || this.isRemoved()) {
+        if (this.level == null || this.isRemoved() || this.connections.isEmpty()) {
             return;
         }
+        CONNECTED_ANCHORS_BY_LEVEL.computeIfAbsent(this.level, ignored -> ConcurrentHashMap.newKeySet()).add(this);
         for (SplineConnection conn : this.connections.values()) {
             if (!conn.isPrimary()) {
                 continue;
@@ -99,7 +120,7 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
             int minCz = ((int) Math.floor(box.minZ)) >> 4;
             int maxCz = ((int) Math.floor(box.maxZ)) >> 4;
             ConcurrentHashMap<Long, Set<SplineRailAnchorBlockEntity>> byChunk =
-                    SERVER_SPATIAL_INDEX.computeIfAbsent(this.level, ignored -> new ConcurrentHashMap<>());
+                    SPATIAL_INDEX.computeIfAbsent(this.level, ignored -> new ConcurrentHashMap<>());
             for (int cx = minCx; cx <= maxCx; cx++) {
                 for (int cz = minCz; cz <= maxCz; cz++) {
                     long key = ChunkPos.asLong(cx, cz);
@@ -111,11 +132,20 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
     }
 
     private void unregisterSpatial() {
+        if (this.level != null) {
+            Set<SplineRailAnchorBlockEntity> levelConnected = CONNECTED_ANCHORS_BY_LEVEL.get(this.level);
+            if (levelConnected != null) {
+                levelConnected.remove(this);
+                if (levelConnected.isEmpty()) {
+                    CONNECTED_ANCHORS_BY_LEVEL.remove(this.level, levelConnected);
+                }
+            }
+        }
         if (this.indexedChunks.isEmpty()) {
             return;
         }
-        if (this.level != null && !this.level.isClientSide) {
-            ConcurrentHashMap<Long, Set<SplineRailAnchorBlockEntity>> byChunk = SERVER_SPATIAL_INDEX.get(this.level);
+        if (this.level != null) {
+            ConcurrentHashMap<Long, Set<SplineRailAnchorBlockEntity>> byChunk = SPATIAL_INDEX.get(this.level);
             if (byChunk != null) {
                 for (long key : this.indexedChunks) {
                     Set<SplineRailAnchorBlockEntity> set = byChunk.get(key);
@@ -180,7 +210,7 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
     }
 
     public Map<BlockPos, SplineConnection> getConnections() {
-        return Collections.unmodifiableMap(this.connections);
+        return this.unmodifiableConnections;
     }
 
     @Nullable
@@ -193,7 +223,11 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
     }
 
     public void addConnection(SplineConnection connection) {
-        this.connections.put(connection.endPos().immutable(), connection);
+        BlockPos partnerPos = connection.endPos().immutable();
+        this.connections.put(partnerPos, connection);
+        if (this.level instanceof ServerLevel serverLevel) {
+            SplineRailOrphanSavedData.get(serverLevel).clearPendingDetachPair(this.worldPosition, partnerPos);
+        }
         reindexSpatial();
         markUpdated();
     }
@@ -209,22 +243,35 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
     }
 
     /**
-     * Prunes any connections whose partner chunk is currently loaded on the server but whose
-     * partner anchor is missing or lacks a reciprocal edge back to this anchor. Never force-loads
-     * unloaded chunks.
+     * Prunes any connections whose partner was detached while this chunk was unloaded or whose
+     * currently loaded partner anchor is missing / lacks a reciprocal edge back to this anchor.
+     * Never force-loads unloaded chunks.
      */
     public boolean reconcileLoadedPartners() {
-        if (this.level == null || this.level.isClientSide || this.isRemoved() || this.connections.isEmpty()) {
+        if (this.level == null || this.level.isClientSide || this.isRemoved()) {
             return false;
         }
-        List<BlockPos> orphaned = RailTopology.findOrphanedConnectionTargets(
-                RailTopology.ofLevel(this.level), this.worldPosition, this.connections
-        );
-        if (orphaned.isEmpty()) {
-            return false;
+        boolean removedAny = false;
+        if (this.level instanceof ServerLevel serverLevel) {
+            Set<BlockPos> pending = SplineRailOrphanSavedData.get(serverLevel).consumePendingDetaches(this.worldPosition);
+            for (BlockPos brokenPartner : pending) {
+                if (this.connections.remove(brokenPartner) != null) {
+                    removedAny = true;
+                }
+            }
         }
-        for (BlockPos partnerPos : orphaned) {
-            this.connections.remove(partnerPos);
+        if (!this.connections.isEmpty()) {
+            List<BlockPos> orphaned = RailTopology.findOrphanedConnectionTargets(
+                    RailTopology.ofLevel(this.level), this.worldPosition, this.connections
+            );
+            for (BlockPos partnerPos : orphaned) {
+                if (this.connections.remove(partnerPos) != null) {
+                    removedAny = true;
+                }
+            }
+        }
+        if (!removedAny) {
+            return false;
         }
         reindexSpatial();
         markUpdated();
@@ -233,10 +280,31 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
 
     /**
      * Lazily verifies a single outgoing connection on the server when accessed for traversal.
-     * Returns {@code false} if the partner chunk is loaded and the connection was orphaned and pruned.
+     * Returns {@code false} if the connection was detached via tombstone or orphaned by a loaded partner.
      */
     public boolean verifyOrPruneLoadedPartner(BlockPos partnerPos) {
-        if (this.level == null || this.level.isClientSide || !this.level.isLoaded(partnerPos)) {
+        if (this.level == null || this.level.isClientSide) {
+            return true;
+        }
+        if (this.level instanceof ServerLevel serverLevel) {
+            Set<BlockPos> pending = SplineRailOrphanSavedData.get(serverLevel).consumePendingDetaches(this.worldPosition);
+            if (!pending.isEmpty()) {
+                boolean removedAny = false;
+                for (BlockPos broken : pending) {
+                    if (this.connections.remove(broken) != null) {
+                        removedAny = true;
+                    }
+                }
+                if (removedAny) {
+                    reindexSpatial();
+                    markUpdated();
+                }
+                if (!this.connections.containsKey(partnerPos)) {
+                    return false;
+                }
+            }
+        }
+        if (!this.level.isLoaded(partnerPos)) {
             return true;
         }
         if (this.level.getBlockEntity(partnerPos) instanceof SplineRailAnchorBlockEntity partner
@@ -248,12 +316,18 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
     }
 
     /**
-     * Detaches every connection stored on this anchor and removes the reciprocal entry on each
-     * currently loaded partner anchor without force-loading distant chunks (unloaded partners
-     * reconcile automatically on load or access). Returns the detached connections for refunding.
+     * Detaches every connection stored on this anchor, removes reciprocal entries on loaded
+     * partners, and records tombstones for unloaded partners so they never duplicate refunded rails.
      */
     public List<SplineConnection> detachAllConnections(Level level) {
+        if (level instanceof ServerLevel serverLevel) {
+            Set<BlockPos> pending = SplineRailOrphanSavedData.get(serverLevel).consumePendingDetaches(this.worldPosition);
+            for (BlockPos brokenPartner : pending) {
+                this.connections.remove(brokenPartner);
+            }
+        }
         if (this.connections.isEmpty()) {
+            unregisterSpatial();
             return Collections.emptyList();
         }
         List<SplineConnection> detached = new ArrayList<>(this.connections.values());
@@ -262,9 +336,12 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
         this.meshRevision++;
         for (SplineConnection connection : detached) {
             BlockPos partnerPos = connection.endPos();
-            if (level.isLoaded(partnerPos)
-                    && level.getBlockEntity(partnerPos) instanceof SplineRailAnchorBlockEntity partner) {
-                partner.removeConnectionTo(this.worldPosition);
+            if (level.isLoaded(partnerPos)) {
+                if (level.getBlockEntity(partnerPos) instanceof SplineRailAnchorBlockEntity partner) {
+                    partner.removeConnectionTo(this.worldPosition);
+                }
+            } else if (level instanceof ServerLevel serverLevel) {
+                SplineRailOrphanSavedData.get(serverLevel).recordPendingDetach(partnerPos, this.worldPosition);
             }
         }
         return detached;
@@ -321,26 +398,16 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
         return RailTopology.horizontalRailAxis(this.anchorPose, positive);
     }
 
-    @Nullable
-    public static Direction horizontalRailAxis(RailPose pose, boolean positive) {
-        return RailTopology.horizontalRailAxis(pose, positive);
-    }
-
-    public static boolean isAscendingToward(RailPose pose, Direction horizontalStep) {
-        return RailTopology.isAscendingToward(pose, horizontalStep);
-    }
-
-    public static boolean isRailShapeCollinearWithStep(RailShape shape, Direction step) {
-        return RailTopology.isRailShapeCollinearWithStep(shape, step);
-    }
-
-    public static boolean isRailShapeAscendingToward(RailShape shape, Direction step) {
-        return RailTopology.isRailShapeAscendingToward(shape, step);
+    /**
+     * Returns the precomputed world-space render bounding box for this anchor's 1x1 surface tile.
+     */
+    public AABB getTileRenderBoundingBox() {
+        return this.tileRenderBoundingBox;
     }
 
     /**
      * Computes a combined world bounding box covering this anchor and all primary outgoing spline
-     * curves for {@code BlockEntityRenderer.getRenderBoundingBox}, cached per {@link #meshRevision}.
+     * curves, cached per {@link #meshRevision}.
      */
     public AABB computeRenderBoundingBox() {
         AABB cached = this.cachedRenderBoundingBox;
@@ -398,7 +465,7 @@ public class SplineRailAnchorBlockEntity extends BlockEntity {
         }
         this.detectorComparatorSignal = tag.getInt("detector_comparator");
         this.meshRevision++;
-        if (this.level != null && !this.level.isClientSide) {
+        if (this.level != null) {
             reindexSpatial();
         }
     }

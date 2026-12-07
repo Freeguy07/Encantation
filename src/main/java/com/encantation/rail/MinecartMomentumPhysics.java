@@ -1,10 +1,14 @@
 package com.encantation.rail;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
+import net.minecraft.world.entity.vehicle.AbstractMinecartContainer;
+import net.minecraft.world.entity.vehicle.MinecartChest;
+import net.minecraft.world.entity.vehicle.MinecartHopper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.RecipeType;
@@ -60,16 +64,17 @@ public final class MinecartMomentumPhysics {
     public static final double RAIL_GRAVITY_LAND = 0.025D;
     public static final double RAIL_GRAVITY_WATER = 0.005D;
 
-    // Furnace minecart fuel-tiered top speeds (blocks per tick) and smooth locomotive ramp-up
-    // calibrated under fueled rolling drag (0.997) to ~2s (other), ~4s (coal), and ~8s (lava).
+    // Furnace minecart fuel-tiered top speeds (blocks per tick), uniform 8-minute single-fuel
+    // duration (9,600 ticks), and smooth locomotive ramp-up calibrated under fueled rolling drag
+    // (0.997) to ~2s (other), ~4s (coal), and ~8s (lava).
     public static final double FURNACE_SPEED_LAVA = 32.0D / 20.0D;   // 32 b/s
     public static final double FURNACE_SPEED_COAL = 16.0D / 20.0D;   // 16 b/s
     public static final double FURNACE_SPEED_OTHER = 8.0D / 20.0D;   // 8 b/s
     public static final double FURNACE_ACCEL_BASE = 0.0100D;
     public static final double FURNACE_ACCEL_TIER_SCALE = 0.00163D;
-    public static final int FURNACE_FUEL_TICKS_LAVA = 18000;
-    public static final int FURNACE_FUEL_TICKS_COAL = 3600;
-    public static final int FURNACE_MAX_FUEL_TICKS = 32000;
+    public static final double FUELED_FURNACE_DRAG = 0.997D;
+    public static final int FURNACE_SINGLE_FUEL_TICKS = 8 * 60 * 20; // 9,600 ticks (8 minutes)
+    public static final int FURNACE_MAX_FUEL_TICKS = FURNACE_SINGLE_FUEL_TICKS;
 
     // Default client minecart rolling/riding sound volume multiplier (50% of vanilla).
     public static final double DEFAULT_MINECART_SOUND_VOLUME_MULTIPLIER = 0.50D;
@@ -108,6 +113,27 @@ public final class MinecartMomentumPhysics {
     public static final double FURNACE_COUPLED_CLOSING_THRESHOLD = 0.25D;
     public static final double FURNACE_MASS = 2.0D;
     public static final double REGULAR_CART_MASS = 1.0D;
+
+    // Container minecart weight slowdown, manual rider handbrake, horse-charged jump, and spark thresholds.
+    public static final double CONTAINER_MAX_SLOWDOWN_MULTIPLIER = 2.0D;
+    public static final double RIDER_BRAKE_FACTOR = 0.90D;
+    public static final double RIDER_BRAKE_DECEL = 0.035D;
+    public static final double RIDER_BRAKE_STOP_THRESHOLD = 0.01D;
+
+    public static final double MAX_MINECART_JUMP_HEIGHT = 1.50D;
+    public static final double DEFAULT_MINECART_GRAVITY_LAND = 0.04D;
+    public static final int HORSE_JUMP_SWEET_SPOT_TICKS = 10;
+    public static final int MINECART_JUMP_COOLDOWN_TICKS = 10;
+    public static final int JUMP_DEPART_COOLDOWN_TICKS = 5;
+    public static final double MAX_JUMP_VERTICAL_VELOCITY = solveLaunchVelocityForHeight(
+            MAX_MINECART_JUMP_HEIGHT, DEFAULT_MINECART_GRAVITY_LAND, AIR_DRAG
+    );
+
+    public static final double BRAKE_SPARK_MIN_SPEED = 0.08D;
+    public static final double BRAKE_SPARK_MIN_DECEL = 0.025D;
+    public static final double TURN_SPARK_MIN_SPEED = 0.16D;
+    public static final double LANDING_SPARK_MIN_NORMAL_SPEED = 0.06D;
+    public static final double LANDING_SPARK_MIN_TOTAL_SPEED = 0.14D;
 
     private MinecartMomentumPhysics() {
     }
@@ -150,16 +176,19 @@ public final class MinecartMomentumPhysics {
     }
 
     /**
-     * Pure fuel duration lookup proportional to vanilla's coal (1600 burn time -> 3600 cart ticks).
+     * Pure fuel duration lookup: every valid furnace minecart fuel burns for 8 minutes (9,600 ticks),
+     * and non-fuels return {@code 0}.
      */
     public static int computeFuelTicks(boolean isLava, boolean isCoalOrCharcoal, int burnTime) {
-        if (isLava) {
-            return FURNACE_FUEL_TICKS_LAVA;
-        }
-        if (isCoalOrCharcoal) {
-            return FURNACE_FUEL_TICKS_COAL;
-        }
-        return burnTime > 0 ? Math.max(200, Math.min(FURNACE_MAX_FUEL_TICKS, (int) Math.round(burnTime * 2.25D))) : 0;
+        return (isLava || isCoalOrCharcoal || burnTime > 0) ? FURNACE_SINGLE_FUEL_TICKS : 0;
+    }
+
+    /**
+     * Enforces the single-fuel rule: a furnace minecart accepts a new fuel item if and only if its
+     * current fuel is completely depleted.
+     */
+    public static boolean canAcceptFurnaceFuel(int currentFuelTicks, boolean hasFuelFlag) {
+        return currentFuelTicks <= 0 && !hasFuelFlag;
     }
 
     /**
@@ -259,6 +288,97 @@ public final class MinecartMomentumPhysics {
     }
 
     /**
+     * Applies active manual reverse handbraking when a seated rider holds backward ({@code S})
+     * opposing the minecart's current travel direction ({@code pushDir * currentSpeed < 0}).
+     * Clamps cleanly to {@code 0.0} without reversing sign in the same tick.
+     */
+    public static double applyRiderHandbrake(double currentSpeed, double pushDir) {
+        if (Math.abs(currentSpeed) <= 1.0E-6D || Math.abs(pushDir) <= 1.0E-6D) {
+            return currentSpeed;
+        }
+        if (currentSpeed * pushDir >= 0.0D) {
+            return currentSpeed;
+        }
+        double absSpeed = Math.abs(currentSpeed);
+        if (absSpeed <= RIDER_BRAKE_STOP_THRESHOLD) {
+            return 0.0D;
+        }
+        double nextAbs = Math.max(0.0D, absSpeed * RIDER_BRAKE_FACTOR - RIDER_BRAKE_DECEL);
+        return nextAbs <= RIDER_BRAKE_STOP_THRESHOLD ? 0.0D : Math.copySign(nextAbs, currentSpeed);
+    }
+
+    /**
+     * Returns {@code true} for container minecarts whose item payload increases rolling and braking
+     * slowdown ({@link MinecartChest} and {@link MinecartHopper}).
+     */
+    public static boolean isWeightedContainerCart(@Nullable AbstractMinecart cart) {
+        return cart instanceof MinecartChest || cart instanceof MinecartHopper;
+    }
+
+    /**
+     * Pure unit-testable slot fill-ratio accumulation for one inventory slot.
+     */
+    public static double computeNormalizedSlotFill(int count, int itemMaxStackSize, int containerMaxStackSize) {
+        if (count <= 0 || itemMaxStackSize <= 0 || containerMaxStackSize <= 0) {
+            return 0.0D;
+        }
+        int effectiveMax = Math.min(containerMaxStackSize, itemMaxStackSize);
+        return Mth.clamp((double) count / (double) effectiveMax, 0.0D, 1.0D);
+    }
+
+    /**
+     * Computes normalized item capacity fill ratio in {@code [0.0, 1.0]} for {@link MinecartChest}
+     * and {@link MinecartHopper} without unpacking unopened worldgen loot tables.
+     */
+    public static double computeContainerFillRatio(@Nullable AbstractMinecart cart) {
+        if (!isWeightedContainerCart(cart) || !(cart instanceof AbstractMinecartContainer containerCart)) {
+            return 0.0D;
+        }
+        // Never unpack an unopened mineshaft/worldgen loot-table chest cart prematurely.
+        if (containerCart.getLootTable() != null) {
+            return 0.0D;
+        }
+        int slotCount = containerCart.getContainerSize();
+        if (slotCount <= 0) {
+            return 0.0D;
+        }
+        int containerMax = containerCart.getMaxStackSize();
+        NonNullList<ItemStack> stacks = containerCart.getItemStacks();
+        int limit = Math.min(slotCount, stacks.size());
+        double totalFill = 0.0D;
+        for (int i = 0; i < limit; i++) {
+            ItemStack stack = stacks.get(i);
+            if (!stack.isEmpty()) {
+                totalFill += computeNormalizedSlotFill(stack.getCount(), stack.getMaxStackSize(), containerMax);
+            }
+        }
+        return Mth.clamp(totalFill / (double) slotCount, 0.0D, 1.0D);
+    }
+
+    public static int quantizeFillRatio(double fillRatio) {
+        return Mth.clamp((int) Math.round(Mth.clamp(fillRatio, 0.0D, 1.0D) * 255.0D), 0, 255);
+    }
+
+    public static double dequantizeFillRatio(int fillByte) {
+        return Mth.clamp(fillByte, 0, 255) / 255.0D;
+    }
+
+    /**
+     * Scales a per-tick retention/drag factor {@code baseDrag} in {@code (0, 1]} by normalized
+     * container fill ratio {@code fillRatio} in {@code [0, 1]} so damping rate increases linearly
+     * from {@code 1x} when empty to {@code 2x} at full item capacity ({@code baseDrag^(1 + fillRatio)}).
+     */
+    public static double scaleDragByFillRatio(double baseDrag, double fillRatio) {
+        double clampedBase = Mth.clamp(baseDrag, 0.0D, 1.0D);
+        double clampedFill = Mth.clamp(fillRatio, 0.0D, 1.0D);
+        if (clampedFill <= 1.0E-6D || clampedBase <= 0.0D || clampedBase >= 1.0D) {
+            return clampedBase;
+        }
+        double exponent = 1.0D + (CONTAINER_MAX_SLOWDOWN_MULTIPLIER - 1.0D) * clampedFill;
+        return Math.pow(clampedBase, exponent);
+    }
+
+    /**
      * Returns {@code true} when {@code cart} is an actively fueled furnace minecart whose engine
      * drives its wheels with low rolling resistance rather than unpowered empty-cart braking drag.
      */
@@ -267,15 +387,112 @@ public final class MinecartMomentumPhysics {
     }
 
     /**
-     * Computes per-tick rail rolling drag: occupied carts and actively fueled furnace carts use
-     * low rolling resistance ({@code 0.997}); unpowered empty carts use {@code 0.96}.
+     * Computes per-tick rail rolling drag: regular minecarts always use uniform {@link #EMPTY_DRAG}
+     * ({@code 0.96}) whether empty or occupied so physics is identical with or without a rider;
+     * actively fueled furnace locomotives use {@link #FUELED_FURNACE_DRAG} ({@code 0.997}) while
+     * their engine is driving the wheels.
      */
     public static double railDragFor(boolean isOccupied, boolean isFueledFurnace, boolean inWater) {
-        double drag = (isOccupied || isFueledFurnace) ? OCCUPIED_DRAG : EMPTY_DRAG;
+        return railDragFor(isOccupied, isFueledFurnace, inWater, 0.0D);
+    }
+
+    /**
+     * Computes per-tick rail rolling drag including container minecart payload weight slowdown
+     * (up to {@code 2x} damping rate at 100% item capacity). Occupancy does not alter rolling
+     * drag so ridden and empty minecarts behave identically.
+     */
+    public static double railDragFor(
+            boolean isOccupied,
+            boolean isFueledFurnace,
+            boolean inWater,
+            double containerFillRatio
+    ) {
+        double baseDrag = isFueledFurnace ? FUELED_FURNACE_DRAG : EMPTY_DRAG;
+        double drag = scaleDragByFillRatio(baseDrag, containerFillRatio);
         if (inWater) {
             drag *= WATER_DRAG;
         }
         return drag;
+    }
+
+    /**
+     * Vanilla horse jump-meter charge curve ({@code LocalPlayer.aiStep}):
+     * ramps linearly {@code 0.1 -> 0.9} across ticks {@code 1..9}, peaks at {@code 1.0} on tick {@code 10},
+     * and settles smoothly toward {@code 0.8} if over-held past tick {@code 10}.
+     */
+    public static float computeHorseJumpScale(int chargeTicks) {
+        if (chargeTicks <= 0) {
+            return 0.0F;
+        }
+        if (chargeTicks < HORSE_JUMP_SWEET_SPOT_TICKS) {
+            return chargeTicks * 0.1F;
+        }
+        return 0.8F + 2.0F / (float) (chargeTicks - 9) * 0.1F;
+    }
+
+    /**
+     * Simulates the exact discrete-tick vertical apex height reached by {@code MinecartEngine.stepAirborne}
+     * starting from vertical launch speed {@code initialVy} under per-tick {@code gravity} and {@code airDrag}.
+     */
+    public static double simulateDiscreteJumpApex(double initialVy, double gravity, double airDrag) {
+        if (initialVy <= gravity || gravity <= 0.0D) {
+            return 0.0D;
+        }
+        double y = 0.0D;
+        double vy = initialVy;
+        for (int tick = 0; tick < 256; tick++) {
+            double stepVy = vy - gravity;
+            if (stepVy <= 0.0D) {
+                break;
+            }
+            y += stepVy;
+            vy = stepVy * airDrag;
+        }
+        return y;
+    }
+
+    /**
+     * Solves for the exact initial launch velocity {@code v0} whose discrete {@code stepAirborne}
+     * trajectory peaks at {@code targetHeight} blocks (reaching {@code 1.50} blocks at full charge).
+     */
+    public static double solveLaunchVelocityForHeight(double targetHeight, double gravity, double airDrag) {
+        if (targetHeight <= 0.0D || gravity <= 0.0D) {
+            return 0.0D;
+        }
+        double lo = gravity;
+        double hi = Math.max(1.0D, Math.sqrt(2.0D * gravity * targetHeight) * 3.0D + gravity * 2.0D);
+        while (simulateDiscreteJumpApex(hi, gravity, airDrag) < targetHeight && hi < 16.0D) {
+            hi *= 2.0D;
+        }
+        for (int i = 0; i < 56; i++) {
+            double mid = 0.5D * (lo + hi);
+            if (simulateDiscreteJumpApex(mid, gravity, airDrag) < targetHeight) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        return 0.5D * (lo + hi);
+    }
+
+    /**
+     * Maps a normalized horse jump charge {@code jumpScale} in {@code (0, 1]} to an upward/normal
+     * launch velocity calibrated so {@code jumpScale == 1.0} peaks at {@link #MAX_MINECART_JUMP_HEIGHT}
+     * ({@code 1.50} blocks on land) and partial charges scale jump height proportionally.
+     */
+    public static double computeMinecartJumpVelocity(float jumpScale) {
+        if (jumpScale <= 0.0F) {
+            return 0.0D;
+        }
+        double clampedScale = Mth.clamp(jumpScale, 0.0F, 1.0F);
+        if (clampedScale >= 0.999D) {
+            return MAX_JUMP_VERTICAL_VELOCITY;
+        }
+        return solveLaunchVelocityForHeight(
+                MAX_MINECART_JUMP_HEIGHT * clampedScale,
+                DEFAULT_MINECART_GRAVITY_LAND,
+                AIR_DRAG
+        );
     }
 
     /**
@@ -451,7 +668,7 @@ public final class MinecartMomentumPhysics {
         double bestDistSq = Double.MAX_VALUE;
         for (int i = 0; i <= samples; i++) {
             double d = (len * i) / samples;
-            double dSq = curve.evaluateAtDistance(d).position().distanceToSqr(worldPos);
+            double dSq = curve.distanceToSqrAtDistance(d, worldPos);
             if (dSq < bestDistSq) {
                 bestDistSq = dSq;
                 bestDist = d;
@@ -464,21 +681,21 @@ public final class MinecartMomentumPhysics {
         double phi = 0.6180339887498949D;
         double x1 = hi - phi * (hi - lo);
         double x2 = lo + phi * (hi - lo);
-        double f1 = curve.evaluateAtDistance(x1).position().distanceToSqr(worldPos);
-        double f2 = curve.evaluateAtDistance(x2).position().distanceToSqr(worldPos);
+        double f1 = curve.distanceToSqrAtDistance(x1, worldPos);
+        double f2 = curve.distanceToSqrAtDistance(x2, worldPos);
         for (int iter = 0; iter < 8; iter++) {
             if (f1 < f2) {
                 hi = x2;
                 x2 = x1;
                 f2 = f1;
                 x1 = hi - phi * (hi - lo);
-                f1 = curve.evaluateAtDistance(x1).position().distanceToSqr(worldPos);
+                f1 = curve.distanceToSqrAtDistance(x1, worldPos);
             } else {
                 lo = x1;
                 x1 = x2;
                 f1 = f2;
                 x2 = lo + phi * (hi - lo);
-                f2 = curve.evaluateAtDistance(x2).position().distanceToSqr(worldPos);
+                f2 = curve.distanceToSqrAtDistance(x2, worldPos);
             }
         }
 
@@ -505,6 +722,76 @@ public final class MinecartMomentumPhysics {
                 (normUp.y - 1.0D) * CART_HALF_HEIGHT,
                 normUp.z * CART_HALF_HEIGHT
         );
+    }
+
+    /**
+     * Computes the resting arc-length parameter {@code s} in {@code [0, arcLength]} when a cart is
+     * stopped by a solid bumper block directly ahead of a flat or descending rail exit, keeping the
+     * cart's hitbox flush against the block face rather than protruding halfway into the block.
+     */
+    public static double computeBumperStopDistance(
+            double arcLength,
+            boolean forwardExit,
+            double rawBoundaryProjection,
+            double cartHalfWidth,
+            double slopeHorizontalFactor
+    ) {
+        if (arcLength <= 1.0E-6D) {
+            return 0.0D;
+        }
+        double clampedProj = Mth.clamp(rawBoundaryProjection, 0.0D, 0.5D);
+        double distToFace = 0.5D - clampedProj;
+        double horizBackoff = Math.max(0.05D, cartHalfWidth - distToFace);
+        double arcBackoff = horizBackoff / Math.max(0.5D, slopeHorizontalFactor);
+        double cappedBackoff = Math.min(arcBackoff, arcLength * 0.5D);
+        return forwardExit
+                ? Mth.clamp(arcLength - cappedBackoff, 0.0D, arcLength)
+                : Mth.clamp(cappedBackoff, 0.0D, arcLength);
+    }
+
+    /**
+     * Computes a guaranteed collision-free entity origin inside the {@code 1x1x1} rail/anchor block
+     * cell {@code cellPos} ({@code 0.98 x 0.70} minecart AABB fits strictly inside {@code (0, 1)^3}
+     * without touching any of the 26 surrounding neighbor blocks). Used as a pre-impact sweep origin
+     * when the track endpoint itself already penetrates an adjacent solid block.
+     */
+    public static Vec3 computeSafeCellInteriorOrigin(BlockPos cellPos, Vec3 exitUp, double cartHeight) {
+        double safeHeight = Mth.clamp(cartHeight, 0.1D, 0.98D);
+        double localY;
+        if (exitUp.y >= 0.25D) {
+            localY = Math.min(RailPose.SURFACE_OFFSET, 0.99D - safeHeight);
+        } else if (exitUp.y <= -0.25D) {
+            localY = Math.max(0.01D, 1.0D - RailPose.SURFACE_OFFSET - safeHeight);
+        } else {
+            localY = Math.max(0.01D, (1.0D - safeHeight) * 0.5D);
+        }
+        return new Vec3(cellPos.getX() + 0.5D, cellPos.getY() + localY, cellPos.getZ() + 0.5D);
+    }
+
+    /**
+     * Zeroes any axis of {@code vectorToClamp} directed along {@code requestedStep} where actual
+     * post-collision displacement was blocked to less than 25% of {@code requestedStep}.
+     */
+    public static Vec3 clampBlockedVelocityAxes(Vec3 requestedStep, Vec3 actualStep, Vec3 vectorToClamp) {
+        double x = vectorToClamp.x;
+        double y = vectorToClamp.y;
+        double z = vectorToClamp.z;
+        if (Math.abs(requestedStep.x) > 1.0E-4D
+                && requestedStep.x * x > 0.0D
+                && Math.abs(actualStep.x) < Math.abs(requestedStep.x) * 0.25D) {
+            x = 0.0D;
+        }
+        if (Math.abs(requestedStep.y) > 1.0E-4D
+                && requestedStep.y * y > 0.0D
+                && Math.abs(actualStep.y) < Math.abs(requestedStep.y) * 0.25D) {
+            y = 0.0D;
+        }
+        if (Math.abs(requestedStep.z) > 1.0E-4D
+                && requestedStep.z * z > 0.0D
+                && Math.abs(actualStep.z) < Math.abs(requestedStep.z) * 0.25D) {
+            z = 0.0D;
+        }
+        return new Vec3(x, y, z);
     }
 
     /**
@@ -634,18 +921,25 @@ public final class MinecartMomentumPhysics {
     }
 
     public static double computeGroundSkidDrag(Level level, AbstractMinecart cart) {
+        return computeGroundSkidDrag(level, cart, 0.0D);
+    }
+
+    public static double computeGroundSkidDrag(Level level, AbstractMinecart cart, double containerFillRatio) {
+        double baseDrag;
         if (cart.isInWater()) {
-            return WATER_GROUND_DRAG;
+            baseDrag = WATER_GROUND_DRAG;
+        } else {
+            BlockPos below = BlockPos.containing(cart.getX(), cart.getY() - 0.1D, cart.getZ());
+            BlockState state = level.getBlockState(below);
+            if (state.is(BlockTags.ICE)) {
+                baseDrag = ICE_SKID_DRAG;
+            } else if (state.is(Blocks.SOUL_SAND) || state.is(Blocks.HONEY_BLOCK) || state.is(Blocks.SLIME_BLOCK)) {
+                baseDrag = STICKY_SKID_DRAG;
+            } else {
+                baseDrag = GROUND_SKID_DRAG;
+            }
         }
-        BlockPos below = BlockPos.containing(cart.getX(), cart.getY() - 0.1D, cart.getZ());
-        BlockState state = level.getBlockState(below);
-        if (state.is(BlockTags.ICE)) {
-            return ICE_SKID_DRAG;
-        }
-        if (state.is(Blocks.SOUL_SAND) || state.is(Blocks.HONEY_BLOCK) || state.is(Blocks.SLIME_BLOCK)) {
-            return STICKY_SKID_DRAG;
-        }
-        return GROUND_SKID_DRAG;
+        return scaleDragByFillRatio(baseDrag, containerFillRatio);
     }
 
     /**
@@ -713,13 +1007,13 @@ public final class MinecartMomentumPhysics {
         if (!(state.getBlock() instanceof SplineRailAnchorBlock)) {
             return false;
         }
-        if (airborneVel == null) {
-            return true;
-        }
         if (!(level.getBlockEntity(candidatePos) instanceof SplineRailAnchorBlockEntity be)) {
             return false;
         }
         RailPose pose = be.getAnchorPose();
+        if (airborneVel == null) {
+            return pose.up().y > 0.25D && Math.abs(cartPos.y - pose.position().y) <= 0.65D;
+        }
         Vec3 cartVisualCenter = cartPos.add(0.0D, CART_HALF_HEIGHT, 0.0D);
         Vec3 anchorVisualCenter = pose.position().add(pose.up().scale(CART_HALF_HEIGHT));
         if (cartPos.distanceToSqr(pose.position()) > MID_SPAN_CATCH_RADIUS * MID_SPAN_CATCH_RADIUS

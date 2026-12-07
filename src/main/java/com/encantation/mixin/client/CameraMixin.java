@@ -145,10 +145,16 @@ public abstract class CameraMixin {
                 && focusedEntity instanceof LocalPlayer localPlayer) {
             float deltaRad = SplineCameraMath.wrapRadians(currentMcYawRad - this.encantation$lastAppliedMcYawRad);
             float deltaDeg = (float) Math.toDegrees(deltaRad);
-            if (Math.abs(deltaDeg) > 1.0E-5F) {
+            if (Math.abs(deltaDeg) > 1.0E-6F) {
                 localPlayer.setYRot(localPlayer.getYRot() + deltaDeg);
                 localPlayer.yRotO += deltaDeg;
+                localPlayer.yHeadRot += deltaDeg;
+                localPlayer.yHeadRotO += deltaDeg;
+                localPlayer.yBodyRot += deltaDeg;
+                localPlayer.yBodyRotO += deltaDeg;
+                this.encantation$lastAppliedMcYawRad = currentMcYawRad;
             }
+        } else {
             this.encantation$lastAppliedMcYawRad = currentMcYawRad;
         }
         this.encantation$lastTiltRot.set(currentTilt);

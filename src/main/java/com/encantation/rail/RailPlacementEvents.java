@@ -307,9 +307,13 @@ public final class RailPlacementEvents {
         if (!level.isLoaded(selection.startPos()) || !level.isLoaded(clickedPos)) {
             return;
         }
-        // Basic reach guard against spoofed far packets (allow up to maxSplineLength + 16 blocks from player)
-        int maxReach = EncantationConfig.getSplineRailMaxLength(false) + 16;
-        if (player.blockPosition().distSqr(clickedPos) > (double) maxReach * maxReach) {
+        // Validate clickedPos against actual player block-interaction range (honoring hoe extra reach)
+        // and bound startPos within maxSplineLength + reach so spoofed packets cannot place remotely.
+        if (!player.canInteractWithBlock(clickedPos, 4.0D)) {
+            return;
+        }
+        int maxSpanReach = EncantationConfig.getSplineRailMaxLength(false) + 16;
+        if (selection.startPos().distSqr(clickedPos) > (double) maxSpanReach * maxSpanReach) {
             return;
         }
 
@@ -343,7 +347,7 @@ public final class RailPlacementEvents {
         if (result.straightVanillaGround()) {
             List<BlockPos> vanillaPositions = RailPlacementSolver.resolveStraightGroundVanillaPositions(level, player, result);
             Direction step = RailPlacementSolver.detectStraightGroundDirection(
-                    result.startPos(), Direction.DOWN, result.resolvedStartPose(),
+                    result.startPos(), result.startAttachedFace(), result.resolvedStartPose(),
                     result.endPos(), result.endAttachedFace(), result.resolvedEndPose()
             );
             if (!vanillaPositions.isEmpty() && step != null) {
@@ -371,7 +375,9 @@ public final class RailPlacementEvents {
             return;
         }
 
-        SplineRailAnchorBlockEntity startBe = placeOrGetAnchor(level, result.startPos(), Direction.DOWN, result.resolvedStartPose(), RailKind.NORMAL);
+        SplineRailAnchorBlockEntity startBe = placeOrGetAnchor(
+                level, result.startPos(), result.startAttachedFace(), result.resolvedStartPose(), RailKind.NORMAL
+        );
         SplineRailAnchorBlockEntity endBe = placeOrGetAnchor(level, result.endPos(), result.endAttachedFace(), result.resolvedEndPose(), RailKind.NORMAL);
         if (startBe == null || endBe == null) {
             refundNormalRails(player, result.requiredRails());

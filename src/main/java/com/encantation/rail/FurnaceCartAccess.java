@@ -11,7 +11,13 @@ public interface FurnaceCartAccess {
 
     double encantation$getPushX();
 
+    double encantation$getPushY();
+
     double encantation$getPushZ();
 
-    void encantation$setPushDir(double x, double z);
+    void encantation$setPushDir(double x, double y, double z);
+
+    default void encantation$setPushDir(double x, double z) {
+        encantation$setPushDir(x, 0.0D, z);
+    }
 }

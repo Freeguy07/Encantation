@@ -9,6 +9,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
@@ -24,7 +25,6 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
-import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.storage.loot.LootParams;
@@ -167,31 +167,6 @@ public class SplineRailAnchorBlock extends Block implements EntityBlock, SimpleW
         }
     }
 
-    public static boolean isCollinearFloorAnchor(Level level, BlockPos pos, Direction horizontalStep) {
-        return RailTopology.isCollinearFloorAnchor(RailTopology.ofLevel(level), pos, horizontalStep);
-    }
-
-    public static boolean findSignalAlongStrip(
-            Level level,
-            BlockPos pos,
-            BlockState state,
-            Direction step,
-            RailKind expectedKind,
-            int depth
-    ) {
-        return RailTopology.findSignalAlongStrip(
-                RailTopology.ofLevel(level), pos, state.getValue(ATTACHED_FACE), step, expectedKind, depth
-        );
-    }
-
-    public static boolean isRailShapeCollinearWithStep(RailShape shape, Direction step) {
-        return RailTopology.isRailShapeCollinearWithStep(shape, step);
-    }
-
-    public static boolean isRailShapeAscendingToward(RailShape shape, Direction step) {
-        return RailTopology.isRailShapeAscendingToward(shape, step);
-    }
-
     @Override
     protected boolean isSignalSource(BlockState state) {
         return state.getValue(RAIL_KIND) == RailKind.DETECTOR;
@@ -253,7 +228,9 @@ public class SplineRailAnchorBlock extends Block implements EntityBlock, SimpleW
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
         if (!state.is(newState.getBlock())) {
             if (!level.isClientSide && level.getBlockEntity(pos) instanceof SplineRailAnchorBlockEntity be) {
-                boolean dropItems = !movedByPiston && !be.isDropsSuppressed();
+                boolean dropItems = !movedByPiston
+                        && !be.isDropsSuppressed()
+                        && level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS);
                 if (dropItems) {
                     dropRails(level, pos, state.getValue(RAIL_KIND).item(), 1);
                 }

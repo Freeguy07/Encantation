@@ -14,6 +14,8 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -49,8 +51,51 @@ public final class MinecartEngineState {
         }
     }
 
+    public record PendingClientSync(
+            Mode mode,
+            int seq,
+            boolean snap,
+            boolean vanillaFallbackReset,
+            TrackSegment.Kind trackKind,
+            BlockPos startPos,
+            BlockPos endPos,
+            double distance,
+            double speed,
+            Vec3 pos,
+            Vec3 vel,
+            boolean hasExitUp,
+            Vec3 exitUp,
+            int containerFillByte,
+            boolean activelyBraking
+    ) {
+    }
+
+    private record ExitedSegmentRecord(
+            TrackSegment.Kind kind,
+            BlockPos startPos,
+            BlockPos endPos,
+            double arcLength,
+            boolean exitedForward,
+            boolean nextEnteredForward
+    ) {
+        boolean matches(TrackSegment.Kind kind, BlockPos startPos, BlockPos endPos) {
+            return this.kind == kind && this.startPos.equals(startPos) && this.endPos.equals(endPos);
+        }
+    }
+
+    private record ForwardTrackMatch(double signedDistanceError, boolean serverMovingSameDirection, double mappedServerSpeed) {
+    }
+
+    record HistoryLagMatch(double signedDistanceError, double mappedServerSpeed) {
+    }
+
     static final double HARD_SNAP_DISTANCE_ERROR = 2.5D;
     static final double AIRBORNE_HARD_SNAP_ERROR = 3.0D;
+    private static final int MAX_RECENT_EXITED_SEGMENTS = 12;
+    private static final int MAX_FORWARD_PROBE_HOPS = 8;
+    private static final int MAX_PENDING_CLIENT_SYNCS = 8;
+    private static final double SPEED_SNAP_DIFF_THRESHOLD = 0.08D;
+    private static final double SPEED_BLEND_ALPHA = 0.35D;
     private static final double DEADBAND_BASE = 0.14D;
     private static final double DEADBAND_SPEED_FACTOR = 1.15D;
     private static final double DEADBAND_BLEED_RATE = 0.05D;
@@ -97,16 +142,11 @@ public final class MinecartEngineState {
     private int cachedStartRevision = Integer.MIN_VALUE;
     private int cachedEndRevision = Integer.MIN_VALUE;
 
-    // Immediately exited segment remembered on client so delayed server packets never rewind seams.
-    @Nullable
-    private TrackSegment.Kind prevSegKind;
-    @Nullable
-    private BlockPos prevSegStartPos;
-    @Nullable
-    private BlockPos prevSegEndPos;
-    private double prevSegArcLength;
-    private boolean prevSegExitedForward;
-    private boolean currSegEnteredForward = true;
+    // Recent exited segments remembered on client (newest first) so delayed server packets never rewind seams.
+    private final Deque<ExitedSegmentRecord> recentExitedSegments = new ArrayDeque<>(MAX_RECENT_EXITED_SEGMENTS);
+
+    // Incoming client sync payloads buffered until the start of the next 20Hz client tick.
+    private final Deque<PendingClientSync> pendingClientSyncs = new ArrayDeque<>(4);
 
     // Client-side deadband reconciliation residuals.
     private double clientDistanceError;
@@ -131,6 +171,13 @@ public final class MinecartEngineState {
     // Unified per-block capture/reentry/derail cooldowns (in ticks) & stall tracking.
     private final Map<BlockPos, Integer> blockCooldowns = new HashMap<>(4);
     private int stallTicks;
+
+    // Synced container fill level (0..255), queued horse-charged jump, jump cooldown, and braking/spark state.
+    private int containerFillByte;
+    private float pendingJumpScale;
+    private int jumpCooldownTicks;
+    private boolean activelyBraking;
+    private long lastClientLandingSparkGameTime = Long.MIN_VALUE;
 
     // Transient per-game-tick guards for front-to-back train stepping and client projection.
     private long lastEngineTickGameTime = Long.MIN_VALUE;
@@ -287,7 +334,68 @@ public final class MinecartEngineState {
         this.stallTicks = Math.max(0, stallTicks);
     }
 
+    public int containerFillByte() {
+        return this.containerFillByte;
+    }
+
+    public boolean setContainerFillByte(int fillByte) {
+        int clamped = Mth.clamp(fillByte, 0, 255);
+        if (this.containerFillByte == clamped) {
+            return false;
+        }
+        this.containerFillByte = clamped;
+        return true;
+    }
+
+    public double containerFillRatio() {
+        return MinecartMomentumPhysics.dequantizeFillRatio(this.containerFillByte);
+    }
+
+    public int jumpCooldownTicks() {
+        return this.jumpCooldownTicks;
+    }
+
+    public void setJumpCooldownTicks(int ticks) {
+        this.jumpCooldownTicks = Math.max(0, ticks);
+    }
+
+    public void queuePendingJump(float jumpScale) {
+        if (Float.isFinite(jumpScale) && jumpScale > 0.0F) {
+            this.pendingJumpScale = Mth.clamp(jumpScale, 0.0F, 1.0F);
+        }
+    }
+
+    public float consumePendingJump() {
+        float queued = this.pendingJumpScale;
+        this.pendingJumpScale = 0.0F;
+        return queued;
+    }
+
+    public void clearPendingJump() {
+        this.pendingJumpScale = 0.0F;
+    }
+
+    public boolean isActivelyBraking() {
+        return this.activelyBraking;
+    }
+
+    public void setActivelyBraking(boolean activelyBraking) {
+        this.activelyBraking = activelyBraking;
+    }
+
+    public boolean tryMarkClientLandingSparks(long gameTime) {
+        if (this.lastClientLandingSparkGameTime != Long.MIN_VALUE
+                && Math.abs(gameTime - this.lastClientLandingSparkGameTime) < 3L) {
+            return false;
+        }
+        this.lastClientLandingSparkGameTime = gameTime;
+        return true;
+    }
+
     public void tickCooldowns() {
+        if (this.jumpCooldownTicks > 0) {
+            this.jumpCooldownTicks--;
+        }
         if (this.blockCooldowns.isEmpty()) {
             return;
         }
@@ -348,6 +456,13 @@ public final class MinecartEngineState {
             invalidateSegmentCache();
             return null;
         }
+        if (this.trackKind == TrackSegment.Kind.SPLINE_CURVE
+                && this.endPos != null
+                && !level.isClientSide
+                && !startBe.verifyOrPruneLoadedPartner(this.endPos)) {
+            invalidateSegmentCache();
+            return null;
+        }
         int startRev = startBe.getMeshRevision();
         int endRev = Integer.MIN_VALUE;
         if (this.trackKind == TrackSegment.Kind.STRAIGHT_LINK && this.endPos != null && !this.startPos.equals(this.endPos)) {
@@ -377,6 +492,34 @@ public final class MinecartEngineState {
         this.cachedStartRevision = startRev;
         this.cachedEndRevision = endRev;
         return resolved;
+    }
+
+    /**
+     * Returns {@code true} when {@link #resolveTrackSegment} cannot resolve solely because a
+     * required chunk is currently unloaded (as opposed to the rail block being broken).
+     */
+    public boolean isWaitingForUnloadedTrackChunk(@Nullable Level level) {
+        if (this.mode != Mode.ON_TRACK || level == null) {
+            return false;
+        }
+        if (this.startPos != null && !level.isLoaded(this.startPos)) {
+            return true;
+        }
+        return this.trackKind == TrackSegment.Kind.STRAIGHT_LINK
+                && this.endPos != null
+                && !this.endPos.equals(this.startPos)
+                && !level.isLoaded(this.endPos);
+    }
+
+    /**
+     * Freezes interpolation state in place for one tick while waiting on an unloaded chunk,
+     * preserving {@link #trackSpeed()} so the cart resumes cleanly once the chunk loads.
+     */
+    public void holdForUnloadedChunk() {
+        this.prevDistance = this.distance;
+        this.prevTickCrossedSeam = false;
+        clearPreviousSegment();
+        this.prevOrientation.set(this.currOrientation);
     }
 
     public void invalidateSegmentCache() {
@@ -471,12 +614,19 @@ public final class MinecartEngineState {
             boolean nextEnteredForward
     ) {
         clearExitTiltBlend();
-        this.prevSegKind = this.trackKind;
-        this.prevSegStartPos = this.startPos;
-        this.prevSegEndPos = this.endPos;
-        this.prevSegArcLength = prevArcLength;
-        this.prevSegExitedForward = prevExitedForward;
-        this.currSegEnteredForward = nextEnteredForward;
+        if (this.startPos != null && this.endPos != null) {
+            this.recentExitedSegments.addFirst(new ExitedSegmentRecord(
+                    this.trackKind,
+                    this.startPos,
+                    this.endPos,
+                    prevArcLength,
+                    prevExitedForward,
+                    nextEnteredForward
+            ));
+            while (this.recentExitedSegments.size() > MAX_RECENT_EXITED_SEGMENTS) {
+                this.recentExitedSegments.removeLast();
+            }
+        }
 
         this.stateSeq++;
         this.trackKind = nextSeg.kind();
@@ -484,7 +634,9 @@ public final class MinecartEngineState {
         this.endPos = nextSeg.endPos();
         invalidateSegmentCache();
         this.prevTickCrossedSeam = true;
-        this.clientDistanceError = 0.0D;
+        if (prevExitedForward != nextEnteredForward) {
+            this.clientDistanceError = -this.clientDistanceError;
+        }
         this.flipVisualForward = nextFlip;
     }
 
@@ -515,6 +667,8 @@ public final class MinecartEngineState {
         this.clientPosError = Vec3.ZERO;
         this.syncTickCounter = 0;
         this.stallTicks = 0;
+        this.pendingJumpScale = 0.0F;
+        this.activelyBraking = false;
         updateLastHorizDir(exitVel, 1.0D);
 
         if (!this.orientationInitialized) {
@@ -548,6 +702,8 @@ public final class MinecartEngineState {
         this.clientPosError = Vec3.ZERO;
         this.syncTickCounter = 0;
         this.stallTicks = 0;
+        this.pendingJumpScale = 0.0F;
+        this.activelyBraking = false;
         updateLastHorizDir(vel, 1.0D);
 
         Quaternionf target = MinecartMomentumPhysics.computeUprightOrientation(
@@ -606,6 +762,71 @@ public final class MinecartEngineState {
         this.orientationInitialized = false;
         this.flipVisualForward = false;
         this.stallTicks = 0;
+        this.pendingJumpScale = 0.0F;
+        this.activelyBraking = false;
+    }
+
+    public void enqueueClientSync(PendingClientSync sync) {
+        if (sync.vanillaFallbackReset()) {
+            this.pendingClientSyncs.clear();
+            this.pendingClientSyncs.addLast(sync);
+            return;
+        }
+        while (this.pendingClientSyncs.size() >= MAX_PENDING_CLIENT_SYNCS) {
+            this.pendingClientSyncs.removeFirst();
+        }
+        this.pendingClientSyncs.addLast(sync);
+    }
+
+    public boolean hasPendingClientSync() {
+        return !this.pendingClientSyncs.isEmpty();
+    }
+
+    /**
+     * Drains all buffered server sync packets at the start of a 20Hz client tick (right after
+     * {@code setOldPosAndRot()} and right before {@code MinecartEngine.tickClient}), preventing
+     * mid-tick packet arrivals from mutating interpolation state between render frames.
+     *
+     * @return {@code true} if the final applied packet was a {@code vanillaFallbackReset} so the
+     *         caller should let vanilla handle this tick.
+     */
+    public boolean flushPendingClientSync(@Nullable AbstractMinecart cart, @Nullable Level level) {
+        if (this.pendingClientSyncs.isEmpty()) {
+            return false;
+        }
+        boolean appliedVanillaReset = false;
+        while (!this.pendingClientSyncs.isEmpty()) {
+            PendingClientSync sync = this.pendingClientSyncs.pollFirst();
+            if (sync.vanillaFallbackReset()) {
+                resetToVanilla();
+                if (cart != null) {
+                    cart.setPos(sync.pos().x, sync.pos().y, sync.pos().z);
+                    cart.setDeltaMovement(sync.vel());
+                }
+                appliedVanillaReset = true;
+                continue;
+            }
+            appliedVanillaReset = false;
+            applyClientSync(
+                    cart,
+                    level,
+                    sync.mode(),
+                    sync.seq(),
+                    sync.snap(),
+                    sync.trackKind(),
+                    sync.startPos(),
+                    sync.endPos(),
+                    sync.distance(),
+                    sync.speed(),
+                    sync.pos(),
+                    sync.vel(),
+                    sync.hasExitUp(),
+                    sync.exitUp(),
+                    sync.containerFillByte(),
+                    sync.activelyBraking()
+            );
+        }
+        return appliedVanillaReset;
     }
 
     /**
@@ -613,7 +834,7 @@ public final class MinecartEngineState {
      */
     public void applyClientSync(
             @Nullable AbstractMinecart cart,
-            Level level,
+            @Nullable Level level,
             Mode serverMode,
             int serverSeq,
             boolean snap,
@@ -625,38 +846,38 @@ public final class MinecartEngineState {
             Vec3 serverPos,
             Vec3 serverVel,
             boolean hasExitUp,
-            Vec3 exitUp
+            Vec3 exitUp,
+            int serverContainerFillByte,
+            boolean serverActivelyBraking
     ) {
         this.engineInitialized = true;
+        this.containerFillByte = Mth.clamp(serverContainerFillByte, 0, 255);
+        this.activelyBraking = serverActivelyBraking;
 
         // Ignore slightly stale packets when client prediction is ahead on a sequence-numbered seam.
         if (!snap && serverSeq > 0 && serverSeq < this.stateSeq) {
-            if (this.mode == Mode.ON_TRACK && serverMode == Mode.ON_TRACK
-                    && this.prevSegKind == serverTrackKind
-                    && serverStartPos.equals(this.prevSegStartPos)
-                    && serverEndPos.equals(this.prevSegEndPos)) {
+            double absSpeed = Math.max(Math.abs(serverSpeed), Math.abs(this.trackSpeed));
+            double hardSnapDist = Math.max(HARD_SNAP_DISTANCE_ERROR, absSpeed * 8.0D);
+            if (this.mode == Mode.ON_TRACK && serverMode == Mode.ON_TRACK && !this.recentExitedSegments.isEmpty()) {
                 TrackSegment currSeg = resolveTrackSegment(level, cart);
                 if (currSeg != null) {
-                    double lagErr = computeCrossSeamLagError(
-                            this.prevSegArcLength,
-                            this.prevSegExitedForward,
-                            serverDistance,
+                    HistoryLagMatch lagMatch = computeHistoryLagError(
                             currSeg.arcLength(),
-                            this.currSegEnteredForward,
-                            this.distance
+                            serverTrackKind,
+                            serverStartPos,
+                            serverEndPos,
+                            serverDistance,
+                            serverSpeed
                     );
-                    double absSpeed = Math.max(Math.abs(serverSpeed), Math.abs(this.trackSpeed));
-                    double hardSnapDist = Math.max(HARD_SNAP_DISTANCE_ERROR, absSpeed * 6.0D);
-                    if (Math.abs(lagErr) <= hardSnapDist) {
-                        this.clientDistanceError = lagErr;
-                        if (Math.abs(this.trackSpeed) > 1.0E-4D) {
-                            this.trackSpeed = Math.copySign(Math.abs(serverSpeed), this.trackSpeed);
-                        }
+                    if (lagMatch != null && Math.abs(lagMatch.signedDistanceError()) <= hardSnapDist) {
+                        this.clientDistanceError = lagMatch.signedDistanceError();
+                        reconcileTrackSpeed(lagMatch.mappedServerSpeed(), lagMatch.signedDistanceError());
                         return;
                     }
                 }
             }
-            if (this.stateSeq - serverSeq <= 4) {
+            int maxStaleSeq = Math.min(16, Math.max(6, (int) Math.ceil(absSpeed * 8.0D) + 2));
+            if (this.stateSeq - serverSeq <= maxStaleSeq) {
                 return;
             }
         }
@@ -672,9 +893,125 @@ public final class MinecartEngineState {
         applyClientFreeSync(cart, serverMode, serverSeq, snap, serverPos, serverVel, hasExitUp, exitUp);
     }
 
-    private void applyClientOnTrackSync(
+    @Nullable
+    HistoryLagMatch computeHistoryLagError(
+            double currArcLength,
+            TrackSegment.Kind serverKind,
+            BlockPos serverStartPos,
+            BlockPos serverEndPos,
+            double serverDistance,
+            double serverSpeed
+    ) {
+        ExitedSegmentRecord newest = this.recentExitedSegments.peekFirst();
+        if (newest == null) {
+            return null;
+        }
+        boolean currEnteredForward = newest.nextEnteredForward();
+        double clientPastEntry = currEnteredForward
+                ? Math.max(0.0D, this.distance)
+                : Math.max(0.0D, currArcLength - this.distance);
+
+        double interveningArc = 0.0D;
+        for (ExitedSegmentRecord rec : this.recentExitedSegments) {
+            if (rec.matches(serverKind, serverStartPos, serverEndPos)) {
+                double serverBeforeExit = rec.exitedForward()
+                        ? Math.max(0.0D, rec.arcLength() - serverDistance)
+                        : Math.max(0.0D, serverDistance);
+                double totalLag = -(serverBeforeExit + interveningArc + clientPastEntry);
+                double signedLagErr = currEnteredForward ? totalLag : -totalLag;
+                double alongPathSpeed = rec.exitedForward() ? serverSpeed : -serverSpeed;
+                double mappedServerSpeed = currEnteredForward ? alongPathSpeed : -alongPathSpeed;
+                return new HistoryLagMatch(signedLagErr, mappedServerSpeed);
+            }
+            interveningArc += rec.arcLength();
+        }
+        return null;
+    }
+
+    @Nullable
+    private ForwardTrackMatch probeAheadToServerSegment(
             @Nullable AbstractMinecart cart,
             Level level,
+            TrackSegment currSeg,
+            TrackSegment.Kind serverKind,
+            BlockPos serverStartPos,
+            BlockPos serverEndPos,
+            double serverDistance,
+            double serverSpeed,
+            double maxProbeDist
+    ) {
+        if (Math.abs(this.trackSpeed) <= 1.0E-4D) {
+            return null;
+        }
+        boolean probeForward = this.trackSpeed >= 0.0D;
+        double accumulatedDist = probeForward
+                ? Math.max(0.0D, currSeg.arcLength() - this.distance)
+                : Math.max(0.0D, this.distance);
+        double probeSpeedMag = Math.max(Math.abs(this.trackSpeed), Math.abs(serverSpeed));
+
+        TrackSegment walkSeg = currSeg;
+        boolean walkForward = probeForward;
+        for (int hop = 0; hop < MAX_FORWARD_PROBE_HOPS && accumulatedDist <= maxProbeDist; hop++) {
+            double exitDist = walkForward ? walkSeg.arcLength() : 0.0D;
+            SplineCurve.Frame exitFrame = walkSeg.evaluateAtDistance(exitDist);
+            Vec3 exitDir = walkForward ? exitFrame.forward() : exitFrame.forward().scale(-1.0D);
+            TrackSegment.NextSegment next = TrackSegment.findNext(
+                    level,
+                    walkSeg,
+                    walkForward,
+                    exitFrame.position(),
+                    exitDir,
+                    exitFrame.up(),
+                    probeSpeedMag,
+                    null,
+                    cart,
+                    this
+            );
+            if (next == null || next.derailedCorner() || next.segment() == null) {
+                return null;
+            }
+            TrackSegment nextSeg = next.segment();
+            boolean nextEnteredForward = MinecartEngine.resolveEntryForward(nextSeg, exitFrame.position(), exitDir);
+            if (nextSeg.kind() == serverKind
+                    && nextSeg.startPos().equals(serverStartPos)
+                    && nextSeg.endPos().equals(serverEndPos)) {
+                double serverDistIntoNext = nextEnteredForward
+                        ? Math.max(0.0D, serverDistance)
+                        : Math.max(0.0D, nextSeg.arcLength() - serverDistance);
+                double totalAhead = accumulatedDist + serverDistIntoNext;
+                double signedErr = probeForward ? totalAhead : -totalAhead;
+                double alongPathSpeed = nextEnteredForward ? serverSpeed : -serverSpeed;
+                double mappedSpeed = probeForward ? alongPathSpeed : -alongPathSpeed;
+                boolean sameDir = alongPathSpeed >= -1.0E-4D;
+                return new ForwardTrackMatch(signedErr, sameDir, mappedSpeed);
+            }
+            accumulatedDist += nextSeg.arcLength();
+            walkSeg = nextSeg;
+            walkForward = nextEnteredForward;
+        }
+        return null;
+    }
+
+    void reconcileTrackSpeed(double targetSpeed, double distError) {
+        if (!Double.isFinite(targetSpeed)) {
+            return;
+        }
+        double diff = Math.abs(targetSpeed - this.trackSpeed);
+        boolean signChanged = (targetSpeed > 1.0E-4D && this.trackSpeed < -1.0E-4D)
+                || (targetSpeed < -1.0E-4D && this.trackSpeed > 1.0E-4D);
+        boolean stopped = Math.abs(targetSpeed) <= 1.0E-4D && Math.abs(this.trackSpeed) > 1.0E-4D;
+        double absSpeed = Math.max(Math.abs(targetSpeed), Math.abs(this.trackSpeed));
+        double deadband = Math.max(DEADBAND_BASE, absSpeed * DEADBAND_SPEED_FACTOR);
+        if (signChanged || stopped || diff > SPEED_SNAP_DIFF_THRESHOLD || Math.abs(distError) > deadband) {
+            this.trackSpeed = targetSpeed;
+        } else {
+            this.trackSpeed = Mth.lerp(SPEED_BLEND_ALPHA, this.trackSpeed, targetSpeed);
+        }
+    }
+
+    private void applyClientOnTrackSync(
+            @Nullable AbstractMinecart cart,
+            @Nullable Level level,
             int serverSeq,
             boolean snap,
             TrackSegment.Kind serverKind,
@@ -683,6 +1020,8 @@ public final class MinecartEngineState {
             double serverDistance,
             double serverSpeed
     ) {
+        boolean wasAirborne = this.mode == Mode.AIRBORNE && this.orientationInitialized;
+        Vec3 preSyncAirVel = (wasAirborne && cart != null) ? cart.getDeltaMovement() : Vec3.ZERO;
         boolean wasOnTrack = this.mode == Mode.ON_TRACK;
         boolean sameSegment = wasOnTrack
                 && this.trackKind == serverKind
@@ -690,13 +1029,13 @@ public final class MinecartEngineState {
                 && serverEndPos.equals(this.endPos);
 
         double absSpeed = Math.max(Math.abs(serverSpeed), Math.abs(this.trackSpeed));
-        double hardSnapDist = Math.max(HARD_SNAP_DISTANCE_ERROR, absSpeed * 6.0D);
+        double hardSnapDist = Math.max(HARD_SNAP_DISTANCE_ERROR, absSpeed * 8.0D);
 
         if (sameSegment) {
             this.stateSeq = Math.max(this.stateSeq, serverSeq);
             double err = serverDistance - this.distance;
-            this.trackSpeed = serverSpeed;
             if ((snap && Math.abs(err) > 0.5D) || Math.abs(err) > hardSnapDist) {
+                this.trackSpeed = serverSpeed;
                 this.prevDistance = serverDistance;
                 this.distance = serverDistance;
                 this.prevTickCrossedSeam = true;
@@ -713,8 +1052,29 @@ public final class MinecartEngineState {
                 }
             } else {
                 this.clientDistanceError = err;
+                reconcileTrackSpeed(serverSpeed, err);
             }
             return;
+        }
+
+        // If the server is slightly ahead on a subsequent connected segment, keep the client on its
+        // current segment and bleed the continuous forward error smoothly instead of clamping-lunging
+        // onto the new segment's entry endpoint.
+        if (!snap && wasOnTrack && this.orientationInitialized && level != null) {
+            TrackSegment currSeg = resolveTrackSegment(level, cart);
+            if (currSeg != null) {
+                ForwardTrackMatch match = probeAheadToServerSegment(
+                        cart, level, currSeg, serverKind, serverStartPos, serverEndPos,
+                        serverDistance, serverSpeed, hardSnapDist
+                );
+                if (match != null
+                        && match.serverMovingSameDirection()
+                        && Math.abs(match.signedDistanceError()) <= hardSnapDist) {
+                    this.clientDistanceError = match.signedDistanceError();
+                    reconcileTrackSpeed(match.mappedServerSpeed(), match.signedDistanceError());
+                    return;
+                }
+            }
         }
 
         clearExitTiltBlend();
@@ -746,7 +1106,11 @@ public final class MinecartEngineState {
         this.lastTrackUp = frame.up();
         updateLastHorizDir(frame.forward(), serverSpeed);
 
-        double seamGap = Math.max(Math.sqrt(CONTINUOUS_SEAM_MAX_GAP_SQ), absSpeed * 6.0D);
+        if (wasAirborne && level != null && level.isClientSide && tryMarkClientLandingSparks(level.getGameTime())) {
+            CavernsAndChasmsCompat.emitLandingSparks(level, frame, preSyncAirVel, serverSpeed);
+        }
+
+        double seamGap = Math.max(Math.sqrt(CONTINUOUS_SEAM_MAX_GAP_SQ), absSpeed * 8.0D);
         boolean continuous = !snap
                 && wasOnTrack
                 && this.orientationInitialized
@@ -762,7 +1126,8 @@ public final class MinecartEngineState {
             if (cart != null) {
                 double projDist = seg.projectPositionToDistance(cart.position());
                 double projErr = serverDistance - projDist;
-                if (Math.abs(projErr) <= hardSnapDist) {
+                Vec3 projPos = seg.evaluateAtDistance(projDist).position();
+                if (projPos.distanceToSqr(cart.position()) <= 0.36D && Math.abs(projErr) <= hardSnapDist) {
                     this.prevDistance = projDist;
                     this.distance = projDist;
                     this.clientDistanceError = projErr;
@@ -997,12 +1362,7 @@ public final class MinecartEngineState {
     }
 
     private void clearPreviousSegment() {
-        this.prevSegKind = null;
-        this.prevSegStartPos = null;
-        this.prevSegEndPos = null;
-        this.prevSegArcLength = 0.0D;
-        this.prevSegExitedForward = true;
-        this.currSegEnteredForward = true;
+        this.recentExitedSegments.clear();
     }
 
     private void initializeOrientation(Quaternionf rawOrientation, double speed) {
@@ -1108,6 +1468,10 @@ public final class MinecartEngineState {
     }
 
     public void save(CompoundTag root) {
+        save(root, null);
+    }
+
+    public void save(CompoundTag root, @Nullable String dimensionId) {
         if (this.mode != Mode.ON_TRACK || !this.trackKind.isSplineType()
                 || this.startPos == null || this.endPos == null) {
             return;
@@ -1119,18 +1483,29 @@ public final class MinecartEngineState {
         tag.putDouble("speed", this.trackSpeed);
         tag.putBoolean("straight", this.trackKind != TrackSegment.Kind.SPLINE_CURVE);
         tag.putByte("kind", this.trackKind.id());
+        if (dimensionId != null && !dimensionId.isEmpty()) {
+            tag.putString("dimension", dimensionId);
+        }
         root.put("encantation_spline_ride", tag);
     }
 
     public void load(CompoundTag root) {
+        load(root, null);
+    }
+
+    public void load(CompoundTag root, @Nullable String currentDimensionId) {
         if (!root.contains("encantation_spline_ride")) {
-            this.mode = Mode.GROUND;
-            this.engineInitialized = false;
-            clearTrackFields();
-            this.orientationInitialized = false;
+            resetLoadedStateToGround();
             return;
         }
         CompoundTag tag = root.getCompound("encantation_spline_ride");
+        if (currentDimensionId != null && !currentDimensionId.isEmpty() && tag.contains("dimension", 8)) {
+            String savedDim = tag.getString("dimension");
+            if (!savedDim.isEmpty() && !savedDim.equals(currentDimensionId)) {
+                resetLoadedStateToGround();
+                return;
+            }
+        }
         BlockPos start = BlockPos.of(tag.getLong("start"));
         BlockPos end = BlockPos.of(tag.getLong("end"));
         TrackSegment.Kind kind;
@@ -1157,6 +1532,14 @@ public final class MinecartEngineState {
         this.clientPosError = Vec3.ZERO;
         clearPreviousSegment();
         this.flipVisualForward = false;
+        this.orientationInitialized = false;
+    }
+
+    private void resetLoadedStateToGround() {
+        this.mode = Mode.GROUND;
+        this.engineInitialized = false;
+        this.pendingClientSyncs.clear();
+        clearTrackFields();
         this.orientationInitialized = false;
     }
 }

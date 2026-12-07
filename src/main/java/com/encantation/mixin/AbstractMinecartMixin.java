@@ -76,10 +76,17 @@ public abstract class AbstractMinecartMixin extends Entity implements SplineCart
 
         if (self.level().isClientSide) {
             this.encantation$engineState.tickExitTiltBlend();
+            if (this.encantation$engineState.flushPendingClientSync(self, self.level())) {
+                return;
+            }
             if (MinecartEngine.isEngineManagingCart(self, this.encantation$engineState)) {
                 encantation$decayHurtState(self);
                 this.checkBelowWorld();
                 this.handlePortal();
+                if (this.isRemoved()) {
+                    ci.cancel();
+                    return;
+                }
                 this.lerpSteps = 0;
                 MinecartEngine.tickClient(self, this.encantation$engineState);
                 this.onRails = this.encantation$engineState.isOnTrack();
@@ -94,6 +101,10 @@ public abstract class AbstractMinecartMixin extends Entity implements SplineCart
             encantation$decayHurtState(self);
             this.checkBelowWorld();
             this.handlePortal();
+            if (this.isRemoved()) {
+                ci.cancel();
+                return;
+            }
             MinecartEngine.tickServer(self, this.encantation$engineState);
             this.onRails = this.encantation$engineState.isOnTrack();
             encantation$finishServerTick();
@@ -105,6 +116,10 @@ public abstract class AbstractMinecartMixin extends Entity implements SplineCart
             encantation$decayHurtState(self);
             this.checkBelowWorld();
             this.handlePortal();
+            if (this.isRemoved()) {
+                ci.cancel();
+                return;
+            }
             this.onRails = true;
             encantation$finishServerTick();
             ci.cancel();
@@ -180,11 +195,13 @@ public abstract class AbstractMinecartMixin extends Entity implements SplineCart
 
     @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
     private void encantation$saveEngineState(CompoundTag tag, CallbackInfo ci) {
-        this.encantation$engineState.save(tag);
+        String dim = this.level() != null ? this.level().dimension().location().toString() : null;
+        this.encantation$engineState.save(tag, dim);
     }
 
     @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
     private void encantation$loadEngineState(CompoundTag tag, CallbackInfo ci) {
-        this.encantation$engineState.load(tag);
+        String dim = this.level() != null ? this.level().dimension().location().toString() : null;
+        this.encantation$engineState.load(tag, dim);
     }
 }

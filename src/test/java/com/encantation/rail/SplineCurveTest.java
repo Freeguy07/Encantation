@@ -374,6 +374,51 @@ class SplineCurveTest {
         assertFalse(SplineConnection.load(tag).isEdgeAnchored());
     }
 
+    @Test
+    void fastPositionAndDistanceToSqrMatchFullFrameEvaluationAcross3DSpline() {
+        RailPose start = RailPose.of(new Vec3(1.5, 64.0, -3.5), new Vec3(1.0, 0.0, 0.0), new Vec3(0.0, 1.0, 0.0));
+        RailPose end = RailPose.of(new Vec3(11.0, 71.5, 4.5), new Vec3(0.0, 1.0, 0.0), new Vec3(-1.0, 0.0, 0.0));
+        SplineCurve curve = SplineCurve.create(start, end, true);
+        Vec3 queryTarget = new Vec3(6.25, 67.8, 1.15);
+
+        double len = curve.arcLength();
+        for (int i = 0; i <= 64; i++) {
+            double d = (len * i) / 64.0D;
+            Vec3 expectedPos = curve.evaluateAtDistance(d).position();
+            Vec3 fastPos = curve.evaluatePositionAtDistance(d);
+            assertVecClose(expectedPos, fastPos, 1.0E-9D);
+
+            double expectedDistSqr = expectedPos.distanceToSqr(queryTarget);
+            double fastDistSqr = curve.distanceToSqrAtDistance(d, queryTarget);
+            assertEquals(expectedDistSqr, fastDistSqr, 1.0E-9D);
+        }
+    }
+
+    @Test
+    void splineConnectionRenderBoundingBoxCoversFullRibbonWidthOnBothEndpoints() {
+        BlockPos startPos = new BlockPos(0, 64, 0);
+        BlockPos endPos = new BlockPos(24, 72, 18);
+        RailPose startPose = RailPose.of(new Vec3(1.0, 64.0625, 0.5), new Vec3(1.0, 0.0, 0.0), new Vec3(0.0, 1.0, 0.0));
+        RailPose endPose = RailPose.of(new Vec3(24.5, 72.0625, 18.0), new Vec3(0.0, 0.0, 1.0), new Vec3(0.0, 1.0, 0.0));
+        SplineCurve curve = SplineCurve.create(startPose, endPose, true);
+
+        SplineConnection primary = SplineConnection.fromCurve(startPos, endPos, curve, RailKind.NORMAL, curve.railCost());
+        SplineConnection secondary = primary.secondary();
+        net.minecraft.world.phys.AABB primaryBox = primary.renderBoundingBox();
+        net.minecraft.world.phys.AABB secondaryBox = secondary.renderBoundingBox();
+
+        double len = curve.arcLength();
+        for (int i = 0; i <= 64; i++) {
+            SplineCurve.Frame frame = curve.evaluateAtDistance((len * i) / 64.0D);
+            Vec3 leftEdge = frame.position().subtract(frame.right().scale(0.5D));
+            Vec3 rightEdge = frame.position().add(frame.right().scale(0.5D));
+            assertTrue(primaryBox.contains(leftEdge) && primaryBox.contains(rightEdge),
+                    "Primary renderBoundingBox clipped ribbon at sample " + i);
+            assertTrue(secondaryBox.contains(leftEdge) && secondaryBox.contains(rightEdge),
+                    "Secondary renderBoundingBox clipped ribbon at sample " + i);
+        }
+    }
+
     private static void assertOrthonormalFrame(SplineCurve.Frame frame) {
         assertEquals(1.0, frame.forward().length(), 1.0E-4);
         assertEquals(1.0, frame.up().length(), 1.0E-4);

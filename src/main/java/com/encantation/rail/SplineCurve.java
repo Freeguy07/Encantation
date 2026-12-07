@@ -382,6 +382,39 @@ public final class SplineCurve {
     }
 
     /**
+     * Evaluates only the 3D position at arc-length distance {@code s} in {@code [0, arcLength()]}
+     * without constructing Bishop frames or orientation quaternions.
+     */
+    public Vec3 evaluatePositionAtDistance(double distance) {
+        return evaluatePosition(tAtDistance(distance));
+    }
+
+    /**
+     * Allocation-free squared Euclidean distance from {@code target} to the curve point at
+     * arc-length {@code distance} in {@code [0, arcLength()]}.
+     */
+    public double distanceToSqrAtDistance(double distance, Vec3 target) {
+        double u = Math.max(0.0D, Math.min(1.0D, tAtDistance(distance)));
+        double u2 = u * u;
+        double u3 = u2 * u;
+
+        double h00 = 2.0D * u3 - 3.0D * u2 + 1.0D;
+        double h10 = (u3 - 2.0D * u2 + u) * this.startHandle;
+        double h01 = -2.0D * u3 + 3.0D * u2;
+        double h11 = (u3 - u2) * this.endHandle;
+
+        Vec3 p0 = this.start.position();
+        Vec3 t0 = this.start.forward();
+        Vec3 p1 = this.end.position();
+        Vec3 t1 = this.end.forward();
+
+        double dx = (h00 * p0.x + h10 * t0.x + h01 * p1.x + h11 * t1.x) - target.x;
+        double dy = (h00 * p0.y + h10 * t0.y + h01 * p1.y + h11 * t1.y) - target.y;
+        double dz = (h00 * p0.z + h10 * t0.z + h01 * p1.z + h11 * t1.z) - target.z;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    /**
      * Evaluates position, orthonormal frame {@code (forward, up, right)}, and world orientation
      * quaternion at arc-length distance {@code s} in {@code [0, arcLength()]}.
      */

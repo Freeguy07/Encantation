@@ -27,7 +27,10 @@ public final class SplineConnection {
     private final boolean primary;
     private final boolean edgeAnchored;
 
+    @Nullable
     private volatile SplineCurve cachedCurve;
+    @Nullable
+    private volatile AABB cachedRenderBox;
 
     public SplineConnection(
             BlockPos startPos,
@@ -146,6 +149,19 @@ public final class SplineConnection {
 
     public AABB boundingBox() {
         return curve().boundingBox();
+    }
+
+    /**
+     * Returns a cached world-space frustum/distance culling AABB covering the entire curved ribbon
+     * with 2.0 blocks of total margin around the centerline so view-bobbing and steep angles never clip.
+     */
+    public AABB renderBoundingBox() {
+        AABB box = this.cachedRenderBox;
+        if (box == null) {
+            box = boundingBox().inflate(1.25D);
+            this.cachedRenderBox = box;
+        }
+        return box;
     }
 
     public CompoundTag save() {

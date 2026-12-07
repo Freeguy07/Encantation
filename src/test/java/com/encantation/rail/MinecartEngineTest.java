@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MinecartEngineTest {
@@ -172,12 +173,15 @@ class MinecartEngineTest {
                 TrackSegment.Kind.VANILLA_RAIL,
                 seg1.startPos(), seg1.endPos(),
                 0.85D, 0.5D,
-                Vec3.ZERO, Vec3.ZERO, false, Vec3.ZERO
+                Vec3.ZERO, Vec3.ZERO, false, Vec3.ZERO,
+                128, true
         );
 
-        // Client must NOT rewind back to seg1!
+        // Client must NOT rewind back to seg1, while still updating synced fill & braking metadata
         assertEquals(seg2.startPos(), state.startPos());
         assertEquals(seqOnSeg2, state.stateSeq());
+        assertEquals(128, state.containerFillByte());
+        assertTrue(state.isActivelyBraking());
     }
 
     @Test
@@ -276,5 +280,233 @@ class MinecartEngineTest {
         state.tickCooldowns();
         state.tickCooldowns();
         assertFalse(state.isBlockIgnored(end), "4-tick cooldown should expire after 4 ticks");
+    }
+
+    @Test
+    void crossDimensionSaveLoadResetsTrackBindingOnDimensionMismatch() {
+        MinecartEngineState state = new MinecartEngineState();
+        RailPose startPose = RailPose.of(new Vec3(10.5D, 64.0625D, 20.5D), new Vec3(1.0D, 0.0D, 0.0D), new Vec3(0.0D, 1.0D, 0.0D));
+        RailPose endPose = RailPose.of(new Vec3(18.5D, 64.0625D, 20.5D), new Vec3(1.0D, 0.0D, 0.0D), new Vec3(0.0D, 1.0D, 0.0D));
+        TrackSegment seg = TrackSegment.splineCurve(
+                new BlockPos(10, 64, 20),
+                new BlockPos(18, 64, 20),
+                SplineCurve.createStraight(startPose, endPose),
+                true
+        );
+        state.enterTrack(seg, 3.5D, 0.9D, seg.evaluateAtDistance(3.5D), true);
+
+        CompoundTag root = new CompoundTag();
+        state.save(root, "minecraft:overworld");
+
+        // Same dimension reload restores ON_TRACK
+        MinecartEngineState sameDim = new MinecartEngineState();
+        sameDim.load(root, "minecraft:overworld");
+        assertEquals(MinecartEngineState.Mode.ON_TRACK, sameDim.mode());
+        assertEquals(new BlockPos(10, 64, 20), sameDim.startPos());
+        assertEquals(3.5D, sameDim.distance(), 1.0E-9D);
+
+        // Portal transfer into The Nether rejects Overworld track coordinates
+        MinecartEngineState crossDim = new MinecartEngineState();
+        crossDim.load(root, "minecraft:the_nether");
+        assertEquals(MinecartEngineState.Mode.GROUND, crossDim.mode());
+        assertFalse(crossDim.isOnTrack());
+        assertEquals(null, crossDim.startPos());
+        assertEquals(null, crossDim.endPos());
+    }
+
+    @Test
+    void holdForUnloadedChunkPreservesDistanceAndSpeed() {
+        MinecartEngineState state = new MinecartEngineState();
+        TrackSegment seg = TrackSegment.vanillaRail(new BlockPos(0, 64, 0), RailShape.EAST_WEST);
+        state.enterTrack(seg, 0.4D, 1.2D, seg.evaluateAtDistance(0.4D), true);
+
+        state.holdForUnloadedChunk();
+        assertEquals(MinecartEngineState.Mode.ON_TRACK, state.mode());
+        assertEquals(0.4D, state.distance(), 1.0E-9D);
+        assertEquals(0.4D, state.prevDistance(), 1.0E-9D);
+        assertEquals(1.2D, state.trackSpeed(), 1.0E-9D);
+    }
+
+    @Test
+    void pendingClientSyncQueueDefersMutationUntilTickFlushAndHandlesVanillaReset() {
+        MinecartEngineState state = new MinecartEngineState();
+        TrackSegment seg = TrackSegment.vanillaRail(new BlockPos(0, 64, 0), RailShape.EAST_WEST);
+        state.enterTrack(seg, 0.4D, 0.5D, seg.evaluateAtDistance(0.4D), true);
+        int seqBefore = state.stateSeq();
+
+        state.enqueueClientSync(new MinecartEngineState.PendingClientSync(
+                MinecartEngineState.Mode.ON_TRACK,
+                seqBefore,
+                false,
+                false,
+                TrackSegment.Kind.VANILLA_RAIL,
+                seg.startPos(),
+                seg.endPos(),
+                0.55D,
+                0.54D,
+                Vec3.ZERO,
+                Vec3.ZERO,
+                false,
+                Vec3.ZERO,
+                200,
+                true
+        ));
+
+        // Mid-tick: nothing mutated yet while queued
+        assertTrue(state.hasPendingClientSync());
+        assertEquals(0.5D, state.trackSpeed(), 1.0E-9D);
+        assertEquals(0, state.containerFillByte());
+        assertFalse(state.isActivelyBraking());
+
+        // Start of next 20Hz tick: flush applies sync cleanly
+        assertFalse(state.flushPendingClientSync(null, null));
+        assertFalse(state.hasPendingClientSync());
+        assertEquals(200, state.containerFillByte());
+        assertTrue(state.isActivelyBraking());
+        assertTrue(state.trackSpeed() > 0.5D && state.trackSpeed() < 0.54D,
+                "Small same-segment speed delta should blend smoothly, got " + state.trackSpeed());
+
+        // Vanilla fallback reset queued and flushed returns true and clears engineInitialized
+        state.enqueueClientSync(new MinecartEngineState.PendingClientSync(
+                MinecartEngineState.Mode.GROUND,
+                seqBefore + 1,
+                true,
+                true,
+                TrackSegment.Kind.VANILLA_RAIL,
+                BlockPos.ZERO,
+                BlockPos.ZERO,
+                0.0D,
+                0.0D,
+                new Vec3(1.0D, 64.0D, 1.0D),
+                Vec3.ZERO,
+                false,
+                Vec3.ZERO,
+                0,
+                false
+        ));
+        assertTrue(state.flushPendingClientSync(null, null));
+        assertFalse(state.isEngineInitialized());
+        assertEquals(MinecartEngineState.Mode.GROUND, state.mode());
+    }
+
+    @Test
+    void multiSegmentHistoryComputesContinuousLagAcrossSeveralPredictedSeams() {
+        MinecartEngineState state = new MinecartEngineState();
+        TrackSegment seg0 = TrackSegment.vanillaRail(new BlockPos(0, 64, 0), RailShape.EAST_WEST);
+        TrackSegment seg1 = TrackSegment.vanillaRail(new BlockPos(1, 64, 0), RailShape.EAST_WEST);
+        TrackSegment seg2 = TrackSegment.vanillaRail(new BlockPos(2, 64, 0), RailShape.EAST_WEST);
+        TrackSegment seg3 = TrackSegment.vanillaRail(new BlockPos(3, 64, 0), RailShape.EAST_WEST);
+
+        state.enterTrack(seg0, 0.8D, 1.2D, seg0.evaluateAtDistance(0.8D), true);
+        state.switchPredictedSegment(seg1, false, seg0.arcLength(), true, true);
+        state.switchPredictedSegment(seg2, false, seg1.arcLength(), true, true);
+        // Enter seg3 in reverse parameterization (at arcLength = 1.0, moving toward 0.0)
+        state.switchPredictedSegment(seg3, true, seg2.arcLength(), true, false);
+        state.updateTrackProgress(0.75D, -1.2D, seg3.evaluateAtDistance(0.75D), true);
+
+        // Server is still on seg0 at distance 0.7 (0.3 before end of seg0)
+        // Intervening: seg1 (1.0) + seg2 (1.0) = 2.0
+        // Client past entry on seg3 (entered at 1.0 -> at 0.75) = 0.25
+        // Total scalar lag = 0.3 + 2.0 + 0.25 = 2.55 blocks; in seg3's reversed coords -> +2.55
+        MinecartEngineState.HistoryLagMatch match = state.computeHistoryLagError(
+                seg3.arcLength(),
+                TrackSegment.Kind.VANILLA_RAIL,
+                seg0.startPos(),
+                seg0.endPos(),
+                0.7D,
+                1.15D
+        );
+        assertNotNull(match);
+        assertEquals(2.55D, match.signedDistanceError(), 1.0E-9D);
+        assertEquals(-1.15D, match.mappedServerSpeed(), 1.0E-9D);
+    }
+
+    @Test
+    void highSpeedStalePacketWindowPreventsRewindDuringLagSpike() {
+        MinecartEngineState state = new MinecartEngineState();
+        TrackSegment seg0 = TrackSegment.vanillaRail(new BlockPos(0, 64, 0), RailShape.EAST_WEST);
+        state.enterTrack(seg0, 0.9D, 1.4D, seg0.evaluateAtDistance(0.9D), true);
+        int seqOnSeg0 = state.stateSeq();
+
+        TrackSegment latest = seg0;
+        for (int i = 1; i <= 9; i++) {
+            TrackSegment next = TrackSegment.vanillaRail(new BlockPos(i, 64, 0), RailShape.EAST_WEST);
+            state.switchPredictedSegment(next, false, latest.arcLength(), true, true);
+            latest = next;
+        }
+        state.updateTrackProgress(0.3D, 1.4D, latest.evaluateAtDistance(0.3D), true);
+        int seqOnLatest = state.stateSeq();
+        assertEquals(9, seqOnLatest - seqOnSeg0);
+
+        // Delayed packet from seg0 arrives while client is 9 segments ahead at 1.4 b/t (28 b/s)
+        state.applyClientSync(
+                null, null,
+                MinecartEngineState.Mode.ON_TRACK,
+                seqOnSeg0,
+                false,
+                TrackSegment.Kind.VANILLA_RAIL,
+                seg0.startPos(), seg0.endPos(),
+                0.85D, 1.4D,
+                Vec3.ZERO, Vec3.ZERO, false, Vec3.ZERO,
+                0, false
+        );
+
+        assertEquals(latest.startPos(), state.startPos(), "High-speed lag spike must not rewind client to old segment");
+        assertEquals(seqOnLatest, state.stateSeq());
+    }
+
+    @Test
+    void predictedSeamPreservesResidualDistanceErrorWithSignAdjustment() {
+        MinecartEngineState state = new MinecartEngineState();
+        TrackSegment seg0 = TrackSegment.vanillaRail(new BlockPos(0, 64, 0), RailShape.EAST_WEST);
+        TrackSegment seg1 = TrackSegment.vanillaRail(new BlockPos(1, 64, 0), RailShape.EAST_WEST);
+        TrackSegment seg2 = TrackSegment.vanillaRail(new BlockPos(2, 64, 0), RailShape.EAST_WEST);
+
+        state.enterTrack(seg0, 0.5D, 0.4D, seg0.evaluateAtDistance(0.5D), true);
+        // Same-segment sync puts server +0.30 ahead of client
+        state.applyClientSync(
+                null, null,
+                MinecartEngineState.Mode.ON_TRACK,
+                state.stateSeq(),
+                false,
+                TrackSegment.Kind.VANILLA_RAIL,
+                seg0.startPos(), seg0.endPos(),
+                0.8D, 0.4D,
+                Vec3.ZERO, Vec3.ZERO, false, Vec3.ZERO,
+                0, false
+        );
+
+        // Cross same-direction seam: positive residual error stays positive
+        state.switchPredictedSegment(seg1, false, seg0.arcLength(), true, true);
+        double corrSameDir = state.consumeClientDistanceCorrection(0.4D);
+        assertTrue(corrSameDir > 0.0D, "Same-direction seam should preserve positive distance error, got " + corrSameDir);
+
+        // Cross reversed-parameterization seam: residual error flips negative
+        state.switchPredictedSegment(seg2, true, seg1.arcLength(), true, false);
+        double corrFlipped = state.consumeClientDistanceCorrection(0.4D);
+        assertTrue(corrFlipped < 0.0D, "Reversed seam should flip residual distance error sign, got " + corrFlipped);
+    }
+
+    @Test
+    void reconcileTrackSpeedBlendsSmallDeltasAndSnapsOnReversalStopOrLargeJump() {
+        MinecartEngineState state = new MinecartEngineState();
+        TrackSegment seg = TrackSegment.vanillaRail(new BlockPos(0, 64, 0), RailShape.EAST_WEST);
+        state.enterTrack(seg, 0.5D, 0.40D, seg.evaluateAtDistance(0.5D), true);
+
+        // Small delta within deadband blends smoothly instead of snapping
+        state.reconcileTrackSpeed(0.44D, 0.05D);
+        assertEquals(0.414D, state.trackSpeed(), 1.0E-6D);
+
+        // Large jump (> 0.08) snaps immediately (e.g. powered rail boost / hard bump)
+        state.reconcileTrackSpeed(0.60D, 0.05D);
+        assertEquals(0.60D, state.trackSpeed(), 1.0E-9D);
+
+        // Sign reversal snaps immediately (e.g. bumper bounce)
+        state.reconcileTrackSpeed(-0.04D, 0.05D);
+        assertEquals(-0.04D, state.trackSpeed(), 1.0E-9D);
+
+        // Full stop snaps immediately to 0
+        state.reconcileTrackSpeed(0.0D, 0.0D);
+        assertEquals(0.0D, state.trackSpeed(), 1.0E-9D);
     }
 }

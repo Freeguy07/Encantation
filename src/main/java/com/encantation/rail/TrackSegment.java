@@ -333,7 +333,7 @@ public final class TrackSegment {
         if (kind == Kind.SINGLE_ANCHOR) {
             return singleAnchor(startPos, startBe.getSingleAnchorCurve());
         }
-        if (endPos == null || !level.isLoaded(endPos)) {
+        if (endPos == null) {
             return null;
         }
         if (kind == Kind.SPLINE_CURVE) {
@@ -343,7 +343,8 @@ public final class TrackSegment {
             }
             return splineCurve(startPos, endPos, conn.curve(), conn.isEdgeAnchored());
         }
-        if (!(level.getBlockEntity(endPos) instanceof SplineRailAnchorBlockEntity endBe)) {
+        if (!level.isLoaded(endPos)
+                || !(level.getBlockEntity(endPos) instanceof SplineRailAnchorBlockEntity endBe)) {
             return null;
         }
         Vec3 dir = endBe.getAnchorPose().position().subtract(startBe.getAnchorPose().position());

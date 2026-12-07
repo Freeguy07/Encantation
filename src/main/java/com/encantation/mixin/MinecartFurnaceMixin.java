@@ -51,6 +51,9 @@ public abstract class MinecartFurnaceMixin extends AbstractMinecart implements F
     @Unique
     private int encantation$otherFuel;
 
+    @Unique
+    private double encantation$yPush;
+
     protected MinecartFurnaceMixin(EntityType<?> entityType, Level level) {
         super(entityType, level);
     }
@@ -65,10 +68,14 @@ public abstract class MinecartFurnaceMixin extends AbstractMinecart implements F
         if (this.level().isClientSide()) {
             return;
         }
+        if (this.fuel > MinecartMomentumPhysics.FURNACE_MAX_FUEL_TICKS) {
+            this.fuel = MinecartMomentumPhysics.FURNACE_MAX_FUEL_TICKS;
+        }
         if (this.fuel <= 0) {
             this.encantation$lavaFuel = 0;
             this.encantation$coalFuel = 0;
             this.encantation$otherFuel = 0;
+            this.encantation$yPush = 0.0D;
         } else {
             int tracked = this.encantation$lavaFuel + this.encantation$coalFuel + this.encantation$otherFuel;
             if (tracked == 0) {
@@ -103,9 +110,15 @@ public abstract class MinecartFurnaceMixin extends AbstractMinecart implements F
             return;
         }
 
+        boolean canAcceptFuel = MinecartMomentumPhysics.canAcceptFurnaceFuel(
+                this.level().isClientSide ? 0 : this.fuel,
+                this.encantation$hasFuel()
+        );
         ItemStack stack = player.getItemInHand(hand);
-        MinecartMomentumPhysics.FurnaceFuelSpec fuelSpec = MinecartMomentumPhysics.resolveFurnaceFuel(stack);
-        if (fuelSpec != null && (this.level().isClientSide || this.fuel < MinecartMomentumPhysics.FURNACE_MAX_FUEL_TICKS)) {
+        MinecartMomentumPhysics.FurnaceFuelSpec fuelSpec = canAcceptFuel
+                ? MinecartMomentumPhysics.resolveFurnaceFuel(stack)
+                : null;
+        if (fuelSpec != null) {
             if (!this.level().isClientSide) {
                 if (!player.hasInfiniteMaterials()) {
                     if (!fuelSpec.remainder().isEmpty()) {
@@ -115,28 +128,30 @@ public abstract class MinecartFurnaceMixin extends AbstractMinecart implements F
                         stack.shrink(1);
                     }
                 }
-                int headroom = Math.max(0, MinecartMomentumPhysics.FURNACE_MAX_FUEL_TICKS - this.fuel);
-                int added = Math.min(headroom, fuelSpec.fuelTicks());
-                this.fuel += added;
+                int added = fuelSpec.fuelTicks();
+                this.fuel = added;
+                this.encantation$lavaFuel = 0;
+                this.encantation$coalFuel = 0;
+                this.encantation$otherFuel = 0;
                 if (fuelSpec.maxSpeedBpt() >= MinecartMomentumPhysics.FURNACE_SPEED_LAVA - 1.0E-4D) {
-                    this.encantation$lavaFuel += added;
+                    this.encantation$lavaFuel = added;
                 } else if (fuelSpec.maxSpeedBpt() >= MinecartMomentumPhysics.FURNACE_SPEED_COAL - 1.0E-4D) {
-                    this.encantation$coalFuel += added;
+                    this.encantation$coalFuel = added;
                 } else {
-                    this.encantation$otherFuel += added;
+                    this.encantation$otherFuel = added;
                 }
                 encantation$syncActiveTierSpeed();
             }
-            if (this.encantation$hasFuel() || this.level().isClientSide) {
-                this.xPush = this.getX() - player.getX();
-                this.zPush = this.getZ() - player.getZ();
-            }
+            this.xPush = this.getX() - player.getX();
+            this.encantation$yPush = (this.getY() + 0.35D) - player.getEyeY();
+            this.zPush = this.getZ() - player.getZ();
             cir.setReturnValue(InteractionResult.sidedSuccess(this.level().isClientSide));
             return;
         }
 
         if (this.encantation$hasFuel()) {
             this.xPush = this.getX() - player.getX();
+            this.encantation$yPush = (this.getY() + 0.35D) - player.getEyeY();
             this.zPush = this.getZ() - player.getZ();
         }
         cir.setReturnValue(InteractionResult.sidedSuccess(this.level().isClientSide));
@@ -161,14 +176,19 @@ public abstract class MinecartFurnaceMixin extends AbstractMinecart implements F
         tag.putInt("EncantationLavaFuel", this.encantation$lavaFuel);
         tag.putInt("EncantationCoalFuel", this.encantation$coalFuel);
         tag.putInt("EncantationOtherFuel", this.encantation$otherFuel);
+        tag.putDouble("EncantationPushY", this.encantation$yPush);
     }
 
     @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
     private void encantation$loadFuelSpeed(CompoundTag tag, CallbackInfo ci) {
+        if (this.fuel > MinecartMomentumPhysics.FURNACE_MAX_FUEL_TICKS) {
+            this.fuel = MinecartMomentumPhysics.FURNACE_MAX_FUEL_TICKS;
+        }
+        this.encantation$yPush = tag.getDouble("EncantationPushY");
         if (tag.contains("EncantationLavaFuel") || tag.contains("EncantationCoalFuel") || tag.contains("EncantationOtherFuel")) {
-            this.encantation$lavaFuel = Math.max(0, tag.getInt("EncantationLavaFuel"));
-            this.encantation$coalFuel = Math.max(0, tag.getInt("EncantationCoalFuel"));
-            this.encantation$otherFuel = Math.max(0, tag.getInt("EncantationOtherFuel"));
+            this.encantation$lavaFuel = Math.max(0, Math.min(this.fuel, tag.getInt("EncantationLavaFuel")));
+            this.encantation$coalFuel = Math.max(0, Math.min(this.fuel, tag.getInt("EncantationCoalFuel")));
+            this.encantation$otherFuel = Math.max(0, Math.min(this.fuel, tag.getInt("EncantationOtherFuel")));
         } else if (this.fuel > 0) {
             float legacySpeed = tag.contains("EncantationFuelMaxSpeed") ? tag.getFloat("EncantationFuelMaxSpeed") : 0.0F;
             if (legacySpeed >= MinecartMomentumPhysics.FURNACE_SPEED_LAVA - 1.0E-4D) {
@@ -213,13 +233,19 @@ public abstract class MinecartFurnaceMixin extends AbstractMinecart implements F
     }
 
     @Override
+    public double encantation$getPushY() {
+        return this.encantation$yPush;
+    }
+
+    @Override
     public double encantation$getPushZ() {
         return this.zPush;
     }
 
     @Override
-    public void encantation$setPushDir(double x, double z) {
+    public void encantation$setPushDir(double x, double y, double z) {
         this.xPush = x;
+        this.encantation$yPush = y;
         this.zPush = z;
     }
 }
