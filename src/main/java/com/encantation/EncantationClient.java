@@ -11,12 +11,9 @@ import com.encantation.client.render.BloodMoonSectionReloader;
 import com.encantation.client.render.BloodMoonWaterTintCache;
 import com.encantation.client.render.CelestialStarRenderer;
 import com.encantation.client.render.CloudNoiseManager;
-import com.encantation.client.render.DarknessVisionTracker;
 import com.encantation.client.render.DimensionLightingConfig;
-import com.encantation.client.render.EncantationGammaOptions;
 import com.encantation.client.render.EndFlashManager;
 import com.encantation.client.render.FogControlManager;
-import com.encantation.client.render.GameplayGammaRenderer;
 import com.encantation.client.render.GradientCloudRenderer;
 import com.encantation.client.render.MoonPhaseLightHelper;
 import com.encantation.client.render.WaterLightFogTracker;
@@ -97,6 +94,7 @@ public class EncantationClient {
         NeoForge.EVENT_BUS.addListener(EncantationClient::onClientTick);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onScreenRenderPost);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onAddAttributeTooltips);
+        NeoForge.EVENT_BUS.addListener(SplineRailAnchorRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(RailPlacementPreviewRenderer::onRenderLevelStage);
         SyncConfigPayload.setClientSyncCallback(EncantationClient::invalidateCreativeTabsCache);
         SyncWeatherCloudPayload.setClientHandler(CloudNoiseManager::setSyncedWeather);
@@ -184,20 +182,6 @@ public class EncantationClient {
             Encantation.LOGGER.error("Failed to register celestial_stars shader; falling back to vanilla stars.", ex);
             CelestialStarRenderer.setShader(null);
         }
-
-        try {
-            event.registerShader(
-                    new ShaderInstance(
-                            event.getResourceProvider(),
-                            GameplayGammaRenderer.SHADER_LOCATION,
-                            DefaultVertexFormat.BLIT_SCREEN
-                    ),
-                    GameplayGammaRenderer::setShader
-            );
-        } catch (IOException ex) {
-            Encantation.LOGGER.error("Failed to register gamma_blit shader; gameplay gamma correction will be disabled.", ex);
-            GameplayGammaRenderer.setShader(null);
-        }
     }
 
     private static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
@@ -234,16 +218,12 @@ public class EncantationClient {
         CelestialStarRenderer.reloadConfig();
         MoonPhaseLightHelper.reloadConfig();
         DimensionLightingConfig.reloadConfig();
-        DarknessVisionTracker.reloadConfig();
         EndFlashManager.reloadConfig();
         invalidateCreativeTabsCache();
     }
 
     private static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.options instanceof EncantationGammaOptions gammaOptions) {
-            gammaOptions.encantation$flushBrightnessMigrationSave();
-        }
         if (minecraft.screen instanceof AnvilScreenExtension anvilScreen) {
             anvilScreen.encantation$tickReworkedHints();
         }
@@ -289,12 +269,12 @@ public class EncantationClient {
         CloudNoiseManager.clearSyncedWeather();
         FogControlManager.resetTransientState();
         WaterLightFogTracker.reset();
-        DarknessVisionTracker.reset();
         EndFlashManager.reset();
         EndFlashManager.clearServerSyncedDragonAlive();
         BloodMoonManager.clearClientSyncedState();
         RailPlacementSession.clearClientSelection();
         RailPlacementPreviewRenderer.resetPreview();
+        com.encantation.rail.SplineRailAnchorBlockEntity.clearClientSpatialIndexes();
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.levelRenderer instanceof BloodMoonSectionReloader reloader) {
             reloader.encantation$clearBloodMoonSectionReload();

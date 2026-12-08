@@ -118,8 +118,6 @@ class EncantationConfigTest {
         assertEquals(List.of("atmosphere", "lighting", "dark_maroon_nether_lighting"), EncantationConfig.DARK_MAROON_NETHER_LIGHTING.getPath());
         assertEquals(List.of("atmosphere", "lighting", "pitch_black_end_lighting"), EncantationConfig.PITCH_BLACK_END_LIGHTING.getPath());
         assertEquals(List.of("atmosphere", "lighting", "enable_end_flashes"), EncantationConfig.ENABLE_END_FLASHES.getPath());
-        assertEquals(List.of("atmosphere", "lighting", "darkness_color_suppression"), EncantationConfig.DARKNESS_COLOR_SUPPRESSION.getPath());
-        assertTrue(EncantationConfig.getLocalDarknessColorSuppressionEnabled());
 
         assertEquals(List.of("gameplay", "combat", "remove_shield_block_delay"), EncantationConfig.REMOVE_SHIELD_BLOCK_DELAY.getPath());
         assertEquals(List.of("gameplay", "combat", "equipment", "no_extra_weapon_durability_loss"), EncantationConfig.NO_EXTRA_WEAPON_DURABILITY_LOSS.getPath());
@@ -161,14 +159,18 @@ class EncantationConfigTest {
         assertEquals(0.30D, EncantationConfig.getLocalEndGravityMultiplier(), 1.0E-9D);
         assertEquals(List.of("gameplay", "rails", "enable_minecart_momentum_physics"), EncantationConfig.ENABLE_MINECART_MOMENTUM_PHYSICS.getPath());
         assertTrue(EncantationConfig.getLocalMinecartMomentumPhysicsEnabled());
+        assertEquals(List.of("gameplay", "boats", "enable_boat_jumping"), EncantationConfig.ENABLE_BOAT_JUMPING.getPath());
+        assertTrue(EncantationConfig.getLocalBoatJumpingEnabled());
 
         assertEquals(List.of("compatibility", "modest_meals", "stamina_consumed_on_sword_blocking"), EncantationConfig.MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.getPath());
+        assertEquals(List.of("compatibility", "caverns_and_chasms", "mining_sparks"), EncantationConfig.CAVERNS_AND_CHASMS_MINING_SPARKS.getPath());
+        assertTrue(EncantationConfig.getLocalCavernsAndChasmsMiningSparksEnabled());
     }
 
     @Test
     void syncConfigPayloadCodecRoundTripsAnvilReworkAndEndGravityFlags() {
         com.encantation.network.SyncConfigPayload original = new com.encantation.network.SyncConfigPayload(
-                true, false, true, false, true, false, false, true, false, true, false, false, 0.25D, false, 48, false,
+                true, false, true, false, true, false, false, true, false, true, false, false, 0.25D, false, 48, false, false,
                 false, false, false, 4.5D, false
         );
         io.netty.buffer.ByteBuf buffer = io.netty.buffer.Unpooled.buffer();
@@ -183,6 +185,7 @@ class EncantationConfigTest {
             assertFalse(decoded.splineRailsEnabled());
             assertEquals(48, decoded.splineRailMaxLength());
             assertFalse(decoded.minecartMomentumPhysicsEnabled());
+            assertFalse(decoded.boatJumpingEnabled());
             assertFalse(decoded.noExtraWeaponDurabilityLoss());
             assertFalse(decoded.shovelExtraKnockback());
             assertFalse(decoded.hoeExtraReach());
@@ -206,6 +209,7 @@ class EncantationConfigTest {
                     decoded.splineRailsEnabled(),
                     decoded.splineRailMaxLength(),
                     decoded.minecartMomentumPhysicsEnabled(),
+                    decoded.boatJumpingEnabled(),
                     decoded.noExtraWeaponDurabilityLoss(),
                     decoded.shovelExtraKnockback(),
                     decoded.hoeExtraReach(),
@@ -220,6 +224,8 @@ class EncantationConfigTest {
             assertEquals(32, EncantationConfig.getSplineRailMaxLength(false));
             assertFalse(EncantationConfig.isMinecartMomentumPhysicsEnabled(true));
             assertTrue(EncantationConfig.isMinecartMomentumPhysicsEnabled(false));
+            assertFalse(EncantationConfig.isBoatJumpingEnabled(true));
+            assertTrue(EncantationConfig.isBoatJumpingEnabled(false));
             assertFalse(EncantationConfig.isNoExtraWeaponDurabilityLossEnabled(true));
             assertTrue(EncantationConfig.isNoExtraWeaponDurabilityLossEnabled(false));
             assertFalse(EncantationConfig.isShovelExtraKnockbackEnabled(true));

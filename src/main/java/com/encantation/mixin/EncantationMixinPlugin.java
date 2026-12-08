@@ -23,10 +23,6 @@ public class EncantationMixinPlugin implements IMixinConfigPlugin {
     private static final String EFFECTIVE_TRAITS_DESC = "(Lnet/minecraft/world/item/ItemStack;I)Ljava/util/List;";
     private static final String AUGMENT_MILK_HANDLER_FRAGMENT = "encantation$augmentMilkBucketTraits";
     private static final String SODIUM_MOD_ID = "sodium";
-    private static final String SODIUM_06_OPTION_PAGES_MIXIN =
-            "com.encantation.mixin.compat.SodiumGameOptionPagesMixin";
-    private static final String SODIUM_08_INT_OPTION_BUILDER_MIXIN =
-            "com.encantation.mixin.compat.SodiumIntegerOptionBuilderMixin";
     private static final String SODIUM_LEVEL_COLOR_CACHE_MIXIN =
             "com.encantation.mixin.compat.SodiumLevelColorCacheMixin";
 
@@ -51,9 +47,7 @@ public class EncantationMixinPlugin implements IMixinConfigPlugin {
                 || MODEST_MEALS_FOOD_VALUES_MIXIN.equals(mixinClassName)) {
             return isModLoaded(MODEST_MEALS_MOD_ID) && isClassPresent(targetClassName);
         }
-        if (SODIUM_06_OPTION_PAGES_MIXIN.equals(mixinClassName)
-                || SODIUM_08_INT_OPTION_BUILDER_MIXIN.equals(mixinClassName)
-                || SODIUM_LEVEL_COLOR_CACHE_MIXIN.equals(mixinClassName)) {
+        if (SODIUM_LEVEL_COLOR_CACHE_MIXIN.equals(mixinClassName)) {
             return isModLoaded(SODIUM_MOD_ID) && isClassPresent(targetClassName);
         }
         return true;

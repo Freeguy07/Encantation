@@ -2,6 +2,7 @@ package com.encantation;
 
 import com.encantation.anvil.ToolsmithPoiHelper;
 import com.encantation.bloodmoon.BloodMoonManager;
+import com.encantation.compat.MiningSparksEvents;
 import com.encantation.config.EncantationConfig;
 import com.encantation.config.EncantationConfigMigration;
 import com.encantation.equipment.EquipmentHandlingEvents;
@@ -50,6 +51,7 @@ public class Encantation {
         StealthEvents.register();
         RailPlacementEvents.register();
         EquipmentHandlingEvents.register();
+        MiningSparksEvents.register();
     }
 
     private static void onCommonSetup(FMLCommonSetupEvent event) {

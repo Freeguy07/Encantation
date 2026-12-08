@@ -1,5 +1,7 @@
 package com.encantation.config;
 
+import com.encantation.boat.BoatJumpPhysics;
+import com.encantation.compat.MiningSparksHelper;
 import com.encantation.equipment.EquipmentHandlingHelper;
 import com.encantation.fog.DimensionFogSettings;
 import com.encantation.fog.FogCondition;
@@ -101,7 +103,6 @@ public final class EncantationConfig {
     public static final ModConfigSpec.BooleanValue DARK_MAROON_NETHER_LIGHTING;
     public static final ModConfigSpec.BooleanValue PITCH_BLACK_END_LIGHTING;
     public static final ModConfigSpec.BooleanValue ENABLE_END_FLASHES;
-    public static final ModConfigSpec.BooleanValue DARKNESS_COLOR_SUPPRESSION;
     public static final ModConfigSpec.BooleanValue DAMAGE_REDUCES_OXYGEN;
     public static final ModConfigSpec.BooleanValue BOTTLE_RESTORES_OXYGEN_UNDERWATER;
     public static final ModConfigSpec.BooleanValue TURTLE_SCUTE_DROPS;
@@ -125,7 +126,9 @@ public final class EncantationConfig {
     public static final ModConfigSpec.IntValue SPLINE_RENDER_MAX_SEGMENTS;
     public static final ModConfigSpec.BooleanValue ENABLE_MINECART_MOMENTUM_PHYSICS;
     public static final ModConfigSpec.DoubleValue MINECART_SOUND_VOLUME_MULTIPLIER;
+    public static final ModConfigSpec.BooleanValue ENABLE_BOAT_JUMPING;
     public static final ModConfigSpec.BooleanValue MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING;
+    public static final ModConfigSpec.BooleanValue CAVERNS_AND_CHASMS_MINING_SPARKS;
 
     private static final boolean DEFAULT_ENABLE_DAILY_WEATHER_CYCLE = true;
     private static final int DEFAULT_WEATHER_CLEAR_WEIGHT = 50;
@@ -154,7 +157,6 @@ public final class EncantationConfig {
     private static final boolean DEFAULT_DARK_MAROON_NETHER_LIGHTING = true;
     private static final boolean DEFAULT_PITCH_BLACK_END_LIGHTING = true;
     private static final boolean DEFAULT_ENABLE_END_FLASHES = true;
-    private static final boolean DEFAULT_DARKNESS_COLOR_SUPPRESSION = true;
     private static final boolean DEFAULT_DAMAGE_REDUCES_OXYGEN = true;
     private static final boolean DEFAULT_BOTTLE_RESTORES_OXYGEN_UNDERWATER = true;
     private static final boolean DEFAULT_TURTLE_SCUTE_DROPS = true;
@@ -183,6 +185,7 @@ public final class EncantationConfig {
     private static volatile Boolean serverSyncedSplineRailsEnabled;
     private static volatile Integer serverSyncedSplineRailMaxLength;
     private static volatile Boolean serverSyncedMinecartMomentumPhysicsEnabled;
+    private static volatile Boolean serverSyncedBoatJumpingEnabled;
     private static volatile Boolean serverSyncedNoExtraWeaponDurabilityLoss;
     private static volatile Boolean serverSyncedShovelExtraKnockback;
     private static volatile Boolean serverSyncedHoeExtraReach;
@@ -217,12 +220,14 @@ public final class EncantationConfig {
     private static volatile int cachedSplineRenderMaxSegments = SplineCurve.DEFAULT_RENDER_MAX_SEGMENTS;
     private static volatile boolean cachedMinecartMomentumPhysicsEnabled = MinecartMomentumPhysics.DEFAULT_ENABLED;
     private static volatile double cachedMinecartSoundVolumeMultiplier = MinecartMomentumPhysics.DEFAULT_MINECART_SOUND_VOLUME_MULTIPLIER;
+    private static volatile boolean cachedBoatJumpingEnabled = BoatJumpPhysics.DEFAULT_ENABLED;
     private static volatile boolean cachedNoExtraWeaponDurabilityLoss = EquipmentHandlingHelper.DEFAULT_NO_EXTRA_WEAPON_DURABILITY_LOSS;
     private static volatile boolean cachedShovelExtraKnockback = EquipmentHandlingHelper.DEFAULT_SHOVEL_EXTRA_KNOCKBACK;
     private static volatile boolean cachedHoeExtraReach = EquipmentHandlingHelper.DEFAULT_HOE_EXTRA_REACH;
     private static volatile double cachedHoeAdditionalReach = EquipmentHandlingHelper.DEFAULT_HOE_ADDITIONAL_REACH;
     private static volatile boolean cachedPickaxeIgnoresArmor = EquipmentHandlingHelper.DEFAULT_PICKAXE_IGNORES_ARMOR;
     private static volatile boolean cachedModestMealsStamina = true;
+    private static volatile boolean cachedCavernsAndChasmsMiningSparks = MiningSparksHelper.DEFAULT_ENABLED;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -559,10 +564,6 @@ public final class EncantationConfig {
                 .comment("If true, periodically triggers End sky flashes with a lavender sky flare, delayed distant rumble, and lavender world illumination.")
                 .define("enable_end_flashes", DEFAULT_ENABLE_END_FLASHES);
 
-        DARKNESS_COLOR_SUPPRESSION = builder
-                .comment("If true, slowly adapts your eyes in darkness across all dimensions, gently increasing gamma (+0.20) and brightness (up to 5%) while suppressing dark color saturation and chroma range (Purkinje rod vision) and keeping bright light sources vivid.")
-                .define("darkness_color_suppression", DEFAULT_DARKNESS_COLOR_SUPPRESSION);
-
         builder.pop();
 
         builder.pop();
@@ -749,12 +750,20 @@ public final class EncantationConfig {
                 .defineInRange("render_max_segments", SplineCurve.DEFAULT_RENDER_MAX_SEGMENTS, SplineCurve.MIN_RENDER_MAX_SEGMENTS, SplineCurve.MAX_RENDER_MAX_SEGMENTS);
 
         ENABLE_MINECART_MOMENTUM_PHYSICS = builder
-                .comment("If true, reworks minecart physics with uncapped momentum, realistic ramp jumps and airborne arcs, tiered furnace minecart fuel speeds (lava 32 b/s, coal/charcoal 16 b/s, other fuels 8 b/s), 8 b/s powered rail boost cap, 1 b/s player push cap, upside-down stall detachment, and high-speed sharp corner derailment.")
+                .comment("If true, reworks minecart physics with uncapped momentum, realistic ramp jumps and airborne arcs, tiered furnace minecart fuel speeds (1 fuel at a time for 8 minutes: lava 32 b/s, coal/charcoal 16 b/s, other fuels 8 b/s), 8 b/s powered rail boost cap, 1 b/s player push cap, upside-down stall detachment, and high-speed sharp corner derailment.")
                 .define("enable_minecart_momentum_physics", MinecartMomentumPhysics.DEFAULT_ENABLED);
 
         MINECART_SOUND_VOLUME_MULTIPLIER = builder
                 .comment("Client-side volume multiplier for minecart rolling and riding sounds (0.50 = 50% of vanilla volume, 0.0 = muted, 1.0 = vanilla).")
                 .defineInRange("minecart_sound_volume_multiplier", MinecartMomentumPhysics.DEFAULT_MINECART_SOUND_VOLUME_MULTIPLIER, 0.0D, 1.0D);
+
+        builder.pop();
+
+        builder.comment("Boat movement and charged jumping settings").push("boats");
+
+        ENABLE_BOAT_JUMPING = builder
+                .comment("If true, holding and releasing Spacebar while driving a boat on water or land/ice charges a horse-style jump meter up to 1.5 blocks high.")
+                .define("enable_boat_jumping", BoatJumpPhysics.DEFAULT_ENABLED);
 
         builder.pop();
         builder.pop();
@@ -765,6 +774,14 @@ public final class EncantationConfig {
         MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING = builder
                 .comment("If true, blocking with a sword consumes stamina, mirroring Modest Meals' shield blocking stamina consumption.")
                 .define("stamina_consumed_on_sword_blocking", true);
+
+        builder.pop();
+
+        builder.comment("Caverns & Chasms compatibility settings").push("caverns_and_chasms");
+
+        CAVERNS_AND_CHASMS_MINING_SPARKS = builder
+                .comment("If true (and Caverns & Chasms is installed), hitting an unbreakable block or a block your held tool/weapon cannot harvest (wrong tool type or insufficient mining tier) emits Tin Spark particles on each initial strike.")
+                .define("mining_sparks", MiningSparksHelper.DEFAULT_ENABLED);
 
         builder.pop();
         builder.pop();
@@ -1101,12 +1118,6 @@ public final class EncantationConfig {
                 : DEFAULT_ENABLE_END_FLASHES;
     }
 
-    public static boolean getLocalDarknessColorSuppressionEnabled() {
-        return SPEC.isLoaded()
-                ? DARKNESS_COLOR_SUPPRESSION.get()
-                : DEFAULT_DARKNESS_COLOR_SUPPRESSION;
-    }
-
     public static boolean getLocalCompactPlayerSpawnExclusionEnabled() {
         return SPEC.isLoaded()
                 ? COMPACT_PLAYER_SPAWN_EXCLUSION.get()
@@ -1143,12 +1154,14 @@ public final class EncantationConfig {
         cachedSplineRenderMaxSegments = SplineCurve.sanitizeMaxRenderSegments(SPLINE_RENDER_MAX_SEGMENTS.get());
         cachedMinecartMomentumPhysicsEnabled = ENABLE_MINECART_MOMENTUM_PHYSICS.get();
         cachedMinecartSoundVolumeMultiplier = Math.max(0.0D, Math.min(1.0D, MINECART_SOUND_VOLUME_MULTIPLIER.get()));
+        cachedBoatJumpingEnabled = ENABLE_BOAT_JUMPING.get();
         cachedNoExtraWeaponDurabilityLoss = NO_EXTRA_WEAPON_DURABILITY_LOSS.get();
         cachedShovelExtraKnockback = SHOVEL_EXTRA_KNOCKBACK.get();
         cachedHoeExtraReach = HOE_EXTRA_REACH.get();
         cachedHoeAdditionalReach = EquipmentHandlingHelper.sanitizeHoeAdditionalReach(HOE_ADDITIONAL_REACH.get());
         cachedPickaxeIgnoresArmor = PICKAXE_IGNORES_ARMOR.get();
         cachedModestMealsStamina = MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.get();
+        cachedCavernsAndChasmsMiningSparks = CAVERNS_AND_CHASMS_MINING_SPARKS.get();
         refreshEffectiveEndGravityCaches();
         localCachesLoaded = true;
     }
@@ -1236,6 +1249,21 @@ public final class EncantationConfig {
     public static double getLocalMinecartSoundVolumeMultiplier() {
         ensureLocalCachesLoaded();
         return cachedMinecartSoundVolumeMultiplier;
+    }
+
+    public static boolean getLocalBoatJumpingEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedBoatJumpingEnabled;
+    }
+
+    public static boolean isBoatJumpingEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedBoatJumpingEnabled;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalBoatJumpingEnabled();
     }
 
     private static void ensureLocalCachesLoaded() {
@@ -1424,6 +1452,11 @@ public final class EncantationConfig {
         return cachedModestMealsStamina;
     }
 
+    public static boolean getLocalCavernsAndChasmsMiningSparksEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedCavernsAndChasmsMiningSparks;
+    }
+
     public static boolean getLocalNoExtraWeaponDurabilityLossEnabled() {
         ensureLocalCachesLoaded();
         return cachedNoExtraWeaponDurabilityLoss;
@@ -1546,6 +1579,7 @@ public final class EncantationConfig {
             boolean splineRailsEnabled,
             int splineRailMaxLength,
             boolean minecartMomentumPhysicsEnabled,
+            boolean boatJumpingEnabled,
             boolean noExtraWeaponDurabilityLoss,
             boolean shovelExtraKnockback,
             boolean hoeExtraReach,
@@ -1568,6 +1602,7 @@ public final class EncantationConfig {
         serverSyncedSplineRailsEnabled = splineRailsEnabled;
         serverSyncedSplineRailMaxLength = SplineCurve.sanitizeMaxLength(splineRailMaxLength);
         serverSyncedMinecartMomentumPhysicsEnabled = minecartMomentumPhysicsEnabled;
+        serverSyncedBoatJumpingEnabled = boatJumpingEnabled;
         serverSyncedNoExtraWeaponDurabilityLoss = noExtraWeaponDurabilityLoss;
         serverSyncedShovelExtraKnockback = shovelExtraKnockback;
         serverSyncedHoeExtraReach = hoeExtraReach;
@@ -1593,6 +1628,7 @@ public final class EncantationConfig {
         serverSyncedSplineRailsEnabled = null;
         serverSyncedSplineRailMaxLength = null;
         serverSyncedMinecartMomentumPhysicsEnabled = null;
+        serverSyncedBoatJumpingEnabled = null;
         serverSyncedNoExtraWeaponDurabilityLoss = null;
         serverSyncedShovelExtraKnockback = null;
         serverSyncedHoeExtraReach = null;

@@ -25,6 +25,7 @@ public record SyncConfigPayload(
         boolean splineRailsEnabled,
         int splineRailMaxLength,
         boolean minecartMomentumPhysicsEnabled,
+        boolean boatJumpingEnabled,
         boolean noExtraWeaponDurabilityLoss,
         boolean shovelExtraKnockback,
         boolean hoeExtraReach,
@@ -54,6 +55,7 @@ public record SyncConfigPayload(
                 buf.writeBoolean(payload.splineRailsEnabled());
                 buf.writeInt(payload.splineRailMaxLength());
                 buf.writeBoolean(payload.minecartMomentumPhysicsEnabled());
+                buf.writeBoolean(payload.boatJumpingEnabled());
                 buf.writeBoolean(payload.noExtraWeaponDurabilityLoss());
                 buf.writeBoolean(payload.shovelExtraKnockback());
                 buf.writeBoolean(payload.hoeExtraReach());
@@ -76,6 +78,7 @@ public record SyncConfigPayload(
                     buf.readDouble(),
                     buf.readBoolean(),
                     buf.readInt(),
+                    buf.readBoolean(),
                     buf.readBoolean(),
                     buf.readBoolean(),
                     buf.readBoolean(),
@@ -107,6 +110,7 @@ public record SyncConfigPayload(
                 EncantationConfig.getLocalSplineRailsEnabled(),
                 EncantationConfig.getLocalSplineRailMaxLength(),
                 EncantationConfig.getLocalMinecartMomentumPhysicsEnabled(),
+                EncantationConfig.getLocalBoatJumpingEnabled(),
                 EncantationConfig.getLocalNoExtraWeaponDurabilityLossEnabled(),
                 EncantationConfig.getLocalShovelExtraKnockbackEnabled(),
                 EncantationConfig.getLocalHoeExtraReachEnabled(),
@@ -134,6 +138,7 @@ public record SyncConfigPayload(
                     payload.splineRailsEnabled(),
                     payload.splineRailMaxLength(),
                     payload.minecartMomentumPhysicsEnabled(),
+                    payload.boatJumpingEnabled(),
                     payload.noExtraWeaponDurabilityLoss(),
                     payload.shovelExtraKnockback(),
                     payload.hoeExtraReach(),
