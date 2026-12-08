@@ -1,5 +1,6 @@
 package com.encantation.config;
 
+import com.encantation.boat.BoatAirPhysics;
 import com.encantation.boat.BoatJumpPhysics;
 import com.encantation.compat.MiningSparksHelper;
 import com.encantation.equipment.EquipmentHandlingHelper;
@@ -125,8 +126,11 @@ public final class EncantationConfig {
     public static final ModConfigSpec.IntValue SPLINE_RENDER_SUBDIVISIONS_PER_BLOCK;
     public static final ModConfigSpec.IntValue SPLINE_RENDER_MAX_SEGMENTS;
     public static final ModConfigSpec.BooleanValue ENABLE_MINECART_MOMENTUM_PHYSICS;
+    public static final ModConfigSpec.BooleanValue ENABLE_MINECART_FRONT_IMPACT_DAMAGE;
     public static final ModConfigSpec.DoubleValue MINECART_SOUND_VOLUME_MULTIPLIER;
     public static final ModConfigSpec.BooleanValue ENABLE_BOAT_JUMPING;
+    public static final ModConfigSpec.BooleanValue ENABLE_BOAT_AIRBORNE_TILT;
+    public static final ModConfigSpec.BooleanValue ENABLE_BOAT_FALL_IMPACT_DAMAGE;
     public static final ModConfigSpec.BooleanValue MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING;
     public static final ModConfigSpec.BooleanValue CAVERNS_AND_CHASMS_MINING_SPARKS;
 
@@ -219,8 +223,11 @@ public final class EncantationConfig {
     private static volatile int cachedSplineRenderSubdivisionsPerBlock = SplineCurve.DEFAULT_RENDER_SUBDIVISIONS_PER_BLOCK;
     private static volatile int cachedSplineRenderMaxSegments = SplineCurve.DEFAULT_RENDER_MAX_SEGMENTS;
     private static volatile boolean cachedMinecartMomentumPhysicsEnabled = MinecartMomentumPhysics.DEFAULT_ENABLED;
+    private static volatile boolean cachedMinecartFrontImpactDamageEnabled = MinecartMomentumPhysics.DEFAULT_FRONT_IMPACT_DAMAGE_ENABLED;
     private static volatile double cachedMinecartSoundVolumeMultiplier = MinecartMomentumPhysics.DEFAULT_MINECART_SOUND_VOLUME_MULTIPLIER;
     private static volatile boolean cachedBoatJumpingEnabled = BoatJumpPhysics.DEFAULT_ENABLED;
+    private static volatile boolean cachedBoatAirborneTiltEnabled = BoatAirPhysics.DEFAULT_AIRBORNE_TILT_ENABLED;
+    private static volatile boolean cachedBoatFallImpactDamageEnabled = BoatAirPhysics.DEFAULT_FALL_IMPACT_DAMAGE_ENABLED;
     private static volatile boolean cachedNoExtraWeaponDurabilityLoss = EquipmentHandlingHelper.DEFAULT_NO_EXTRA_WEAPON_DURABILITY_LOSS;
     private static volatile boolean cachedShovelExtraKnockback = EquipmentHandlingHelper.DEFAULT_SHOVEL_EXTRA_KNOCKBACK;
     private static volatile boolean cachedHoeExtraReach = EquipmentHandlingHelper.DEFAULT_HOE_EXTRA_REACH;
@@ -753,6 +760,10 @@ public final class EncantationConfig {
                 .comment("If true, reworks minecart physics with uncapped momentum, realistic ramp jumps and airborne arcs, tiered furnace minecart fuel speeds (1 fuel at a time for 8 minutes: lava 32 b/s, coal/charcoal 16 b/s, other fuels 8 b/s), 8 b/s powered rail boost cap, 1 b/s player push cap, upside-down stall detachment, and high-speed sharp corner derailment.")
                 .define("enable_minecart_momentum_physics", MinecartMomentumPhysics.DEFAULT_ENABLED);
 
+        ENABLE_MINECART_FRONT_IMPACT_DAMAGE = builder
+                .comment("If true, minecarts moving faster than 8 b/s deal up to 10 damage (5 hearts at 32+ b/s) with directional knockback to mobs and players struck by the cart's front side.")
+                .define("enable_minecart_front_impact_damage", MinecartMomentumPhysics.DEFAULT_FRONT_IMPACT_DAMAGE_ENABLED);
+
         MINECART_SOUND_VOLUME_MULTIPLIER = builder
                 .comment("Client-side volume multiplier for minecart rolling and riding sounds (0.50 = 50% of vanilla volume, 0.0 = muted, 1.0 = vanilla).")
                 .defineInRange("minecart_sound_volume_multiplier", MinecartMomentumPhysics.DEFAULT_MINECART_SOUND_VOLUME_MULTIPLIER, 0.0D, 1.0D);
@@ -764,6 +775,14 @@ public final class EncantationConfig {
         ENABLE_BOAT_JUMPING = builder
                 .comment("If true, holding and releasing Spacebar while driving a boat on water or land/ice charges a horse-style jump meter up to 1.5 blocks high.")
                 .define("enable_boat_jumping", BoatJumpPhysics.DEFAULT_ENABLED);
+
+        ENABLE_BOAT_AIRBORNE_TILT = builder
+                .comment("Client-side visual toggle. If true, airborne boats smoothly tilt into the direction of their movement while jumping or falling, matching airborne minecarts.")
+                .define("enable_boat_airborne_tilt", BoatAirPhysics.DEFAULT_AIRBORNE_TILT_ENABLED);
+
+        ENABLE_BOAT_FALL_IMPACT_DAMAGE = builder
+                .comment("If true, boats landing on land after falling more than 3 blocks or entering water after dropping more than 8 blocks take a single bare-hand player-hit wobble/damage instead of vanilla's plank/stick shattering.")
+                .define("enable_boat_fall_impact_damage", BoatAirPhysics.DEFAULT_FALL_IMPACT_DAMAGE_ENABLED);
 
         builder.pop();
         builder.pop();
@@ -1153,8 +1172,11 @@ public final class EncantationConfig {
         cachedSplineRenderSubdivisionsPerBlock = SplineCurve.sanitizeSubdivisionsPerBlock(SPLINE_RENDER_SUBDIVISIONS_PER_BLOCK.get());
         cachedSplineRenderMaxSegments = SplineCurve.sanitizeMaxRenderSegments(SPLINE_RENDER_MAX_SEGMENTS.get());
         cachedMinecartMomentumPhysicsEnabled = ENABLE_MINECART_MOMENTUM_PHYSICS.get();
+        cachedMinecartFrontImpactDamageEnabled = ENABLE_MINECART_FRONT_IMPACT_DAMAGE.get();
         cachedMinecartSoundVolumeMultiplier = Math.max(0.0D, Math.min(1.0D, MINECART_SOUND_VOLUME_MULTIPLIER.get()));
         cachedBoatJumpingEnabled = ENABLE_BOAT_JUMPING.get();
+        cachedBoatAirborneTiltEnabled = ENABLE_BOAT_AIRBORNE_TILT.get();
+        cachedBoatFallImpactDamageEnabled = ENABLE_BOAT_FALL_IMPACT_DAMAGE.get();
         cachedNoExtraWeaponDurabilityLoss = NO_EXTRA_WEAPON_DURABILITY_LOSS.get();
         cachedShovelExtraKnockback = SHOVEL_EXTRA_KNOCKBACK.get();
         cachedHoeExtraReach = HOE_EXTRA_REACH.get();
@@ -1246,6 +1268,11 @@ public final class EncantationConfig {
         return getLocalMinecartMomentumPhysicsEnabled();
     }
 
+    public static boolean getLocalMinecartFrontImpactDamageEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedMinecartFrontImpactDamageEnabled;
+    }
+
     public static double getLocalMinecartSoundVolumeMultiplier() {
         ensureLocalCachesLoaded();
         return cachedMinecartSoundVolumeMultiplier;
@@ -1264,6 +1291,16 @@ public final class EncantationConfig {
             }
         }
         return getLocalBoatJumpingEnabled();
+    }
+
+    public static boolean getLocalBoatAirborneTiltEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedBoatAirborneTiltEnabled;
+    }
+
+    public static boolean getLocalBoatFallImpactDamageEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedBoatFallImpactDamageEnabled;
     }
 
     private static void ensureLocalCachesLoaded() {

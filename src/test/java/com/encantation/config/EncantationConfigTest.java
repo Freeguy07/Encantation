@@ -159,8 +159,14 @@ class EncantationConfigTest {
         assertEquals(0.30D, EncantationConfig.getLocalEndGravityMultiplier(), 1.0E-9D);
         assertEquals(List.of("gameplay", "rails", "enable_minecart_momentum_physics"), EncantationConfig.ENABLE_MINECART_MOMENTUM_PHYSICS.getPath());
         assertTrue(EncantationConfig.getLocalMinecartMomentumPhysicsEnabled());
+        assertEquals(List.of("gameplay", "rails", "enable_minecart_front_impact_damage"), EncantationConfig.ENABLE_MINECART_FRONT_IMPACT_DAMAGE.getPath());
+        assertTrue(EncantationConfig.getLocalMinecartFrontImpactDamageEnabled());
         assertEquals(List.of("gameplay", "boats", "enable_boat_jumping"), EncantationConfig.ENABLE_BOAT_JUMPING.getPath());
         assertTrue(EncantationConfig.getLocalBoatJumpingEnabled());
+        assertEquals(List.of("gameplay", "boats", "enable_boat_airborne_tilt"), EncantationConfig.ENABLE_BOAT_AIRBORNE_TILT.getPath());
+        assertTrue(EncantationConfig.getLocalBoatAirborneTiltEnabled());
+        assertEquals(List.of("gameplay", "boats", "enable_boat_fall_impact_damage"), EncantationConfig.ENABLE_BOAT_FALL_IMPACT_DAMAGE.getPath());
+        assertTrue(EncantationConfig.getLocalBoatFallImpactDamageEnabled());
 
         assertEquals(List.of("compatibility", "modest_meals", "stamina_consumed_on_sword_blocking"), EncantationConfig.MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.getPath());
         assertEquals(List.of("compatibility", "caverns_and_chasms", "mining_sparks"), EncantationConfig.CAVERNS_AND_CHASMS_MINING_SPARKS.getPath());
