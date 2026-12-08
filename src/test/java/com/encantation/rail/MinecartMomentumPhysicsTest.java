@@ -2,6 +2,7 @@ package com.encantation.rail;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.properties.RailShape;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -92,25 +93,25 @@ class MinecartMomentumPhysicsTest {
 
     @Test
     void furnaceAccelerationRampsGraduallyOver2s4s8sAndUsesFueledRollingDrag() {
-        // Fueled furnace cart uses low locomotive rolling drag (0.997); regular carts always use 0.96 whether empty or occupied
-        double fueledDrag = MinecartMomentumPhysics.railDragFor(false, true, false);
-        assertEquals(0.997D, fueledDrag, 1.0E-9D);
-        assertEquals(0.96D, MinecartMomentumPhysics.railDragFor(false, false, false), 1.0E-9D);
-        assertEquals(0.96D, MinecartMomentumPhysics.railDragFor(true, false, false), 1.0E-9D);
-        assertEquals(0.96D * 0.95D, MinecartMomentumPhysics.railDragFor(false, false, true), 1.0E-9D);
-        assertEquals(0.96D * 0.95D, MinecartMomentumPhysics.railDragFor(true, false, true), 1.0E-9D);
-        assertEquals(0.997D * 0.95D,
+        // All minecarts use uniform 0.998 rail rolling drag whether empty, occupied, or fueled
+        double railDrag = MinecartMomentumPhysics.railDragFor(false, true, false);
+        assertEquals(0.998D, railDrag, 1.0E-9D);
+        assertEquals(0.998D, MinecartMomentumPhysics.railDragFor(false, false, false), 1.0E-9D);
+        assertEquals(0.998D, MinecartMomentumPhysics.railDragFor(true, false, false), 1.0E-9D);
+        assertEquals(0.998D * 0.95D, MinecartMomentumPhysics.railDragFor(false, false, true), 1.0E-9D);
+        assertEquals(0.998D * 0.95D, MinecartMomentumPhysics.railDragFor(true, false, true), 1.0E-9D);
+        assertEquals(0.998D * 0.95D,
                 MinecartMomentumPhysics.railDragFor(false, true, true), 1.0E-9D);
 
         // Even the slowest fuel tier overcomes 45-degree slope gravity (0.0078125) from rest
         assertTrue(MinecartMomentumPhysics.applyFurnaceAccel(0.0D, 1.0D, MinecartMomentumPhysics.FURNACE_SPEED_OTHER) > 0.008D);
 
         // Other fuel -> ~2 seconds (40 ticks) to 8 b/s (0.40 b/t)
-        assertRampUpTiming(MinecartMomentumPhysics.FURNACE_SPEED_OTHER, 40, fueledDrag);
+        assertRampUpTiming(MinecartMomentumPhysics.FURNACE_SPEED_OTHER, 40, railDrag);
         // Coal / charcoal -> ~4 seconds (80 ticks) to 16 b/s (0.80 b/t)
-        assertRampUpTiming(MinecartMomentumPhysics.FURNACE_SPEED_COAL, 80, fueledDrag);
+        assertRampUpTiming(MinecartMomentumPhysics.FURNACE_SPEED_COAL, 80, railDrag);
         // Lava bucket -> ~8 seconds (160 ticks) to 32 b/s (1.60 b/t)
-        assertRampUpTiming(MinecartMomentumPhysics.FURNACE_SPEED_LAVA, 160, fueledDrag);
+        assertRampUpTiming(MinecartMomentumPhysics.FURNACE_SPEED_LAVA, 160, railDrag);
     }
 
     private static void assertRampUpTiming(double tierCap, int expectedTicks, double drag) {
@@ -561,7 +562,7 @@ class MinecartMomentumPhysicsTest {
         double[] rearResult = simulateTwoTrackCarts(0.0D, 4.0D, 3.0D, 0.0D, false, 0.0D, maxLand, 20);
         assertTrue(rearResult[0] >= MinecartMomentumPhysics.CART_CONTACT_SPACING - 0.15D,
                 "80 b/s rear-end must never clip or pass through target; minGap=" + rearResult[0]);
-        assertTrue(rearResult[2] > 1.2D,
+        assertTrue(rearResult[2] > 2.5D,
                 "Stationary target should be launched forward at high speed; vB=" + rearResult[2]);
 
         // 2. Head-on at 80 b/s (+4.0 vs -4.0)
@@ -760,9 +761,9 @@ class MinecartMomentumPhysicsTest {
         double emptyRail = MinecartMomentumPhysics.railDragFor(false, false, false, 0.0D);
         double halfRail = MinecartMomentumPhysics.railDragFor(false, false, false, 0.5D);
         double fullRail = MinecartMomentumPhysics.railDragFor(false, false, false, 1.0D);
-        assertEquals(MinecartMomentumPhysics.EMPTY_DRAG, emptyRail, 1.0E-9D);
-        assertEquals(Math.pow(MinecartMomentumPhysics.EMPTY_DRAG, 1.5D), halfRail, 1.0E-9D);
-        assertEquals(MinecartMomentumPhysics.EMPTY_DRAG * MinecartMomentumPhysics.EMPTY_DRAG, fullRail, 1.0E-9D);
+        assertEquals(MinecartMomentumPhysics.RAIL_DRAG, emptyRail, 1.0E-9D);
+        assertEquals(Math.pow(MinecartMomentumPhysics.RAIL_DRAG, 1.5D), halfRail, 1.0E-9D);
+        assertEquals(MinecartMomentumPhysics.RAIL_DRAG * MinecartMomentumPhysics.RAIL_DRAG, fullRail, 1.0E-9D);
 
         // 1 tick at full capacity equals 2 ticks when empty -> exact half stopping distance / half speed half-life
         double brakeEmpty = MinecartMomentumPhysics.scaleDragByFillRatio(MinecartMomentumPhysics.UNPOWERED_BRAKE_FACTOR, 0.0D);
@@ -871,6 +872,120 @@ class MinecartMomentumPhysicsTest {
         Vec3 ne = CavernsAndChasmsCompat.computeCurvedRailOutwardNormal(RailShape.NORTH_EAST);
         assertTrue(ne.x < -0.7D && ne.z > 0.7D);
         assertEquals(1.0D, ne.length(), 1.0E-6D);
+    }
+
+    @Test
+    void frontImpactDamageScalesLinearlyFrom8BpsTo10DamageAt32BpsAndCaps() {
+        // At or below 8 b/s (0.40 b/t), including powered rail & basic fuel speeds, deals zero damage
+        assertEquals(0.0F, MinecartMomentumPhysics.computeFrontImpactDamage(0.0D), 1.0E-6F);
+        assertEquals(0.0F, MinecartMomentumPhysics.computeFrontImpactDamage(0.3992D), 1.0E-6F);
+        assertEquals(0.0F, MinecartMomentumPhysics.computeFrontImpactDamage(8.0D / 20.0D), 1.0E-6F);
+        assertEquals(0.0F, MinecartMomentumPhysics.computeFrontImpactDamage(-8.0D / 20.0D), 1.0E-6F);
+
+        // Above 8 b/s scales linearly up to 10.0 damage (5 hearts) at 32 b/s (lava furnace top speed)
+        assertTrue(MinecartMomentumPhysics.computeFrontImpactDamage(8.5D / 20.0D) > 0.0F);
+        assertEquals(10.0F / 3.0F, MinecartMomentumPhysics.computeFrontImpactDamage(16.0D / 20.0D), 1.0E-4F);
+        assertEquals(5.0F, MinecartMomentumPhysics.computeFrontImpactDamage(20.0D / 20.0D), 1.0E-4F);
+        assertEquals(10.0F, MinecartMomentumPhysics.computeFrontImpactDamage(32.0D / 20.0D), 1.0E-4F);
+        assertEquals(10.0F, MinecartMomentumPhysics.computeFrontImpactDamage(-32.0D / 20.0D), 1.0E-4F);
+
+        // Speeds above 32 b/s remain capped at 10.0 damage (5 hearts)
+        assertEquals(10.0F, MinecartMomentumPhysics.computeFrontImpactDamage(48.0D / 20.0D), 1.0E-4F);
+        assertEquals(10.0F, MinecartMomentumPhysics.computeFrontImpactDamage(80.0D / 20.0D), 1.0E-4F);
+    }
+
+    @Test
+    void frontSideSweepDetectsFrontHitsPreventsTunnelingAndRejectsSideTopAndRearContacts() {
+        double halfW = 0.49D;
+        double halfH = 0.35D;
+        Vec3 east = new Vec3(1.0D, 0.0D, 0.0D);
+
+        // Head-on dead-center zombie (0.6 wide, 1.8 tall) ahead of the cart
+        AABB deadCenterMob = new AABB(1.7D, 0.0D, 0.2D, 2.3D, 1.8D, 0.8D);
+        assertTrue(MinecartMomentumPhysics.isFrontSideSweepHit(
+                new Vec3(0.5D, 0.41D, 0.5D), new Vec3(2.1D, 0.41D, 0.5D), east, halfW, halfH, deadCenterMob
+        ));
+
+        // High-speed 60 b/s single-tick sweep (3.0 blocks) through narrow mob without tunneling
+        assertTrue(MinecartMomentumPhysics.isFrontSideSweepHit(
+                new Vec3(0.2D, 0.41D, 0.5D), new Vec3(3.2D, 0.41D, 0.5D), east, halfW, halfH, deadCenterMob
+        ));
+
+        // Off-center mob clipped by the front-left corner of the cart
+        AABB frontCornerMob = new AABB(1.7D, 0.0D, 0.85D, 2.3D, 1.8D, 1.45D);
+        assertTrue(MinecartMomentumPhysics.isFrontSideSweepHit(
+                new Vec3(0.5D, 0.41D, 0.5D), new Vec3(2.1D, 0.41D, 0.5D), east, halfW, halfH, frontCornerMob
+        ));
+
+        // Mob already stepping right in front of the bumper at tick start
+        AABB overlappingFrontMob = new AABB(0.95D, 0.0D, 0.2D, 1.55D, 1.8D, 0.8D);
+        assertTrue(MinecartMomentumPhysics.isFrontSideSweepHit(
+                new Vec3(0.5D, 0.41D, 0.5D), new Vec3(1.3D, 0.41D, 0.5D), east, halfW, halfH, overlappingFrontMob
+        ));
+
+        // Side brush: mob alongside the cart touching the left side (not in front) -> rejected
+        AABB sideMob = new AABB(0.2D, 0.0D, 0.95D, 0.8D, 1.8D, 1.55D);
+        assertFalse(MinecartMomentumPhysics.isFrontSideSweepHit(
+                new Vec3(0.5D, 0.41D, 0.5D), new Vec3(1.3D, 0.41D, 0.5D), east, halfW, halfH, sideMob
+        ));
+
+        // Rear bump: mob behind the moving cart -> rejected
+        AABB rearMob = new AABB(-0.55D, 0.0D, 0.2D, 0.05D, 1.8D, 0.8D);
+        assertFalse(MinecartMomentumPhysics.isFrontSideSweepHit(
+                new Vec3(0.5D, 0.41D, 0.5D), new Vec3(1.3D, 0.41D, 0.5D), east, halfW, halfH, rearMob
+        ));
+
+        // Overhead jump: mob feet directly above the cart -> rejected
+        AABB overheadMob = new AABB(0.2D, 0.72D, 0.2D, 0.8D, 2.52D, 0.8D);
+        assertFalse(MinecartMomentumPhysics.isFrontSideSweepHit(
+                new Vec3(0.5D, 0.41D, 0.5D), new Vec3(1.3D, 0.41D, 0.5D), east, halfW, halfH, overheadMob
+        ));
+
+        // 3D airborne/ramp diagonal hit along (+X, -Y) diving nose-first into a mob below
+        Vec3 diagDive = new Vec3(1.0D, -1.0D, 0.0D).normalize();
+        AABB belowMob = new AABB(1.7D, 0.0D, 0.2D, 2.3D, 1.8D, 0.8D);
+        assertTrue(MinecartMomentumPhysics.isFrontSideSweepHit(
+                new Vec3(0.5D, 2.5D, 0.5D), new Vec3(2.0D, 1.0D, 0.5D), diagDive, halfW, halfH, belowMob
+        ));
+    }
+
+    @Test
+    void frontImpactKnockbackAndCartSlowdownBehavePhysically() {
+        Vec3 east = new Vec3(1.0D, 0.0D, 0.0D);
+        Vec3 hitCenter = new Vec3(1.2D, 0.41D, 0.5D);
+        Vec3 mobSlightlyLeft = new Vec3(2.0D, 0.9D, 0.7D);
+
+        Vec3 kbLow = MinecartMomentumPhysics.computeFrontImpactKnockback(
+                east, hitCenter, mobSlightlyLeft, 12.0D / 20.0D, 0.0D
+        );
+        Vec3 kbHigh = MinecartMomentumPhysics.computeFrontImpactKnockback(
+                east, hitCenter, mobSlightlyLeft, 32.0D / 20.0D, 0.0D
+        );
+        assertTrue(kbLow.x > 0.0D && kbLow.y > 0.0D && kbLow.z > 0.0D);
+        assertTrue(kbHigh.x > kbLow.x, "Faster impact should deliver stronger forward knockback");
+        assertTrue(kbHigh.y > kbLow.y, "Faster impact should deliver stronger upward lift");
+        assertTrue(kbHigh.z > 0.0D, "Mob offset toward +Z should be deflected toward +Z");
+
+        // Mob offset toward -Z should be deflected toward -Z
+        Vec3 kbRight = MinecartMomentumPhysics.computeFrontImpactKnockback(
+                east, hitCenter, new Vec3(2.0D, 0.9D, 0.3D), 24.0D / 20.0D, 0.0D
+        );
+        assertTrue(kbRight.z < 0.0D, "Mob offset toward -Z should be deflected toward -Z");
+
+        // Knockback resistance scales knockback down cleanly (1.0 = immune)
+        Vec3 kbHalfResist = MinecartMomentumPhysics.computeFrontImpactKnockback(
+                east, hitCenter, mobSlightlyLeft, 32.0D / 20.0D, 0.5D
+        );
+        assertEquals(kbHigh.x * 0.5D, kbHalfResist.x, 1.0E-6D);
+        assertEquals(Vec3.ZERO, MinecartMomentumPhysics.computeFrontImpactKnockback(
+                east, hitCenter, mobSlightlyLeft, 32.0D / 20.0D, 1.0D
+        ));
+
+        // Cart speed retention: regular cart retains 90%/hit, fueled furnace retains 95%/hit, never flips sign
+        assertEquals(1.44D, MinecartMomentumPhysics.applyFrontImpactCartSlowdown(1.60D, 1, false), 1.0E-9D);
+        assertEquals(1.52D, MinecartMomentumPhysics.applyFrontImpactCartSlowdown(1.60D, 1, true), 1.0E-9D);
+        assertEquals(-1.44D, MinecartMomentumPhysics.applyFrontImpactCartSlowdown(-1.60D, 1, false), 1.0E-9D);
+        assertEquals(1.60D * 0.81D, MinecartMomentumPhysics.applyFrontImpactCartSlowdown(1.60D, 2, false), 1.0E-9D);
     }
 }
 

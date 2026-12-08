@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.RailShape;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3d;
 import org.joml.Quaternionf;
@@ -60,19 +61,22 @@ public final class MinecartMomentumPhysics {
     public static final double PLAYER_PUSH_MAX_SPEED_WATER = 0.5D / 20.0D;   // 0.5 b/s
     public static final double RIDER_PUSH_ACCEL = 0.015D;
 
+    // Uniform on-rail rolling drag used by all minecarts when momentum physics is enabled
+    // (independent of rider occupancy so empty and ridden carts share identical physics).
+    public static final double RAIL_DRAG = 0.998D;
+
     // Conservative gravitational energy constant on sloped rails: v'^2 = v^2 + 2 * g * deltaYDown.
     public static final double RAIL_GRAVITY_LAND = 0.025D;
     public static final double RAIL_GRAVITY_WATER = 0.005D;
 
     // Furnace minecart fuel-tiered top speeds (blocks per tick), uniform 8-minute single-fuel
-    // duration (9,600 ticks), and smooth locomotive ramp-up calibrated under fueled rolling drag
-    // (0.997) to ~2s (other), ~4s (coal), and ~8s (lava).
+    // duration (9,600 ticks), and smooth locomotive ramp-up calibrated under unified rail drag
+    // (0.998) to ~2s (other), ~4s (coal), and ~8s (lava).
     public static final double FURNACE_SPEED_LAVA = 32.0D / 20.0D;   // 32 b/s
     public static final double FURNACE_SPEED_COAL = 16.0D / 20.0D;   // 16 b/s
     public static final double FURNACE_SPEED_OTHER = 8.0D / 20.0D;   // 8 b/s
-    public static final double FURNACE_ACCEL_BASE = 0.0100D;
-    public static final double FURNACE_ACCEL_TIER_SCALE = 0.00163D;
-    public static final double FUELED_FURNACE_DRAG = 0.997D;
+    public static final double FURNACE_ACCEL_BASE = 0.00985D;
+    public static final double FURNACE_ACCEL_TIER_SCALE = 0.00105D;
     public static final int FURNACE_SINGLE_FUEL_TICKS = 8 * 60 * 20; // 9,600 ticks (8 minutes)
     public static final int FURNACE_MAX_FUEL_TICKS = FURNACE_SINGLE_FUEL_TICKS;
 
@@ -134,6 +138,15 @@ public final class MinecartMomentumPhysics {
     public static final double TURN_SPARK_MIN_SPEED = 0.16D;
     public static final double LANDING_SPARK_MIN_NORMAL_SPEED = 0.06D;
     public static final double LANDING_SPARK_MIN_TOTAL_SPEED = 0.14D;
+
+    // High-speed front-side entity impact damage (> 8 b/s up to 10 damage at 32+ b/s).
+    public static final boolean DEFAULT_FRONT_IMPACT_DAMAGE_ENABLED = true;
+    public static final double IMPACT_MIN_SPEED = 8.0D / 20.0D;           // 8 b/s (0.40 b/t)
+    public static final double IMPACT_MAX_DAMAGE_SPEED = 32.0D / 20.0D;   // 32 b/s (1.60 b/t, lava tier)
+    public static final float IMPACT_MAX_DAMAGE = 10.0F;                  // 5 hearts
+    public static final double IMPACT_FRONT_DOT_THRESHOLD = 0.60D;
+    public static final double IMPACT_REGULAR_SPEED_RETENTION = 0.90D;
+    public static final double IMPACT_FUELED_FURNACE_SPEED_RETENTION = 0.95D;
 
     private MinecartMomentumPhysics() {
     }
@@ -387,10 +400,9 @@ public final class MinecartMomentumPhysics {
     }
 
     /**
-     * Computes per-tick rail rolling drag: regular minecarts always use uniform {@link #EMPTY_DRAG}
-     * ({@code 0.96}) whether empty or occupied so physics is identical with or without a rider;
-     * actively fueled furnace locomotives use {@link #FUELED_FURNACE_DRAG} ({@code 0.997}) while
-     * their engine is driving the wheels.
+     * Computes per-tick rail rolling drag: all minecarts use uniform {@link #RAIL_DRAG}
+     * ({@code 0.998}) regardless of rider occupancy or furnace fuel state so empty and ridden
+     * carts share identical physics.
      */
     public static double railDragFor(boolean isOccupied, boolean isFueledFurnace, boolean inWater) {
         return railDragFor(isOccupied, isFueledFurnace, inWater, 0.0D);
@@ -407,8 +419,7 @@ public final class MinecartMomentumPhysics {
             boolean inWater,
             double containerFillRatio
     ) {
-        double baseDrag = isFueledFurnace ? FUELED_FURNACE_DRAG : EMPTY_DRAG;
-        double drag = scaleDragByFillRatio(baseDrag, containerFillRatio);
+        double drag = scaleDragByFillRatio(RAIL_DRAG, containerFillRatio);
         if (inWater) {
             drag *= WATER_DRAG;
         }
@@ -496,7 +507,7 @@ public final class MinecartMomentumPhysics {
     }
 
     /**
-     * Furnace minecart acceleration calibrated under fueled rolling drag ({@code 0.997}) so
+     * Furnace minecart acceleration calibrated under unified rail drag ({@code 0.998}) so
      * acceleration from standstill reaches top speed in ~2s (other, 8 b/s), ~4s (coal, 16 b/s),
      * and ~8s (lava, 32 b/s), without slowing a cart that gravity pushed even faster.
      */
@@ -590,6 +601,235 @@ public final class MinecartMomentumPhysics {
             return false;
         }
         return along >= -0.25D || prevAlong >= -0.05D;
+    }
+
+    /**
+     * Computes front-side impact damage for a minecart moving at {@code speedBpt} blocks per tick:
+     * {@code 0} at or below {@code 8 b/s} ({@code 0.40 b/t}), scaling linearly up to
+     * {@code 10.0} (5 hearts) at {@code 32+ b/s} ({@code 1.60 b/t}).
+     */
+    public static float computeFrontImpactDamage(double speedBpt) {
+        double absSpeed = Math.abs(speedBpt);
+        if (absSpeed <= IMPACT_MIN_SPEED + 1.0E-6D) {
+            return 0.0F;
+        }
+        double fraction = Mth.clamp(
+                (absSpeed - IMPACT_MIN_SPEED) / (IMPACT_MAX_DAMAGE_SPEED - IMPACT_MIN_SPEED),
+                0.0D,
+                1.0D
+        );
+        return (float) (fraction * IMPACT_MAX_DAMAGE);
+    }
+
+    /**
+     * Tests whether a minecart sweeping from {@code prevCenter} to {@code currCenter} along
+     * {@code travelDir} strikes {@code targetBox} with its front side, returning the cart's body
+     * center at first contact or {@code null} if missed or contacted only on the side/top/rear.
+     */
+    @Nullable
+    public static Vec3 findFrontSideSweepHitCenter(
+            Vec3 prevCenter,
+            Vec3 currCenter,
+            Vec3 travelDir,
+            double cartHalfWidth,
+            double cartHalfHeight,
+            AABB targetBox
+    ) {
+        if (travelDir.lengthSqr() < 1.0E-8D || cartHalfWidth <= 0.0D || cartHalfHeight <= 0.0D) {
+            return null;
+        }
+        Vec3 dir = travelDir.normalize();
+        AABB expanded = targetBox.inflate(cartHalfWidth, cartHalfHeight, cartHalfWidth);
+
+        Vec3 hitCenter;
+        if (isPointInsideBoxInclusive(expanded, prevCenter)) {
+            hitCenter = prevCenter;
+        } else {
+            double tEnter = intersectSegmentWithBox(prevCenter, currCenter, expanded);
+            if (tEnter < 0.0D) {
+                return null;
+            }
+            hitCenter = prevCenter.add(currCenter.subtract(prevCenter).scale(tEnter));
+        }
+
+        Vec3 closest = closestPointOnBox(targetBox, hitCenter);
+        Vec3 toContact = closest.subtract(hitCenter);
+        if (toContact.lengthSqr() < 1.0E-8D) {
+            toContact = targetBox.getCenter().subtract(hitCenter);
+        }
+        if (toContact.lengthSqr() < 1.0E-8D) {
+            return null;
+        }
+        return toContact.normalize().dot(dir) >= IMPACT_FRONT_DOT_THRESHOLD ? hitCenter : null;
+    }
+
+    public static boolean isFrontSideSweepHit(
+            Vec3 prevCenter,
+            Vec3 currCenter,
+            Vec3 travelDir,
+            double cartHalfWidth,
+            double cartHalfHeight,
+            AABB targetBox
+    ) {
+        return findFrontSideSweepHitCenter(
+                prevCenter, currCenter, travelDir, cartHalfWidth, cartHalfHeight, targetBox
+        ) != null;
+    }
+
+    /**
+     * Computes directional impact knockback pushing a struck entity forward, laterally clear of
+     * the rail centerline, and slightly upward, scaled by impact speed and knockback resistance.
+     */
+    public static Vec3 computeFrontImpactKnockback(
+            Vec3 travelDir,
+            Vec3 hitCenter,
+            Vec3 targetCenter,
+            double speedBpt,
+            double knockbackResistance
+    ) {
+        if (travelDir.lengthSqr() < 1.0E-8D) {
+            return Vec3.ZERO;
+        }
+        double resistScale = Mth.clamp(1.0D - knockbackResistance, 0.0D, 1.0D);
+        if (resistScale <= 1.0E-4D) {
+            return Vec3.ZERO;
+        }
+        Vec3 dir = travelDir.normalize();
+        double t = Mth.clamp(
+                (Math.abs(speedBpt) - IMPACT_MIN_SPEED) / (IMPACT_MAX_DAMAGE_SPEED - IMPACT_MIN_SPEED),
+                0.0D,
+                1.0D
+        );
+        double forwardStrength = (0.45D + 0.65D * t) * resistScale;
+        double lateralStrength = (0.35D + 0.35D * t) * resistScale;
+        double upwardStrength = (0.20D + 0.20D * t) * resistScale;
+
+        Vec3 horizFwd = new Vec3(dir.x, 0.0D, dir.z);
+        Vec3 sideDir;
+        if (horizFwd.lengthSqr() > 1.0E-6D) {
+            Vec3 normHoriz = horizFwd.normalize();
+            sideDir = new Vec3(-normHoriz.z, 0.0D, normHoriz.x);
+        } else {
+            sideDir = new Vec3(1.0D, 0.0D, 0.0D);
+        }
+        double sideProj = targetCenter.subtract(hitCenter).dot(sideDir);
+        double sideSign = sideProj >= 0.0D ? 1.0D : -1.0D;
+
+        return new Vec3(
+                dir.x * forwardStrength + sideDir.x * sideSign * lateralStrength,
+                Math.max(upwardStrength, dir.y * forwardStrength + upwardStrength * 0.5D),
+                dir.z * forwardStrength + sideDir.z * sideSign * lateralStrength
+        );
+    }
+
+    /**
+     * Returns the speed retention multiplier in {@code (0, 1]} after striking {@code hitCount}
+     * living entities with the front of the minecart.
+     */
+    public static double frontImpactSpeedRetention(int hitCount, boolean isFueledFurnace) {
+        if (hitCount <= 0) {
+            return 1.0D;
+        }
+        double perHit = isFueledFurnace
+                ? IMPACT_FUELED_FURNACE_SPEED_RETENTION
+                : IMPACT_REGULAR_SPEED_RETENTION;
+        return Math.pow(perHit, hitCount);
+    }
+
+    /**
+     * Applies minor post-impact speed retention without ever reversing travel direction.
+     */
+    public static double applyFrontImpactCartSlowdown(double signedSpeed, int hitCount, boolean isFueledFurnace) {
+        if (hitCount <= 0 || Math.abs(signedSpeed) < 1.0E-7D) {
+            return signedSpeed;
+        }
+        return signedSpeed * frontImpactSpeedRetention(hitCount, isFueledFurnace);
+    }
+
+    private static boolean isPointInsideBoxInclusive(AABB box, Vec3 p) {
+        return p.x >= box.minX && p.x <= box.maxX
+                && p.y >= box.minY && p.y <= box.maxY
+                && p.z >= box.minZ && p.z <= box.maxZ;
+    }
+
+    private static Vec3 closestPointOnBox(AABB box, Vec3 p) {
+        return new Vec3(
+                Mth.clamp(p.x, box.minX, box.maxX),
+                Mth.clamp(p.y, box.minY, box.maxY),
+                Mth.clamp(p.z, box.minZ, box.maxZ)
+        );
+    }
+
+    /**
+     * Exact 3D slab ray-segment intersection returning the entry parameter {@code t in [0, 1]}
+     * or {@code -1.0} if the segment {@code start -> end} does not intersect {@code box}.
+     */
+    private static double intersectSegmentWithBox(Vec3 start, Vec3 end, AABB box) {
+        Vec3 disp = end.subtract(start);
+        double tMin = 0.0D;
+        double tMax = 1.0D;
+
+        if (Math.abs(disp.x) < 1.0E-9D) {
+            if (start.x < box.minX || start.x > box.maxX) {
+                return -1.0D;
+            }
+        } else {
+            double inv = 1.0D / disp.x;
+            double t1 = (box.minX - start.x) * inv;
+            double t2 = (box.maxX - start.x) * inv;
+            if (t1 > t2) {
+                double tmp = t1;
+                t1 = t2;
+                t2 = tmp;
+            }
+            tMin = Math.max(tMin, t1);
+            tMax = Math.min(tMax, t2);
+            if (tMin > tMax) {
+                return -1.0D;
+            }
+        }
+
+        if (Math.abs(disp.y) < 1.0E-9D) {
+            if (start.y < box.minY || start.y > box.maxY) {
+                return -1.0D;
+            }
+        } else {
+            double inv = 1.0D / disp.y;
+            double t1 = (box.minY - start.y) * inv;
+            double t2 = (box.maxY - start.y) * inv;
+            if (t1 > t2) {
+                double tmp = t1;
+                t1 = t2;
+                t2 = tmp;
+            }
+            tMin = Math.max(tMin, t1);
+            tMax = Math.min(tMax, t2);
+            if (tMin > tMax) {
+                return -1.0D;
+            }
+        }
+
+        if (Math.abs(disp.z) < 1.0E-9D) {
+            if (start.z < box.minZ || start.z > box.maxZ) {
+                return -1.0D;
+            }
+        } else {
+            double inv = 1.0D / disp.z;
+            double t1 = (box.minZ - start.z) * inv;
+            double t2 = (box.maxZ - start.z) * inv;
+            if (t1 > t2) {
+                double tmp = t1;
+                t1 = t2;
+                t2 = tmp;
+            }
+            tMin = Math.max(tMin, t1);
+            tMax = Math.min(tMax, t2);
+            if (tMin > tMax) {
+                return -1.0D;
+            }
+        }
+
+        return tMin;
     }
 
     public static boolean isCurvedVanillaRail(RailShape shape) {

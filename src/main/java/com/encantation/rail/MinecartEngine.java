@@ -5,13 +5,20 @@ import com.encantation.network.EncantationNetwork;
 import com.encantation.network.SyncMinecartStatePayload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Container;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -25,6 +32,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -39,6 +47,11 @@ public final class MinecartEngine {
     private static final double RIDER_PUSH_MAX_SPEED_VANILLA = 0.20D;
     private static final double ANCHOR_EFFECT_MARGIN = 0.65D;
     private static final int MAX_CASCADE_DEPTH = 16;
+    private static final double TRACK_IMPACT_CURVE_SUBSTEP = 0.50D;
+    private static final ResourceKey<DamageType> MINECART_IMPACT_DAMAGE_TYPE = ResourceKey.create(
+            Registries.DAMAGE_TYPE,
+            ResourceLocation.fromNamespaceAndPath("encantation", "minecart_impact")
+    );
 
     private MinecartEngine() {
     }
@@ -246,6 +259,9 @@ public final class MinecartEngine {
     private record RiderControlResult(double speed, boolean forwardPushing, boolean handbraking) {
     }
 
+    private record ImpactSweepSpan(Vec3 prevCenter, Vec3 currCenter, Vec3 travelDir, double speedBpt) {
+    }
+
     private static final class TrackStepCursor {
         TrackSegment seg;
         double arcLength;
@@ -363,14 +379,22 @@ public final class MinecartEngine {
                 )
                 : List.of();
 
+        List<LivingEntity> impactCandidates = (!clientSide && absTotalStep > MinecartMomentumPhysics.IMPACT_MIN_SPEED)
+                ? queryFrontImpactCandidates(level, cart, absTotalStep)
+                : List.of();
+        List<ImpactSweepSpan> impactSpans = impactCandidates.isEmpty() ? null : new ArrayList<>(4);
+        Set<Integer> struckEntityIds = impactCandidates.isEmpty() ? null : new HashSet<>(4);
+
         TrackStepCursor cursor = new TrackStepCursor(seg, clampedStartDist, speed, initialMoveSign);
         boolean collidedWithCart = false;
+        boolean impactedEntity = false;
         double maxSpeed = maxSpeedFor(cart);
 
         if (nearbyCarts.isEmpty()) {
             // Fast path: no other minecarts within swept travel radius this tick.
             commitTrackDelta(
-                    level, cart, state, cursor, totalStep, momentumEnabled, riderPushing, clientSide, triggeredBlocks
+                    level, cart, state, cursor, totalStep, momentumEnabled, riderPushing, clientSide, triggeredBlocks,
+                    impactSpans, impactCandidates, struckEntityIds
             );
             if (cursor.exitedTrack) {
                 return;
@@ -404,7 +428,8 @@ public final class MinecartEngine {
                                 if (findBlockingCart(level, cart, curCenter, halfCenter, halfDir, nearbyCarts, clientSide, cascadeDepth) == null) {
                                     commitTrackDelta(
                                             level, cart, state, cursor, cursor.moveSign * halfMag,
-                                            momentumEnabled, riderPushing, clientSide, triggeredBlocks
+                                            momentumEnabled, riderPushing, clientSide, triggeredBlocks,
+                                            impactSpans, impactCandidates, struckEntityIds
                                     );
                                     if (cursor.exitedTrack) {
                                         return;
@@ -429,7 +454,8 @@ public final class MinecartEngine {
 
                 commitTrackDelta(
                         level, cart, state, cursor, cursor.moveSign * stepMag,
-                        momentumEnabled, riderPushing, clientSide, triggeredBlocks
+                        momentumEnabled, riderPushing, clientSide, triggeredBlocks,
+                        impactSpans, impactCandidates, struckEntityIds
                 );
                 if (cursor.exitedTrack) {
                     return;
@@ -454,6 +480,16 @@ public final class MinecartEngine {
             );
         }
         speed = Mth.clamp(speed, -maxSpeed, maxSpeed);
+
+        if (!clientSide && impactSpans != null && !impactSpans.isEmpty()) {
+            int impactHits = applyFrontImpactSpans(level, cart, impactSpans, impactCandidates, struckEntityIds);
+            if (impactHits > 0) {
+                speed = MinecartMomentumPhysics.applyFrontImpactCartSlowdown(
+                        speed, impactHits, MinecartMomentumPhysics.isActivelyFueledFurnace(cart)
+                );
+                impactedEntity = true;
+            }
+        }
 
         // Gently separate two stationary carts stacked/overlapping on the same track.
         if (!collidedWithCart && !clientSide && !nearbyCarts.isEmpty() && Math.abs(speed) <= 0.02D) {
@@ -515,8 +551,9 @@ public final class MinecartEngine {
         } else {
             boolean brakingChanged = state.isActivelyBraking() != brakingThisTick;
             state.setActivelyBraking(brakingThisTick);
-            handleOnTrackEntityCollisions(level, cart, finalFrame.forward(), speed);
+            handleOnTrackEntityCollisions(level, cart, finalFrame.forward(), speed, struckEntityIds);
             if (collidedWithCart
+                    || impactedEntity
                     || cursor.segmentChanged
                     || brakingChanged
                     || (Math.abs(speed) > 1.0E-5D && state.shouldSyncThisTick())) {
@@ -647,8 +684,12 @@ public final class MinecartEngine {
             boolean momentumEnabled,
             boolean riderPushing,
             boolean clientSide,
-            @Nullable Set<BlockPos> triggeredBlocks
+            @Nullable Set<BlockPos> triggeredBlocks,
+            @Nullable List<ImpactSweepSpan> impactSpans,
+            List<LivingEntity> impactCandidates,
+            @Nullable Set<Integer> struckEntityIds
     ) {
+        double segStartDist = cursor.dist;
         double nextDistance = cursor.dist + signedDelta;
         int maxHops = Math.max(4, Math.min(20, (int) Math.ceil(Math.abs(signedDelta) * 3.0D) + 3));
 
@@ -656,12 +697,17 @@ public final class MinecartEngine {
             boolean exitedForward = nextDistance > cursor.arcLength;
             boolean exitedBackward = nextDistance < 0.0D;
             if (!exitedForward && !exitedBackward) {
+                double preBumperSpeedMag = Math.abs(cursor.speed);
                 nextDistance = tryClampPreBoundaryBumper(level, cart, state, cursor, nextDistance, signedDelta);
+                recordTrackImpactSpans(
+                        cursor.seg, segStartDist, nextDistance, cursor.moveSign, preBumperSpeedMag, impactSpans
+                );
                 break;
             }
 
+            double exitDist = exitedForward ? cursor.arcLength : 0.0D;
             double overflow = exitedForward ? (nextDistance - cursor.arcLength) : (-nextDistance);
-            SplineCurve.Frame exitFrame = cursor.seg.evaluateAtDistance(exitedForward ? cursor.arcLength : 0.0D);
+            SplineCurve.Frame exitFrame = cursor.seg.evaluateAtDistance(exitDist);
             Vec3 exitDir = exitedForward ? exitFrame.forward() : exitFrame.forward().scale(-1.0D);
             double exitSpeedMag = Math.abs(cursor.speed);
             BlockPos arrivalPos = exitedForward ? cursor.seg.endPos() : cursor.seg.startPos();
@@ -674,6 +720,12 @@ public final class MinecartEngine {
 
             // Sharp 90-degree vanilla corner derailment (> 8.5 b/s).
             if (nextResult != null && nextResult.derailedCorner()) {
+                recordTrackImpactSpans(
+                        cursor.seg, segStartDist, exitDist, cursor.moveSign, exitSpeedMag, impactSpans
+                );
+                double retention = flushTrackExitFrontImpacts(
+                        level, cart, impactSpans, impactCandidates, struckEntityIds
+                );
                 BlockPos cornerPos = nextResult.derailedCornerPos();
                 if (clientSide && cornerPos != null && level.isLoaded(cornerPos)) {
                     BlockState cornerState = level.getBlockState(cornerPos);
@@ -686,7 +738,8 @@ public final class MinecartEngine {
                 }
                 state.ignoreBlock(cornerPos, MinecartMomentumPhysics.DERAIL_COOLDOWN_TICKS);
                 state.ignoreBlock(arrivalPos, MinecartMomentumPhysics.DERAIL_COOLDOWN_TICKS);
-                Vec3 derailVel = exitDir.scale(exitSpeedMag).add(0.0D, MinecartMomentumPhysics.DERAIL_LIP_HOP_Y, 0.0D);
+                Vec3 derailVel = exitDir.scale(exitSpeedMag * retention)
+                        .add(0.0D, MinecartMomentumPhysics.DERAIL_LIP_HOP_Y, 0.0D);
                 Vec3 derailPos = computeClearExitPosition(
                         level, cart,
                         exitFrame.position().add(0.0D, MinecartMomentumPhysics.DERAIL_LIP_HOP_Y, 0.0D),
@@ -694,7 +747,7 @@ public final class MinecartEngine {
                 );
                 enterAirborneFromTrackExit(
                         level, cart, state, arrivalPos, derailPos, exitFrame.position(),
-                        exitDir, derailVel, exitFrame.up(), overflow, clientSide
+                        exitDir, derailVel, exitFrame.up(), overflow * retention, clientSide
                 );
                 cursor.exitedTrack = true;
                 return;
@@ -702,15 +755,21 @@ public final class MinecartEngine {
 
             // Seamless seam traversal into the next connected rail/anchor/spline.
             if (nextResult != null && nextResult.segment() != null) {
+                recordTrackImpactSpans(
+                        cursor.seg, segStartDist, exitDist, cursor.moveSign, exitSpeedMag, impactSpans
+                );
                 TrackSegment nextSeg = nextResult.segment();
 
                 // In spline-only fallback mode, hand control cleanly back to vanilla when leaving splines.
                 if (!momentumEnabled && !nextSeg.isSplineType()) {
-                    Vec3 exitVel = exitDir.scale(exitSpeedMag);
+                    double retention = flushTrackExitFrontImpacts(
+                            level, cart, impactSpans, impactCandidates, struckEntityIds
+                    );
+                    Vec3 exitVel = exitDir.scale(exitSpeedMag * retention);
                     Vec3 clearSeamPos = computeClearExitPosition(level, cart, exitFrame.position(), exitFrame.up());
                     ResolvedTrackExit resolved = resolveCollisionFreeExit(
                             level, cart, arrivalPos, clearSeamPos, exitFrame.position(),
-                            exitDir, exitFrame.up(), exitDir.scale(overflow)
+                            exitDir, exitFrame.up(), exitDir.scale(overflow * retention)
                     );
                     applyExitOriginAndSweep(cart, resolved, exitFrame.position(), exitFrame.up(), exitVel);
                     state.ignoreBlock(arrivalPos, 5);
@@ -739,6 +798,7 @@ public final class MinecartEngine {
                 cursor.arcLength = nextSeg.arcLength();
                 cursor.speed = forwardAlongNext ? exitSpeedMag : -exitSpeedMag;
                 cursor.moveSign = forwardAlongNext ? 1.0D : -1.0D;
+                segStartDist = forwardAlongNext ? 0.0D : cursor.arcLength;
                 nextDistance = forwardAlongNext ? overflow : (cursor.arcLength - overflow);
                 double clampedNext = Mth.clamp(nextDistance, 0.0D, cursor.arcLength);
 
@@ -772,7 +832,10 @@ public final class MinecartEngine {
             // If the seam borders an unloaded chunk, hold at the loaded endpoint rather than derailing.
             BlockPos probeAhead = BlockPos.containing(exitFrame.position().add(exitDir.scale(0.6D)));
             if ((arrivalPos != null && !level.isLoaded(arrivalPos)) || !level.isLoaded(probeAhead)) {
-                nextDistance = exitedForward ? cursor.arcLength : 0.0D;
+                nextDistance = exitDist;
+                recordTrackImpactSpans(
+                        cursor.seg, segStartDist, nextDistance, cursor.moveSign, exitSpeedMag, impactSpans
+                );
                 break;
             }
 
@@ -781,19 +844,28 @@ public final class MinecartEngine {
                 nextDistance = computeSegmentBumperStopDistance(
                         cart, cursor.seg, exitedForward, arrivalPos, exitFrame, exitDir
                 );
+                recordTrackImpactSpans(
+                        cursor.seg, segStartDist, nextDistance, cursor.moveSign, exitSpeedMag, impactSpans
+                );
                 cursor.speed = 0.0D;
                 cursor.hitBumper = true;
                 break;
             }
 
             // End-of-track exit into AIRBORNE or GROUND.
-            Vec3 exitVel = exitDir.scale(exitSpeedMag);
+            recordTrackImpactSpans(
+                    cursor.seg, segStartDist, exitDist, cursor.moveSign, exitSpeedMag, impactSpans
+            );
+            double retention = flushTrackExitFrontImpacts(
+                    level, cart, impactSpans, impactCandidates, struckEntityIds
+            );
+            Vec3 exitVel = exitDir.scale(exitSpeedMag * retention);
             Vec3 clearExitPos = computeClearExitPosition(level, cart, exitFrame.position(), exitFrame.up());
 
             if (!momentumEnabled) {
                 ResolvedTrackExit resolved = resolveCollisionFreeExit(
                         level, cart, arrivalPos, clearExitPos, exitFrame.position(),
-                        exitDir, exitFrame.up(), exitDir.scale(overflow)
+                        exitDir, exitFrame.up(), exitDir.scale(overflow * retention)
                 );
                 applyExitOriginAndSweep(cart, resolved, exitFrame.position(), exitFrame.up(), exitVel);
                 state.ignoreBlock(arrivalPos, 5);
@@ -807,14 +879,14 @@ public final class MinecartEngine {
 
             boolean flatSlowGroundExit = exitFrame.up().y > 0.85D
                     && Math.abs(exitDir.y) < 0.15D
-                    && exitSpeedMag < 0.15D
+                    && exitSpeedMag * retention < 0.15D
                     && hasSolidGroundDirectlyBelow(level, cart, clearExitPos);
 
             int exitCooldown = cursor.seg.isSplineType() ? 5 : MinecartMomentumPhysics.RAMP_LAUNCH_COOLDOWN_TICKS;
             if (flatSlowGroundExit) {
                 ResolvedTrackExit resolved = resolveCollisionFreeExit(
                         level, cart, arrivalPos, clearExitPos, exitFrame.position(),
-                        exitDir, exitFrame.up(), exitDir.scale(overflow)
+                        exitDir, exitFrame.up(), exitDir.scale(overflow * retention)
                 );
                 if (cursor.seg.isSplineType()) {
                     state.ignoreBlock(arrivalPos, 5);
@@ -832,7 +904,7 @@ public final class MinecartEngine {
             state.ignoreBlock(arrivalPos, exitCooldown);
             enterAirborneFromTrackExit(
                     level, cart, state, arrivalPos, clearExitPos, exitFrame.position(),
-                    exitDir, exitVel, exitFrame.up(), overflow, clientSide
+                    exitDir, exitVel, exitFrame.up(), overflow * retention, clientSide
             );
             cursor.exitedTrack = true;
             return;
@@ -929,6 +1001,10 @@ public final class MinecartEngine {
                 cart.getBoundingBox().inflate(dispLen + 1.5D),
                 other -> other != cart && other.isAlive() && !cart.isPassengerOfSameVehicle(other)
         );
+        List<LivingEntity> impactCandidates = (!clientSide && speedMag > MinecartMomentumPhysics.IMPACT_MIN_SPEED)
+                ? queryFrontImpactCandidates(level, cart, dispLen)
+                : List.of();
+        Set<Integer> struckEntityIds = impactCandidates.isEmpty() ? null : new HashSet<>(4);
         int substeps = Mth.clamp(
                 (int) Math.ceil(dispLen / MinecartMomentumPhysics.SUBSTEP_MAX_DIST),
                 1,
@@ -939,20 +1015,44 @@ public final class MinecartEngine {
         double vy = vel.y;
         double vz = vel.z;
         boolean collidedWithCart = false;
+        boolean impactedEntity = false;
 
         for (int s = 0; s < substeps; s++) {
             Vec3 before = cart.position();
+            Vec3 stepVel = new Vec3(vx, vy, vz);
             cart.move(MoverType.SELF, stepDisp);
             Vec3 after = cart.position();
             Vec3 actual = after.subtract(before);
 
             Vec3 clampedVel = MinecartMomentumPhysics.clampBlockedVelocityAxes(
-                    stepDisp, actual, new Vec3(vx, vy, vz)
+                    stepDisp, actual, stepVel
             );
             vx = clampedVel.x;
             vy = clampedVel.y;
             vz = clampedVel.z;
             stepDisp = MinecartMomentumPhysics.clampBlockedVelocityAxes(stepDisp, actual, stepDisp);
+
+            if (!impactCandidates.isEmpty()) {
+                double stepSpeed = stepVel.length();
+                if (stepSpeed > MinecartMomentumPhysics.IMPACT_MIN_SPEED) {
+                    Vec3 prevCenter = cartBodyCenter(before, Vec3.ZERO, false);
+                    Vec3 currCenter = cartBodyCenter(after, Vec3.ZERO, false);
+                    int hits = applyFrontImpactSpan(
+                            level, cart, prevCenter, currCenter, stepVel.scale(1.0D / stepSpeed), stepSpeed,
+                            impactCandidates, struckEntityIds
+                    );
+                    if (hits > 0) {
+                        double retention = MinecartMomentumPhysics.frontImpactSpeedRetention(
+                                hits, MinecartMomentumPhysics.isActivelyFueledFurnace(cart)
+                        );
+                        vx *= retention;
+                        vy *= retention;
+                        vz *= retention;
+                        stepDisp = stepDisp.scale(retention);
+                        impactedEntity = true;
+                    }
+                }
+            }
 
             Vec3 curVel = new Vec3(vx, vy, vz);
             if (!nearbyCarts.isEmpty()) {
@@ -990,8 +1090,8 @@ public final class MinecartEngine {
         state.updateFreeOrientation(nextVel, true);
 
         if (!clientSide) {
-            handleFreeEntityCollisions(level, cart);
-            if (collidedWithCart || state.shouldSyncThisTick()) {
+            handleFreeEntityCollisions(level, cart, struckEntityIds);
+            if (collidedWithCart || impactedEntity || state.shouldSyncThisTick()) {
                 syncToTracking(cart, state, false, null);
             }
         }
@@ -1047,7 +1147,12 @@ public final class MinecartEngine {
                         other -> other != cart && other.isAlive() && !cart.isPassengerOfSameVehicle(other)
                 )
                 : List.of();
+        List<LivingEntity> impactCandidates = (!clientSide && speedMag > MinecartMomentumPhysics.IMPACT_MIN_SPEED)
+                ? queryFrontImpactCandidates(level, cart, dispLen)
+                : List.of();
+        Set<Integer> struckEntityIds = impactCandidates.isEmpty() ? null : new HashSet<>(4);
         boolean collidedWithCart = false;
+        boolean impactedEntity = false;
 
         if (dispLen > 1.0E-4D) {
             int substeps = Mth.clamp(
@@ -1058,10 +1163,31 @@ public final class MinecartEngine {
             Vec3 stepDisp = totalDisp.scale(1.0D / substeps);
             for (int s = 0; s < substeps; s++) {
                 Vec3 before = cart.position();
+                Vec3 stepVel = vel;
                 cart.move(MoverType.SELF, stepDisp);
-                Vec3 actual = cart.position().subtract(before);
+                Vec3 after = cart.position();
+                Vec3 actual = after.subtract(before);
                 vel = MinecartMomentumPhysics.clampBlockedVelocityAxes(stepDisp, actual, vel);
                 stepDisp = MinecartMomentumPhysics.clampBlockedVelocityAxes(stepDisp, actual, stepDisp);
+                if (!impactCandidates.isEmpty()) {
+                    double stepSpeed = stepVel.length();
+                    if (stepSpeed > MinecartMomentumPhysics.IMPACT_MIN_SPEED) {
+                        Vec3 prevCenter = cartBodyCenter(before, Vec3.ZERO, false);
+                        Vec3 currCenter = cartBodyCenter(after, Vec3.ZERO, false);
+                        int hits = applyFrontImpactSpan(
+                                level, cart, prevCenter, currCenter, stepVel.scale(1.0D / stepSpeed), stepSpeed,
+                                impactCandidates, struckEntityIds
+                        );
+                        if (hits > 0) {
+                            double retention = MinecartMomentumPhysics.frontImpactSpeedRetention(
+                                    hits, MinecartMomentumPhysics.isActivelyFueledFurnace(cart)
+                            );
+                            vel = vel.scale(retention);
+                            stepDisp = stepDisp.scale(retention);
+                            impactedEntity = true;
+                        }
+                    }
+                }
                 if (!nearbyCarts.isEmpty()) {
                     Vec3 postCartVel = resolveFreeStepCartCollision(cart, nearbyCarts, vel, safeMax, clientSide);
                     if (postCartVel != null) {
@@ -1103,9 +1229,10 @@ public final class MinecartEngine {
         state.updateFreeOrientation(nextVel, false);
 
         if (!clientSide) {
-            handleFreeEntityCollisions(level, cart);
+            handleFreeEntityCollisions(level, cart, struckEntityIds);
             boolean isMovingNow = nextVel.horizontalDistanceSqr() > 1.0E-8D;
             if (collidedWithCart
+                    || impactedEntity
                     || (isMovingNow && state.shouldSyncThisTick())
                     || (wasMoving && !isMovingNow)) {
                 syncToTracking(cart, state, false, null);
@@ -1381,6 +1508,11 @@ public final class MinecartEngine {
         Vec3 curVel = initialVel;
         double dispLen = sweepDisp.length();
         if (dispLen > 1.0E-4D) {
+            Level level = cart.level();
+            List<LivingEntity> impactCandidates = (!level.isClientSide && curVel.length() > MinecartMomentumPhysics.IMPACT_MIN_SPEED)
+                    ? queryFrontImpactCandidates(level, cart, dispLen)
+                    : List.of();
+            Set<Integer> struckEntityIds = impactCandidates.isEmpty() ? null : new HashSet<>(4);
             int substeps = Mth.clamp(
                     (int) Math.ceil(dispLen / MinecartMomentumPhysics.SUBSTEP_MAX_DIST),
                     1,
@@ -1392,10 +1524,30 @@ public final class MinecartEngine {
                     break;
                 }
                 Vec3 before = cart.position();
+                Vec3 stepVel = curVel;
                 cart.move(MoverType.SELF, stepDisp);
-                Vec3 actual = cart.position().subtract(before);
+                Vec3 after = cart.position();
+                Vec3 actual = after.subtract(before);
                 curVel = MinecartMomentumPhysics.clampBlockedVelocityAxes(stepDisp, actual, curVel);
                 stepDisp = MinecartMomentumPhysics.clampBlockedVelocityAxes(stepDisp, actual, stepDisp);
+                if (!impactCandidates.isEmpty()) {
+                    double stepSpeed = stepVel.length();
+                    if (stepSpeed > MinecartMomentumPhysics.IMPACT_MIN_SPEED) {
+                        Vec3 prevCenter = cartBodyCenter(before, Vec3.ZERO, false);
+                        Vec3 currCenter = cartBodyCenter(after, Vec3.ZERO, false);
+                        int hits = applyFrontImpactSpan(
+                                level, cart, prevCenter, currCenter, stepVel.scale(1.0D / stepSpeed), stepSpeed,
+                                impactCandidates, struckEntityIds
+                        );
+                        if (hits > 0) {
+                            double retention = MinecartMomentumPhysics.frontImpactSpeedRetention(
+                                    hits, MinecartMomentumPhysics.isActivelyFueledFurnace(cart)
+                            );
+                            curVel = curVel.scale(retention);
+                            stepDisp = stepDisp.scale(retention);
+                        }
+                    }
+                }
             }
         }
         cart.setDeltaMovement(curVel);
@@ -2130,8 +2282,170 @@ public final class MinecartEngine {
         return collided ? vel : null;
     }
 
+    private static List<LivingEntity> queryFrontImpactCandidates(
+            Level level, AbstractMinecart cart, double sweepRange
+    ) {
+        if (level.isClientSide || !EncantationConfig.getLocalMinecartFrontImpactDamageEnabled()) {
+            return List.of();
+        }
+        AABB broadphase = cart.getBoundingBox().inflate(sweepRange + 2.0D);
+        return level.getEntitiesOfClass(
+                LivingEntity.class,
+                broadphase,
+                living -> isFrontImpactTargetEligible(cart, living)
+        );
+    }
+
+    private static boolean isFrontImpactTargetEligible(AbstractMinecart cart, LivingEntity target) {
+        return target.isAlive()
+                && !target.isSpectator()
+                && !(target instanceof ArmorStand)
+                && !cart.hasPassenger(target)
+                && !cart.isPassengerOfSameVehicle(target);
+    }
+
+    private static DamageSource createFrontImpactDamageSource(Level level, AbstractMinecart cart) {
+        LivingEntity rider = cart.getFirstPassenger() instanceof LivingEntity living ? living : null;
+        return level.registryAccess()
+                .registry(Registries.DAMAGE_TYPE)
+                .flatMap(reg -> reg.getHolder(MINECART_IMPACT_DAMAGE_TYPE))
+                .<DamageSource>map(holder -> new DamageSource(holder, cart, rider))
+                .orElseGet(() -> level.damageSources().flyIntoWall());
+    }
+
+    private static void recordTrackImpactSpans(
+            TrackSegment seg,
+            double fromDist,
+            double toDist,
+            double moveSign,
+            double speedMag,
+            @Nullable List<ImpactSweepSpan> impactSpans
+    ) {
+        if (impactSpans == null || speedMag <= MinecartMomentumPhysics.IMPACT_MIN_SPEED) {
+            return;
+        }
+        double clampedFrom = Mth.clamp(fromDist, 0.0D, seg.arcLength());
+        double clampedTo = Mth.clamp(toDist, 0.0D, seg.arcLength());
+        double delta = clampedTo - clampedFrom;
+        if (Math.abs(delta) < 1.0E-6D) {
+            return;
+        }
+        boolean curved = seg.isSplineType()
+                || (seg.kind() == TrackSegment.Kind.VANILLA_RAIL
+                && MinecartMomentumPhysics.isCurvedVanillaRail(seg.vanillaShape()));
+        int steps = curved
+                ? Math.max(1, (int) Math.ceil(Math.abs(delta) / TRACK_IMPACT_CURVE_SUBSTEP))
+                : 1;
+        SplineCurve.Frame prevFrame = seg.evaluateAtDistance(clampedFrom);
+        Vec3 prevCenter = cartBodyCenter(prevFrame.position(), prevFrame.up(), true);
+        for (int i = 1; i <= steps; i++) {
+            double d = clampedFrom + delta * ((double) i / (double) steps);
+            SplineCurve.Frame nextFrame = seg.evaluateAtDistance(d);
+            Vec3 nextCenter = cartBodyCenter(nextFrame.position(), nextFrame.up(), true);
+            Vec3 chord = nextCenter.subtract(prevCenter);
+            Vec3 travelDir = chord.lengthSqr() > 1.0E-8D
+                    ? chord.normalize()
+                    : nextFrame.forward().scale(moveSign);
+            impactSpans.add(new ImpactSweepSpan(prevCenter, nextCenter, travelDir, speedMag));
+            prevCenter = nextCenter;
+        }
+    }
+
+    private static double flushTrackExitFrontImpacts(
+            Level level,
+            AbstractMinecart cart,
+            @Nullable List<ImpactSweepSpan> impactSpans,
+            List<LivingEntity> impactCandidates,
+            @Nullable Set<Integer> struckEntityIds
+    ) {
+        if (level.isClientSide || impactSpans == null || impactSpans.isEmpty()) {
+            return 1.0D;
+        }
+        int hits = applyFrontImpactSpans(level, cart, impactSpans, impactCandidates, struckEntityIds);
+        impactSpans.clear();
+        return MinecartMomentumPhysics.frontImpactSpeedRetention(
+                hits, MinecartMomentumPhysics.isActivelyFueledFurnace(cart)
+        );
+    }
+
+    private static int applyFrontImpactSpans(
+            Level level,
+            AbstractMinecart cart,
+            List<ImpactSweepSpan> spans,
+            List<LivingEntity> candidates,
+            @Nullable Set<Integer> struckEntityIds
+    ) {
+        if (candidates.isEmpty() || spans.isEmpty() || struckEntityIds == null) {
+            return 0;
+        }
+        int totalHits = 0;
+        for (ImpactSweepSpan span : spans) {
+            totalHits += applyFrontImpactSpan(
+                    level, cart, span.prevCenter(), span.currCenter(), span.travelDir(), span.speedBpt(),
+                    candidates, struckEntityIds
+            );
+        }
+        return totalHits;
+    }
+
+    private static int applyFrontImpactSpan(
+            Level level,
+            AbstractMinecart cart,
+            Vec3 prevCenter,
+            Vec3 currCenter,
+            Vec3 travelDir,
+            double speedBpt,
+            List<LivingEntity> candidates,
+            @Nullable Set<Integer> struckEntityIds
+    ) {
+        if (candidates.isEmpty() || struckEntityIds == null) {
+            return 0;
+        }
+        float damage = MinecartMomentumPhysics.computeFrontImpactDamage(speedBpt);
+        if (damage <= 0.0F) {
+            return 0;
+        }
+        double halfW = cart.getBbWidth() * 0.5D;
+        double halfH = cart.getBbHeight() * 0.5D;
+        DamageSource damageSource = null;
+        int hitCount = 0;
+
+        for (LivingEntity target : candidates) {
+            if (struckEntityIds.contains(target.getId()) || !isFrontImpactTargetEligible(cart, target)) {
+                continue;
+            }
+            Vec3 hitCenter = MinecartMomentumPhysics.findFrontSideSweepHitCenter(
+                    prevCenter, currCenter, travelDir, halfW, halfH, target.getBoundingBox()
+            );
+            if (hitCenter == null) {
+                continue;
+            }
+            if (damageSource == null) {
+                damageSource = createFrontImpactDamageSource(level, cart);
+            }
+            // Mark struck even if invulnerable/shield-blocked so fast carts do not scoop the mob inside.
+            struckEntityIds.add(target.getId());
+            if (target.hurt(damageSource, damage)) {
+                double kbResist = target.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
+                Vec3 kb = MinecartMomentumPhysics.computeFrontImpactKnockback(
+                        travelDir, hitCenter, target.getBoundingBox().getCenter(), speedBpt, kbResist
+                );
+                if (kb.lengthSqr() > 1.0E-6D) {
+                    target.setDeltaMovement(target.getDeltaMovement().add(kb));
+                    target.hurtMarked = true;
+                }
+                hitCount++;
+            }
+        }
+        return hitCount;
+    }
+
     private static void handleOnTrackEntityCollisions(
-            Level level, AbstractMinecart cart, Vec3 trackForward, double speed
+            Level level,
+            AbstractMinecart cart,
+            Vec3 trackForward,
+            double speed,
+            @Nullable Set<Integer> struckEntityIds
     ) {
         double absSpeed = Math.abs(speed);
         AABB touchBox = cart.getBoundingBox().inflate(0.2D, 0.0D, 0.2D);
@@ -2142,6 +2456,9 @@ public final class MinecartEngine {
 
         if (cart.canBeRidden() && !cart.isVehicle() && absSpeed > 0.1D) {
             for (Entity other : nearby) {
+                if (struckEntityIds != null && struckEntityIds.contains(other.getId())) {
+                    continue;
+                }
                 if (!cart.hasPassenger(other) && !(other instanceof Player)
                         && !(other instanceof IronGolem) && !(other instanceof AbstractMinecart)
                         && other.getVehicle() == null && other.startRiding(cart)) {
@@ -2152,7 +2469,8 @@ public final class MinecartEngine {
 
         // Handle player body-pushing a stationary or slow cart on rails.
         for (Entity other : nearby) {
-            if (cart.hasPassenger(other) || other instanceof AbstractMinecart) {
+            if (cart.hasPassenger(other) || other instanceof AbstractMinecart
+                    || (struckEntityIds != null && struckEntityIds.contains(other.getId()))) {
                 continue;
             }
             if (other instanceof Player player && isFullEngineEnabled(false)) {
@@ -2163,11 +2481,14 @@ public final class MinecartEngine {
         }
     }
 
-    private static void handleFreeEntityCollisions(Level level, AbstractMinecart cart) {
+    private static void handleFreeEntityCollisions(
+            Level level, AbstractMinecart cart, @Nullable Set<Integer> struckEntityIds
+    ) {
         AABB box = cart.getBoundingBox().inflate(0.2D, 0.0D, 0.2D);
         List<Entity> nearby = level.getEntities(cart, box, EntitySelector.pushableBy(cart));
         for (Entity other : nearby) {
-            if (!cart.hasPassenger(other) && !(other instanceof AbstractMinecart)) {
+            if (!cart.hasPassenger(other) && !(other instanceof AbstractMinecart)
+                    && (struckEntityIds == null || !struckEntityIds.contains(other.getId()))) {
                 other.push(cart);
             }
         }
