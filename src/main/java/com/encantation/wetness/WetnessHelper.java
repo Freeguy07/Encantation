@@ -91,6 +91,21 @@ public final class WetnessHelper {
         }
     }
 
+    public static boolean canBeWetted(LivingEntity entity) {
+        return entity.isAlive() && isWetable(entity) && !isWaterproof(entity);
+    }
+
+    public static boolean applyWetness(LivingEntity entity) {
+        if (entity.level().isClientSide() || !canBeWetted(entity)) {
+            return false;
+        }
+        setWetTicks(entity, Math.max(getWetTicks(entity), WET_DURATION_TICKS));
+        if (entity.isOnFire()) {
+            extinguishFromWetness(entity);
+        }
+        return true;
+    }
+
     public static void syncWetStateFromSavedTicks(LivingEntity entity) {
         if (!entity.level().isClientSide()) {
             boolean wet = entity.getData(ModAttachments.WET_TICKS) > 0;
