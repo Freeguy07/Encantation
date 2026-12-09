@@ -25,6 +25,26 @@ public final class SpawnExclusionHelper {
     }
 
     /**
+     * Returns {@code true} if {@code squaredDistance} is small enough that a non-spectator player's
+     * 3x3x3 block exclusion box could contain the candidate spawn position.
+     */
+    public static boolean shouldCheckPlayerExclusionBox(double squaredDistance) {
+        return squaredDistance <= PLAYER_BOX_FAST_SKIP_DISTANCE_SQR;
+    }
+
+    /**
+     * Maps the 3x3x3 player exclusion decision onto the threshold compared in
+     * {@code NaturalSpawner#isRightDistanceToPlayerAndSpawnPoint} ({@code squaredDistance <= threshold}).
+     *
+     * <p>Returning {@link Double#POSITIVE_INFINITY} forces {@code squaredDistance <= threshold} to evaluate
+     * to {@code true} (blocking the spawn), while returning {@link Double#NEGATIVE_INFINITY} forces it to
+     * evaluate to {@code false} for all finite distances so vanilla's world-spawn and chunk checks run next.
+     */
+    public static double resolveExclusionThresholdSqr(boolean blocked) {
+        return blocked ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
+    }
+
+    /**
      * Returns {@code true} if the candidate spawn block {@code (spawnX, spawnY, spawnZ)} lies inside
      * the 3x3x3 block box centered on {@code (playerBlockX, playerBlockY, playerBlockZ)}.
      */

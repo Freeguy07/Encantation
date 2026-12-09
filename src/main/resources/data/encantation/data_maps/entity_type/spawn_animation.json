@@ -1,0 +1,8 @@
+{
+  "values": {
+    "minecraft:warden": {
+      "enabled": false,
+      "animation_style": "none"
+    }
+  }
+}

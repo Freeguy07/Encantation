@@ -3,6 +3,7 @@ package com.encantation.spawning;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SpawnExclusionHelperTest {
@@ -43,5 +44,30 @@ class SpawnExclusionHelperTest {
 
         assertTrue(worstDistSqr < SpawnExclusionHelper.PLAYER_BOX_FAST_SKIP_DISTANCE_SQR,
                 "Fast-skip threshold must strictly exceed worst-case distance inside 3x3x3 box: " + worstDistSqr);
+    }
+
+    @Test
+    void fastSkipCheckIncludesBoundaryAndSkipsGreaterDistances() {
+        assertTrue(SpawnExclusionHelper.shouldCheckPlayerExclusionBox(0.0D));
+        assertTrue(SpawnExclusionHelper.shouldCheckPlayerExclusionBox(8.5D));
+        assertTrue(SpawnExclusionHelper.shouldCheckPlayerExclusionBox(16.0D));
+        assertFalse(SpawnExclusionHelper.shouldCheckPlayerExclusionBox(16.0001D));
+        assertFalse(SpawnExclusionHelper.shouldCheckPlayerExclusionBox(576.0D));
+        assertFalse(SpawnExclusionHelper.shouldCheckPlayerExclusionBox(Double.NaN));
+    }
+
+    @Test
+    void resolvedThresholdMatchesVanillaLessThanOrEqualCheckSemantics() {
+        double blockedThreshold = SpawnExclusionHelper.resolveExclusionThresholdSqr(true);
+        double allowedThreshold = SpawnExclusionHelper.resolveExclusionThresholdSqr(false);
+
+        assertTrue(0.0D <= blockedThreshold);
+        assertTrue(16.0D <= blockedThreshold);
+        assertTrue(576.0D <= blockedThreshold);
+
+        assertFalse(0.0D <= allowedThreshold);
+        assertFalse(16.0D <= allowedThreshold);
+        assertFalse(576.0D <= allowedThreshold);
+        assertFalse(Double.NaN <= allowedThreshold);
     }
 }

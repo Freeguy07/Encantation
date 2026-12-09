@@ -1,0 +1,19 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:ender_dragon",
+    "minecraft:wither",
+    "minecraft:warden",
+    "minecraft:elder_guardian",
+    "minecraft:ghast",
+    "minecraft:phantom",
+    "minecraft:bat",
+    "minecraft:blaze",
+    "minecraft:bee",
+    "minecraft:parrot",
+    "minecraft:allay",
+    "minecraft:vex",
+    "minecraft:shulker",
+    "minecraft:strider"
+  ]
+}

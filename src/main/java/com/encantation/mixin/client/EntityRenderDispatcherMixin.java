@@ -1,5 +1,6 @@
 package com.encantation.mixin.client;
 
+import com.encantation.client.render.SpawnAnimationClientHandler;
 import com.encantation.rail.MinecartEngine;
 import com.encantation.rail.MinecartEngineState;
 import com.encantation.rail.MinecartMomentumPhysics;
@@ -13,6 +14,7 @@ import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.spongepowered.asm.mixin.Mixin;
@@ -111,6 +113,30 @@ public abstract class EntityRenderDispatcherMixin {
         } finally {
             poseStack.popPose();
         }
+    }
+
+    @WrapOperation(
+            method = "render",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderShadow(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/Entity;FFLnet/minecraft/world/level/LevelReader;F)V"
+            )
+    )
+    private void encantation$fadeShadowWhileEmerging(
+            PoseStack poseStack,
+            MultiBufferSource buffer,
+            Entity entity,
+            float weight,
+            float partialTicks,
+            LevelReader level,
+            float size,
+            Operation<Void> original
+    ) {
+        float scale = SpawnAnimationClientHandler.computeShadowOpacityScale(entity, partialTicks);
+        if (scale <= 0.01F) {
+            return;
+        }
+        original.call(poseStack, buffer, entity, weight * scale, partialTicks, level, size);
     }
 
     @Unique
