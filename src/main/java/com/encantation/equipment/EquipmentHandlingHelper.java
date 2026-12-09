@@ -96,7 +96,7 @@ public final class EquipmentHandlingHelper {
     }
 
     public static boolean isShovel(@Nullable ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack == null || stack.isEmpty() || BrokenItemHelper.isBroken(stack)) {
             return false;
         }
         return stack.is(ItemTags.SHOVELS)
@@ -105,7 +105,7 @@ public final class EquipmentHandlingHelper {
     }
 
     public static boolean isHoe(@Nullable ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack == null || stack.isEmpty() || BrokenItemHelper.isBroken(stack)) {
             return false;
         }
         return stack.is(ItemTags.HOES)
@@ -114,7 +114,7 @@ public final class EquipmentHandlingHelper {
     }
 
     public static boolean isPickaxe(@Nullable ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack == null || stack.isEmpty() || BrokenItemHelper.isBroken(stack)) {
             return false;
         }
         return stack.is(ItemTags.PICKAXES)

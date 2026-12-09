@@ -30,7 +30,8 @@ public record SyncConfigPayload(
         boolean shovelExtraKnockback,
         boolean hoeExtraReach,
         double hoeAdditionalReach,
-        boolean pickaxeIgnoresArmor
+        boolean pickaxeIgnoresArmor,
+        boolean preventItemLossOnBreak
 ) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<SyncConfigPayload> TYPE =
             new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "sync_config"));
@@ -61,6 +62,7 @@ public record SyncConfigPayload(
                 buf.writeBoolean(payload.hoeExtraReach());
                 buf.writeDouble(payload.hoeAdditionalReach());
                 buf.writeBoolean(payload.pickaxeIgnoresArmor());
+                buf.writeBoolean(payload.preventItemLossOnBreak());
             },
             buf -> new SyncConfigPayload(
                     buf.readBoolean(),
@@ -84,6 +86,7 @@ public record SyncConfigPayload(
                     buf.readBoolean(),
                     buf.readBoolean(),
                     buf.readDouble(),
+                    buf.readBoolean(),
                     buf.readBoolean()
             )
     );
@@ -115,7 +118,8 @@ public record SyncConfigPayload(
                 EncantationConfig.getLocalShovelExtraKnockbackEnabled(),
                 EncantationConfig.getLocalHoeExtraReachEnabled(),
                 EncantationConfig.getLocalHoeAdditionalReach(),
-                EncantationConfig.getLocalPickaxeIgnoresArmorEnabled()
+                EncantationConfig.getLocalPickaxeIgnoresArmorEnabled(),
+                EncantationConfig.getLocalPreventItemLossOnBreakEnabled()
         );
     }
 
@@ -143,7 +147,8 @@ public record SyncConfigPayload(
                     payload.shovelExtraKnockback(),
                     payload.hoeExtraReach(),
                     payload.hoeAdditionalReach(),
-                    payload.pickaxeIgnoresArmor()
+                    payload.pickaxeIgnoresArmor(),
+                    payload.preventItemLossOnBreak()
             );
             Runnable callback = clientSyncCallback;
             if (callback != null) {

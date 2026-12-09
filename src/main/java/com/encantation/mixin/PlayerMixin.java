@@ -1,13 +1,17 @@
 package com.encantation.mixin;
 
 import com.encantation.config.EncantationConfig;
+import com.encantation.equipment.BrokenItemHelper;
 import com.encantation.equipment.EquipmentHandlingHelper;
 import com.encantation.turtle.TurtleUpgradeHelper;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -17,9 +21,32 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class PlayerMixin {
     @Inject(method = "turtleHelmetTick", at = @At("HEAD"), cancellable = true)
     private void encantation$replaceTurtleHelmetWaterBreathing(CallbackInfo ci) {
-        if (TurtleUpgradeHelper.shouldReplaceVanillaWaterBreathing((Player) (Object) this)) {
+        Player self = (Player) (Object) this;
+        if (TurtleUpgradeHelper.shouldReplaceVanillaWaterBreathing(self)
+                || BrokenItemHelper.isBroken(self.getItemBySlot(EquipmentSlot.HEAD), self.level().isClientSide())) {
             ci.cancel();
         }
+    }
+
+    @WrapOperation(
+            method = "attack",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/item/Item;getAttackDamageBonus(Lnet/minecraft/world/entity/Entity;FLnet/minecraft/world/damagesource/DamageSource;)F"
+            )
+    )
+    private float encantation$suppressBrokenWeaponBonusDamage(
+            Item item,
+            Entity target,
+            float damage,
+            DamageSource damageSource,
+            Operation<Float> original
+    ) {
+        Player self = (Player) (Object) this;
+        if (BrokenItemHelper.isBroken(self.getWeaponItem(), self.level().isClientSide())) {
+            return 0.0F;
+        }
+        return original.call(item, target, damage, damageSource);
     }
 
     @WrapOperation(

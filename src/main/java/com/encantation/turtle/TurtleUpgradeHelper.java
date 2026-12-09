@@ -1,6 +1,7 @@
 package com.encantation.turtle;
 
 import com.encantation.config.EncantationConfig;
+import com.encantation.equipment.BrokenItemHelper;
 import com.encantation.oxygen.OxygenMechanicsHelper;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.FluidTags;
@@ -128,9 +129,12 @@ public final class TurtleUpgradeHelper {
     }
 
     public static boolean isWearingTurtleShell(Player player) {
-        return player != null
-                && player.getInventory() != null
-                && player.getItemBySlot(EquipmentSlot.HEAD).is(Items.TURTLE_HELMET);
+        if (player == null || player.getInventory() == null) {
+            return false;
+        }
+        ItemStack head = player.getItemBySlot(EquipmentSlot.HEAD);
+        boolean isClient = player.level() != null && player.level().isClientSide();
+        return head.is(Items.TURTLE_HELMET) && !BrokenItemHelper.isBroken(head, isClient);
     }
 
     public static int computePlayerMaxAirSupply(Player player, int baseMaxAir) {
@@ -164,8 +168,8 @@ public final class TurtleUpgradeHelper {
         if (player == null || player.level().isClientSide()) {
             return;
         }
-        boolean wasTurtle = fromStack.is(Items.TURTLE_HELMET);
-        boolean isTurtle = toStack.is(Items.TURTLE_HELMET);
+        boolean wasTurtle = fromStack.is(Items.TURTLE_HELMET) && !BrokenItemHelper.isBroken(fromStack, false);
+        boolean isTurtle = toStack.is(Items.TURTLE_HELMET) && !BrokenItemHelper.isBroken(toStack, false);
         if (wasTurtle == isTurtle) {
             return;
         }

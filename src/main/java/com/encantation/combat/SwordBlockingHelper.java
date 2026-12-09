@@ -1,5 +1,6 @@
 package com.encantation.combat;
 
+import com.encantation.equipment.BrokenItemHelper;
 import com.encantation.tag.ModTags;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.stats.Stats;
@@ -42,11 +43,12 @@ public final class SwordBlockingHelper {
     }
 
     public static boolean canSwordBlock(ItemStack stack) {
-        return !stack.isEmpty() && stack.is(ModTags.Items.SWORD_CAN_BLOCK);
+        return !stack.isEmpty() && !BrokenItemHelper.isBroken(stack) && stack.is(ModTags.Items.SWORD_CAN_BLOCK);
     }
 
     public static boolean isBlockingItem(ItemStack stack) {
         return !stack.isEmpty()
+                && !BrokenItemHelper.isBroken(stack)
                 && (canSwordBlock(stack)
                 || stack.canPerformAction(ItemAbilities.SHIELD_BLOCK)
                 || stack.getUseAnimation() == UseAnim.BLOCK);
@@ -79,7 +81,7 @@ public final class SwordBlockingHelper {
     }
 
     public static boolean shouldYieldToOffhand(Player player, ItemStack offhand) {
-        if (offhand.isEmpty() || canSwordBlock(offhand)) {
+        if (offhand.isEmpty() || canSwordBlock(offhand) || BrokenItemHelper.isBroken(offhand, player.level().isClientSide())) {
             return false;
         }
         if (offhand.canPerformAction(ItemAbilities.SHIELD_BLOCK)) {

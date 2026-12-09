@@ -1,8 +1,10 @@
 package com.encantation.config;
 
+import com.encantation.beacon.BeaconRangeMath;
 import com.encantation.boat.BoatAirPhysics;
 import com.encantation.boat.BoatJumpPhysics;
 import com.encantation.compat.MiningSparksHelper;
+import com.encantation.equipment.BrokenItemHelper;
 import com.encantation.equipment.EquipmentHandlingHelper;
 import com.encantation.fog.DimensionFogSettings;
 import com.encantation.fog.FogCondition;
@@ -32,6 +34,7 @@ public final class EncantationConfig {
     public static final ModConfigSpec.BooleanValue HOE_EXTRA_REACH;
     public static final ModConfigSpec.DoubleValue HOE_ADDITIONAL_REACH;
     public static final ModConfigSpec.BooleanValue PICKAXE_IGNORES_ARMOR;
+    public static final ModConfigSpec.BooleanValue PREVENT_ITEM_LOSS_ON_BREAK;
     public static final ModConfigSpec.BooleanValue REQUIRE_COAL_TO_EDIT_SIGNS;
     public static final ModConfigSpec.BooleanValue CONSUME_COAL_ON_SIGN_EDIT;
     public static final ModConfigSpec.BooleanValue ENABLE_DAILY_WEATHER_CYCLE;
@@ -131,6 +134,7 @@ public final class EncantationConfig {
     public static final ModConfigSpec.BooleanValue ENABLE_BOAT_JUMPING;
     public static final ModConfigSpec.BooleanValue ENABLE_BOAT_AIRBORNE_TILT;
     public static final ModConfigSpec.BooleanValue ENABLE_BOAT_FALL_IMPACT_DAMAGE;
+    public static final ModConfigSpec.BooleanValue EXPONENTIAL_BEACON_RANGE;
     public static final ModConfigSpec.BooleanValue MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING;
     public static final ModConfigSpec.BooleanValue CAVERNS_AND_CHASMS_MINING_SPARKS;
 
@@ -195,6 +199,7 @@ public final class EncantationConfig {
     private static volatile Boolean serverSyncedHoeExtraReach;
     private static volatile Double serverSyncedHoeAdditionalReach;
     private static volatile Boolean serverSyncedPickaxeIgnoresArmor;
+    private static volatile Boolean serverSyncedPreventItemLossOnBreak;
 
     // Volatile primitive caches for hot-path local config toggles (refreshed on config load/reload).
     private static volatile boolean localCachesLoaded;
@@ -228,11 +233,13 @@ public final class EncantationConfig {
     private static volatile boolean cachedBoatJumpingEnabled = BoatJumpPhysics.DEFAULT_ENABLED;
     private static volatile boolean cachedBoatAirborneTiltEnabled = BoatAirPhysics.DEFAULT_AIRBORNE_TILT_ENABLED;
     private static volatile boolean cachedBoatFallImpactDamageEnabled = BoatAirPhysics.DEFAULT_FALL_IMPACT_DAMAGE_ENABLED;
+    private static volatile boolean cachedExponentialBeaconRange = BeaconRangeMath.DEFAULT_ENABLED;
     private static volatile boolean cachedNoExtraWeaponDurabilityLoss = EquipmentHandlingHelper.DEFAULT_NO_EXTRA_WEAPON_DURABILITY_LOSS;
     private static volatile boolean cachedShovelExtraKnockback = EquipmentHandlingHelper.DEFAULT_SHOVEL_EXTRA_KNOCKBACK;
     private static volatile boolean cachedHoeExtraReach = EquipmentHandlingHelper.DEFAULT_HOE_EXTRA_REACH;
     private static volatile double cachedHoeAdditionalReach = EquipmentHandlingHelper.DEFAULT_HOE_ADDITIONAL_REACH;
     private static volatile boolean cachedPickaxeIgnoresArmor = EquipmentHandlingHelper.DEFAULT_PICKAXE_IGNORES_ARMOR;
+    private static volatile boolean cachedPreventItemLossOnBreak = BrokenItemHelper.DEFAULT_PREVENT_ITEM_LOSS_ON_BREAK;
     private static volatile boolean cachedModestMealsStamina = true;
     private static volatile boolean cachedCavernsAndChasmsMiningSparks = MiningSparksHelper.DEFAULT_ENABLED;
 
@@ -610,6 +617,10 @@ public final class EncantationConfig {
                 .comment("If true, direct melee attacks with pickaxes pierce target armor and armor toughness.")
                 .define("pickaxe_ignores_armor", EquipmentHandlingHelper.DEFAULT_PICKAXE_IGNORES_ARMOR);
 
+        PREVENT_ITEM_LOSS_ON_BREAK = builder
+                .comment("If true, eligible damageable items (maxDamage > 1 and not in #encantation:ignore_broken_state) freeze at 1 durability instead of breaking, becoming unusable until repaired.")
+                .define("prevent_item_loss_on_break", BrokenItemHelper.DEFAULT_PREVENT_ITEM_LOSS_ON_BREAK);
+
         builder.pop();
 
         builder.pop();
@@ -783,6 +794,14 @@ public final class EncantationConfig {
         ENABLE_BOAT_FALL_IMPACT_DAMAGE = builder
                 .comment("If true, boats landing on land after falling more than 3 blocks or entering water after dropping more than 8 blocks take a single bare-hand player-hit wobble/damage instead of vanilla's plank/stick shattering.")
                 .define("enable_boat_fall_impact_damage", BoatAirPhysics.DEFAULT_FALL_IMPACT_DAMAGE_ENABLED);
+
+        builder.pop();
+
+        builder.comment("Beacon effect radius scaling settings").push("beacons");
+
+        EXPONENTIAL_BEACON_RANGE = builder
+                .comment("If true, beacon horizontal effect radius doubles with each pyramid layer starting at 64 blocks (64 / 128 / 256 / 512 blocks for Tiers 1-4, capped at 2048 blocks for modded taller pyramids).")
+                .define("exponential_beacon_range", BeaconRangeMath.DEFAULT_ENABLED);
 
         builder.pop();
         builder.pop();
@@ -1177,11 +1196,13 @@ public final class EncantationConfig {
         cachedBoatJumpingEnabled = ENABLE_BOAT_JUMPING.get();
         cachedBoatAirborneTiltEnabled = ENABLE_BOAT_AIRBORNE_TILT.get();
         cachedBoatFallImpactDamageEnabled = ENABLE_BOAT_FALL_IMPACT_DAMAGE.get();
+        cachedExponentialBeaconRange = EXPONENTIAL_BEACON_RANGE.get();
         cachedNoExtraWeaponDurabilityLoss = NO_EXTRA_WEAPON_DURABILITY_LOSS.get();
         cachedShovelExtraKnockback = SHOVEL_EXTRA_KNOCKBACK.get();
         cachedHoeExtraReach = HOE_EXTRA_REACH.get();
         cachedHoeAdditionalReach = EquipmentHandlingHelper.sanitizeHoeAdditionalReach(HOE_ADDITIONAL_REACH.get());
         cachedPickaxeIgnoresArmor = PICKAXE_IGNORES_ARMOR.get();
+        cachedPreventItemLossOnBreak = PREVENT_ITEM_LOSS_ON_BREAK.get();
         cachedModestMealsStamina = MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.get();
         cachedCavernsAndChasmsMiningSparks = CAVERNS_AND_CHASMS_MINING_SPARKS.get();
         refreshEffectiveEndGravityCaches();
@@ -1301,6 +1322,11 @@ public final class EncantationConfig {
     public static boolean getLocalBoatFallImpactDamageEnabled() {
         ensureLocalCachesLoaded();
         return cachedBoatFallImpactDamageEnabled;
+    }
+
+    public static boolean getLocalExponentialBeaconRangeEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedExponentialBeaconRange;
     }
 
     private static void ensureLocalCachesLoaded() {
@@ -1589,6 +1615,26 @@ public final class EncantationConfig {
         return synced != null ? synced : getLocalPickaxeIgnoresArmorEnabled();
     }
 
+    public static boolean getLocalPreventItemLossOnBreakEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedPreventItemLossOnBreak;
+    }
+
+    public static boolean isPreventItemLossOnBreakEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedPreventItemLossOnBreak;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalPreventItemLossOnBreakEnabled();
+    }
+
+    public static boolean getEffectivePreventItemLossOnBreakEnabled() {
+        Boolean synced = serverSyncedPreventItemLossOnBreak;
+        return synced != null ? synced : getLocalPreventItemLossOnBreakEnabled();
+    }
+
     public static boolean isModestMealsSwordBlockingStaminaEnabled(boolean isClientSide) {
         if (isClientSide) {
             Boolean synced = serverSyncedModestMealsStamina;
@@ -1621,7 +1667,8 @@ public final class EncantationConfig {
             boolean shovelExtraKnockback,
             boolean hoeExtraReach,
             double hoeAdditionalReach,
-            boolean pickaxeIgnoresArmor
+            boolean pickaxeIgnoresArmor,
+            boolean preventItemLossOnBreak
     ) {
         serverSyncedRemoveShieldBlockDelay = removeShieldBlockDelay;
         serverSyncedRequireCoalToEditSigns = requireCoalToEditSigns;
@@ -1645,6 +1692,7 @@ public final class EncantationConfig {
         serverSyncedHoeExtraReach = hoeExtraReach;
         serverSyncedHoeAdditionalReach = EquipmentHandlingHelper.sanitizeHoeAdditionalReach(hoeAdditionalReach);
         serverSyncedPickaxeIgnoresArmor = pickaxeIgnoresArmor;
+        serverSyncedPreventItemLossOnBreak = preventItemLossOnBreak;
         refreshEffectiveEndGravityCaches();
     }
 
@@ -1671,6 +1719,7 @@ public final class EncantationConfig {
         serverSyncedHoeExtraReach = null;
         serverSyncedHoeAdditionalReach = null;
         serverSyncedPickaxeIgnoresArmor = null;
+        serverSyncedPreventItemLossOnBreak = null;
         refreshEffectiveEndGravityCaches();
     }
 }

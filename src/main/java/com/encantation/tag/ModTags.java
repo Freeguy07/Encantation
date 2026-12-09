@@ -24,6 +24,11 @@ public final class ModTags {
                 ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "waterproof")
         );
 
+        public static final TagKey<Item> IGNORE_BROKEN_STATE = TagKey.create(
+                Registries.ITEM,
+                ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "ignore_broken_state")
+        );
+
         private Items() {
         }
     }

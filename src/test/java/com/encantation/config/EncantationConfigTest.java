@@ -125,11 +125,13 @@ class EncantationConfigTest {
         assertEquals(List.of("gameplay", "combat", "equipment", "hoe_extra_reach"), EncantationConfig.HOE_EXTRA_REACH.getPath());
         assertEquals(List.of("gameplay", "combat", "equipment", "hoe_additional_reach"), EncantationConfig.HOE_ADDITIONAL_REACH.getPath());
         assertEquals(List.of("gameplay", "combat", "equipment", "pickaxe_ignores_armor"), EncantationConfig.PICKAXE_IGNORES_ARMOR.getPath());
+        assertEquals(List.of("gameplay", "combat", "equipment", "prevent_item_loss_on_break"), EncantationConfig.PREVENT_ITEM_LOSS_ON_BREAK.getPath());
         assertTrue(EncantationConfig.getLocalNoExtraWeaponDurabilityLossEnabled());
         assertTrue(EncantationConfig.getLocalShovelExtraKnockbackEnabled());
         assertTrue(EncantationConfig.getLocalHoeExtraReachEnabled());
         assertEquals(3.0D, EncantationConfig.getLocalHoeAdditionalReach(), 1.0E-9D);
         assertTrue(EncantationConfig.getLocalPickaxeIgnoresArmorEnabled());
+        assertTrue(EncantationConfig.getLocalPreventItemLossOnBreakEnabled());
         assertEquals(List.of("gameplay", "sleep", "prevent_beds_from_setting_respawn_point"), EncantationConfig.PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT.getPath());
         assertEquals(List.of("gameplay", "sleep", "enable_sleep_nightmares"), EncantationConfig.ENABLE_SLEEP_NIGHTMARES.getPath());
         assertEquals(List.of("gameplay", "signs", "require_coal_to_edit_signs"), EncantationConfig.REQUIRE_COAL_TO_EDIT_SIGNS.getPath());
@@ -167,6 +169,8 @@ class EncantationConfigTest {
         assertTrue(EncantationConfig.getLocalBoatAirborneTiltEnabled());
         assertEquals(List.of("gameplay", "boats", "enable_boat_fall_impact_damage"), EncantationConfig.ENABLE_BOAT_FALL_IMPACT_DAMAGE.getPath());
         assertTrue(EncantationConfig.getLocalBoatFallImpactDamageEnabled());
+        assertEquals(List.of("gameplay", "beacons", "exponential_beacon_range"), EncantationConfig.EXPONENTIAL_BEACON_RANGE.getPath());
+        assertTrue(EncantationConfig.getLocalExponentialBeaconRangeEnabled());
 
         assertEquals(List.of("compatibility", "modest_meals", "stamina_consumed_on_sword_blocking"), EncantationConfig.MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.getPath());
         assertEquals(List.of("compatibility", "caverns_and_chasms", "mining_sparks"), EncantationConfig.CAVERNS_AND_CHASMS_MINING_SPARKS.getPath());
@@ -177,7 +181,7 @@ class EncantationConfigTest {
     void syncConfigPayloadCodecRoundTripsAnvilReworkAndEndGravityFlags() {
         com.encantation.network.SyncConfigPayload original = new com.encantation.network.SyncConfigPayload(
                 true, false, true, false, true, false, false, true, false, true, false, false, 0.25D, false, 48, false, false,
-                false, false, false, 4.5D, false
+                false, false, false, 4.5D, false, false
         );
         io.netty.buffer.ByteBuf buffer = io.netty.buffer.Unpooled.buffer();
         try {
@@ -197,6 +201,7 @@ class EncantationConfigTest {
             assertFalse(decoded.hoeExtraReach());
             assertEquals(4.5D, decoded.hoeAdditionalReach(), 1.0E-9D);
             assertFalse(decoded.pickaxeIgnoresArmor());
+            assertFalse(decoded.preventItemLossOnBreak());
 
             EncantationConfig.applyServerSync(
                     decoded.removeShieldBlockDelay(),
@@ -220,7 +225,8 @@ class EncantationConfigTest {
                     decoded.shovelExtraKnockback(),
                     decoded.hoeExtraReach(),
                     decoded.hoeAdditionalReach(),
-                    decoded.pickaxeIgnoresArmor()
+                    decoded.pickaxeIgnoresArmor(),
+                    decoded.preventItemLossOnBreak()
             );
             assertFalse(EncantationConfig.isTurtleScuteDropsEnabled(true));
             assertEquals(1.0D, EncantationConfig.getEffectiveEndGravityMultiplier(true), 1.0E-9D);
@@ -242,6 +248,8 @@ class EncantationConfigTest {
             assertEquals(3.0D, EncantationConfig.getHoeAdditionalReach(false), 1.0E-9D);
             assertFalse(EncantationConfig.isPickaxeIgnoresArmorEnabled(true));
             assertTrue(EncantationConfig.isPickaxeIgnoresArmorEnabled(false));
+            assertFalse(EncantationConfig.isPreventItemLossOnBreakEnabled(true));
+            assertTrue(EncantationConfig.isPreventItemLossOnBreakEnabled(false));
         } finally {
             EncantationConfig.clearServerSync();
             buffer.release();

@@ -1,6 +1,7 @@
 package com.encantation;
 
 import com.encantation.bloodmoon.BloodMoonManager;
+import com.encantation.client.DurabilityTooltipHelper;
 import com.encantation.client.gui.AnvilScreenExtension;
 import com.encantation.client.gui.CloudNoiseScreen;
 import com.encantation.client.gui.EncantationConfigSectionScreen;
@@ -20,6 +21,7 @@ import com.encantation.client.render.WaterLightFogTracker;
 import com.encantation.client.render.rail.RailPlacementPreviewRenderer;
 import com.encantation.client.render.rail.SplineRailAnchorRenderer;
 import com.encantation.config.EncantationConfig;
+import com.encantation.equipment.BrokenItemHelper;
 import com.encantation.equipment.EquipmentHandlingHelper;
 import com.encantation.mixin.client.CreativeModeTabsAccessor;
 import com.encantation.network.SyncBloodMoonPayload;
@@ -43,6 +45,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -61,9 +64,11 @@ import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
+import java.util.List;
 
 @Mod(value = Encantation.MODID, dist = Dist.CLIENT)
 public class EncantationClient {
@@ -94,6 +99,8 @@ public class EncantationClient {
         NeoForge.EVENT_BUS.addListener(EncantationClient::onClientTick);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onScreenRenderPost);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onAddAttributeTooltips);
+        NeoForge.EVENT_BUS.addListener(EncantationClient::onItemTooltip);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOW, DurabilityTooltipHelper::onItemTooltip);
         NeoForge.EVENT_BUS.addListener(SplineRailAnchorRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(RailPlacementPreviewRenderer::onRenderLevelStage);
         SyncConfigPayload.setClientSyncCallback(EncantationClient::invalidateCreativeTabsCache);
@@ -104,6 +111,20 @@ public class EncantationClient {
         HighAltitudeWeatherHelper.setClientCloudHeightResolver(level ->
                 level instanceof ClientLevel clientLevel ? clientLevel.effects().getCloudHeight() : null
         );
+    }
+
+    private static void onItemTooltip(ItemTooltipEvent event) {
+        ItemStack stack = event.getItemStack();
+        if (!BrokenItemHelper.isBroken(stack, true)) {
+            return;
+        }
+        List<Component> tooltip = event.getToolTip();
+        Component brokenLine = Component.translatable("tooltip.encantation.broken_item").withStyle(ChatFormatting.RED);
+        if (tooltip.isEmpty()) {
+            tooltip.add(brokenLine);
+        } else {
+            tooltip.add(1, brokenLine);
+        }
     }
 
     private static void onAddAttributeTooltips(AddAttributeTooltipsEvent event) {
