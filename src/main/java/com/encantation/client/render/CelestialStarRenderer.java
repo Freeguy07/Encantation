@@ -133,7 +133,11 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
     private final Matrix4f moonOccluderModelViewScratch = new Matrix4f();
     private final Matrix4f clipMatrixScratch = new Matrix4f();
     private final Vector3f horizonUpScratch = new Vector3f();
+    private final Vector3f sunDirEqScratch = new Vector3f(0.0F, 0.0F, 1.0F);
     private final Vector3f selectionZenithScratch = new Vector3f();
+    private final TwilightHorizonMath.MutableTwilightState twilightStateScratch =
+            new TwilightHorizonMath.MutableTwilightState();
+    private float twilightGlowSuppressionScratch;
     private final float[] frustumPlanesScratch = new float[16];
     private final int[] faceSpanCounts = new int[CelestialSphereMath.CUBE_FACE_COUNT];
     private final int[] spanStarts = new int[CelestialSphereMath.CUBE_FACE_COUNT * MAX_SPANS_PER_FACE];
@@ -553,6 +557,23 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         this.modelViewScratch.set(frustumMatrix).mul(this.celestialRotationScratch);
         CelestialSphereMath.zenithInEquatorial(latitudeDeg, lstRadians, this.horizonUpScratch);
 
+        if (TwilightHorizonRenderer.sampleTwilightState(level, partialTick, bloodMoonIntensity, this.twilightStateScratch)) {
+            float sx = this.twilightStateScratch.sunDirX;
+            float sy = this.twilightStateScratch.sunDirY;
+            // Transform world-space sun direction (sx, sy, 0) into equatorial coordinates via R^T
+            Matrix4f r = this.celestialRotationScratch;
+            this.sunDirEqScratch.set(
+                    r.m00() * sx + r.m01() * sy,
+                    r.m10() * sx + r.m11() * sy,
+                    r.m20() * sx + r.m21() * sy
+            );
+            this.twilightGlowSuppressionScratch =
+                    TwilightHorizonMath.computeStarTwilightSuppression(this.twilightStateScratch);
+        } else {
+            this.sunDirEqScratch.set(this.horizonUpScratch);
+            this.twilightGlowSuppressionScratch = 0.0F;
+        }
+
         drawStarDome(minecraft, this.faceBuffers, projectionMatrix, starVisibility, true, bloodMoonIntensity, false);
         return true;
     }
@@ -579,6 +600,7 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
 
         computeEndCelestialRotation(level, partialTick, this.celestialRotationScratch);
         this.modelViewScratch.set(frustumMatrix).mul(this.celestialRotationScratch);
+        this.twilightGlowSuppressionScratch = 0.0F;
 
         EndFlashManager.ensureActiveStarsBound(level);
         int totalDeadStars = EndFlashManager.packSuppressedStarsByFace(
@@ -760,6 +782,12 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         }
         if (uniforms.bloodMoonIntensity != null) {
             uniforms.bloodMoonIntensity.set(Mth.clamp(bloodMoonIntensity, 0.0F, 1.0F));
+        }
+        if (uniforms.sunDirEq != null) {
+            uniforms.sunDirEq.set(this.sunDirEqScratch.x, this.sunDirEqScratch.y, this.sunDirEqScratch.z);
+        }
+        if (uniforms.twilightGlowSuppression != null) {
+            uniforms.twilightGlowSuppression.set(horizonFadeEnabled ? this.twilightGlowSuppressionScratch : 0.0F);
         }
         if (uniforms.deadStarCount != null) {
             uniforms.deadStarCount.set(0.0F);
@@ -1196,6 +1224,8 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         @Nullable final Uniform starVisibility;
         @Nullable final Uniform horizonFadeEnabled;
         @Nullable final Uniform bloodMoonIntensity;
+        @Nullable final Uniform sunDirEq;
+        @Nullable final Uniform twilightGlowSuppression;
         @Nullable final Uniform deadStarCount;
         @Nullable final Uniform deadStars0;
         @Nullable final Uniform deadStars1;
@@ -1208,6 +1238,8 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
             this.starVisibility = shader.getUniform("StarVisibility");
             this.horizonFadeEnabled = shader.getUniform("HorizonFadeEnabled");
             this.bloodMoonIntensity = shader.getUniform("BloodMoonIntensity");
+            this.sunDirEq = shader.getUniform("SunDirEq");
+            this.twilightGlowSuppression = shader.getUniform("TwilightGlowSuppression");
             this.deadStarCount = shader.getUniform("DeadStarCount");
             this.deadStars0 = shader.getUniform("DeadStars0");
             this.deadStars1 = shader.getUniform("DeadStars1");

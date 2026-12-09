@@ -199,6 +199,46 @@ public final class DimensionLightingMath {
         outRgb[2] = clamp01(cb);
     }
 
+    /**
+     * Applies a restrained, luminance-preserving warm-amber (dusk) / warm-peach (dawn) tint bias
+     * to Overworld sky light during low-sun golden hour without raising ambient brightness or
+     * affecting caves ({@code skyLight == 0}).
+     */
+    public static void applyGoldenHourSkyLightTint(
+            Vector3f skyLightColor,
+            float goldenHourStrength,
+            float duskWeight
+    ) {
+        float s = clamp01(goldenHourStrength);
+        if (s <= 0.0F) {
+            return;
+        }
+        float origR = Math.max(0.0F, skyLightColor.x);
+        float origG = Math.max(0.0F, skyLightColor.y);
+        float origB = Math.max(0.0F, skyLightColor.z);
+        float origLum = 0.299F * origR + 0.587F * origG + 0.114F * origB;
+        if (origLum <= 1.0E-6F) {
+            return;
+        }
+
+        float dusk = clamp01(duskWeight);
+        float rMul = 1.0F + lerp(dusk, 0.10F, 0.14F) * s;
+        float gMul = 1.0F + lerp(dusk, 0.02F, 0.01F) * s;
+        float bMul = 1.0F - lerp(dusk, 0.11F, 0.16F) * s;
+
+        float tr = origR * rMul;
+        float tg = origG * gMul;
+        float tb = origB * bMul;
+        float newLum = 0.299F * tr + 0.587F * tg + 0.114F * tb;
+        if (newLum > 1.0E-6F) {
+            float norm = origLum / newLum;
+            tr *= norm;
+            tg *= norm;
+            tb *= norm;
+        }
+        skyLightColor.set(tr, tg, tb);
+    }
+
     private static void applyDarkenWorldAmount(Vector3f color, float darkenWorldAmount) {
         float d = clamp01(darkenWorldAmount);
         if (d > 0.0F) {

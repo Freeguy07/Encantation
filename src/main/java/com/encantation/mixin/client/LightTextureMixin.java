@@ -5,6 +5,8 @@ import com.encantation.bloodmoon.BloodMoonManager;
 import com.encantation.client.render.DimensionLightingConfig;
 import com.encantation.client.render.EndFlashManager;
 import com.encantation.client.render.MoonPhaseLightHelper;
+import com.encantation.client.render.TwilightHorizonMath;
+import com.encantation.client.render.TwilightHorizonRenderer;
 import com.encantation.lighting.DimensionLightingMath;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -65,6 +67,10 @@ public abstract class LightTextureMixin {
     @Unique
     private boolean encantation$dimBlockLightCacheValid;
 
+    @Unique
+    private final TwilightHorizonMath.MutableTwilightState encantation$lightTwilightState =
+            new TwilightHorizonMath.MutableTwilightState();
+
     @WrapOperation(
             method = "updateLightTexture",
             at = @At(
@@ -112,6 +118,18 @@ public abstract class LightTextureMixin {
 
         float bloodMoonIntensity = BloodMoonManager.getClientIntensity(level, partialTicks);
         if (level != null && level.getSkyFlashTime() <= 0) {
+            if (isOverworld
+                    && TwilightHorizonRenderer.isGoldenHourLightmapEnabled()
+                    && TwilightHorizonRenderer.sampleTwilightState(
+                            level, partialTicks, bloodMoonIntensity, this.encantation$lightTwilightState
+                    )) {
+                float goldenStrength = TwilightHorizonMath.computeGoldenHourLightStrength(this.encantation$lightTwilightState);
+                if (goldenStrength > 0.0F) {
+                    DimensionLightingMath.applyGoldenHourSkyLightTint(
+                            skyLightColor, goldenStrength, this.encantation$lightTwilightState.duskWeight
+                    );
+                }
+            }
             float nightBlueTint = MoonPhaseLightHelper.getClientNightBlueTint(level, partialTicks, bloodMoonIntensity);
             if (nightBlueTint > 0.0F) {
                 MoonPhaseLightHelper.applyNightBlueTint(skyLightColor, nightBlueTint);

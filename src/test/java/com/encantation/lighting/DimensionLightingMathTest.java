@@ -100,6 +100,41 @@ class DimensionLightingMathTest {
         assertTrue(flashOut[2] > idleOut[2] + 0.10F && flashOut[2] < 0.22F, "Expected subtle End fog glow that preserves void contrast");
     }
 
+    @Test
+    void goldenHourSkyLightTintAppliesSubtleWarmBiasWhilePreservingLuminance() {
+        // Zero strength leaves sky light untouched
+        Vector3f unchanged = new Vector3f(0.65F, 0.68F, 0.74F);
+        DimensionLightingMath.applyGoldenHourSkyLightTint(unchanged, 0.0F, 1.0F);
+        assertEquals(0.65F, unchanged.x, EPS);
+        assertEquals(0.68F, unchanged.y, EPS);
+        assertEquals(0.74F, unchanged.z, EPS);
+
+        // Pitch-black zero sky light remains zero (caves stay untouched)
+        Vector3f zero = new Vector3f(0.0F, 0.0F, 0.0F);
+        DimensionLightingMath.applyGoldenHourSkyLightTint(zero, 1.0F, 1.0F);
+        assertEquals(0.0F, zero.x, EPS);
+        assertEquals(0.0F, zero.y, EPS);
+        assertEquals(0.0F, zero.z, EPS);
+
+        // Dusk golden hour warms red and reduces blue while preserving perceived luminance
+        Vector3f dusk = new Vector3f(0.65F, 0.68F, 0.74F);
+        float origLum = 0.299F * dusk.x + 0.587F * dusk.y + 0.114F * dusk.z;
+        DimensionLightingMath.applyGoldenHourSkyLightTint(dusk, 1.0F, 1.0F);
+        float duskLum = 0.299F * dusk.x + 0.587F * dusk.y + 0.114F * dusk.z;
+        assertEquals(origLum, duskLum, EPS);
+        assertTrue(dusk.x > 0.65F, "Expected slight warm red boost, got " + dusk);
+        assertTrue(dusk.z < 0.74F, "Expected slight cool blue reduction, got " + dusk);
+        assertTrue(dusk.x < 0.78F, "Tint should remain restrained rather than neon");
+
+        // Dawn golden hour is gentler/cooler than dusk while still warming slightly
+        Vector3f dawn = new Vector3f(0.65F, 0.68F, 0.74F);
+        DimensionLightingMath.applyGoldenHourSkyLightTint(dawn, 1.0F, 0.0F);
+        float dawnLum = 0.299F * dawn.x + 0.587F * dawn.y + 0.114F * dawn.z;
+        assertEquals(origLum, dawnLum, EPS);
+        assertTrue(dawn.x > 0.65F && dawn.x < dusk.x, "Dawn golden hour should be softer than dusk");
+        assertTrue(dawn.z < 0.74F && dawn.z > dusk.z);
+    }
+
     private static float simulateLightTextureChannel(float linear, float gamma, float ambientFloor) {
         float c1 = linear + ambientFloor * (0.75F - linear);
         float inv = 1.0F - c1;

@@ -11,6 +11,8 @@ uniform float StarTime;
 uniform float StarVisibility;
 uniform float HorizonFadeEnabled;
 uniform float BloodMoonIntensity;
+uniform vec3 SunDirEq;
+uniform float TwilightGlowSuppression;
 uniform float DeadStarCount;
 uniform mat4 DeadStars0;
 uniform mat4 DeadStars1;
@@ -67,6 +69,7 @@ void main() {
     vec3 unitDir = Position * 0.01;
     float horizonFade = 1.0;
     float lowAltBoost = 0.0;
+    float twilightWashout = 1.0;
     if (HorizonFadeEnabled > 0.5) {
         float altitudeSin = dot(unitDir, HorizonUpEq);
         if (altitudeSin <= -0.02) {
@@ -78,6 +81,12 @@ void main() {
         }
         horizonFade = smoothstep(-0.02, 0.06, altitudeSin);
         lowAltBoost = 1.0 - smoothstep(0.0, 0.35, max(altitudeSin, 0.0));
+        if (TwilightGlowSuppression > 0.001) {
+            float sunAlign = max(dot(unitDir, SunDirEq), 0.0);
+            float solarBand = 1.0 - smoothstep(0.02, 0.56, max(altitudeSin, 0.0));
+            float wash = TwilightGlowSuppression * solarBand * (0.28 + 0.72 * sunAlign * sunAlign);
+            twilightWashout = 1.0 - clamp(wash, 0.0, 0.90);
+        }
     }
 
     float phase = UV0.x;
@@ -105,7 +114,7 @@ void main() {
             ? 1.0
             : 1.0 - smoothstep(dipStart, dipEnd, dipFactor);
 
-    float alpha = Color.a * StarVisibility * horizonFade * presence * shimmer;
+    float alpha = Color.a * StarVisibility * horizonFade * twilightWashout * presence * shimmer;
     vec3 starRgb = Color.rgb;
 
     if (BloodMoonIntensity > 0.001) {

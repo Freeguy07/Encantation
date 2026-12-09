@@ -1,0 +1,23 @@
+{
+  "vertex": "encantation:twilight_horizon",
+  "fragment": "encantation:twilight_horizon",
+  "samplers": [],
+  "uniforms": [
+    { "name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+    { "name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+    { "name": "ColorModulator", "type": "float", "count": 4, "values": [ 1.0, 1.0, 1.0, 1.0 ] },
+    { "name": "BaseFogColor", "type": "float", "count": 3, "values": [ 0.5, 0.6, 0.8 ] },
+    { "name": "BaseSkyColor", "type": "float", "count": 3, "values": [ 0.47, 0.65, 1.0 ] },
+    { "name": "HorizonLift", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "SunDir", "type": "float", "count": 3, "values": [ 0.0, 1.0, 0.0 ] },
+    { "name": "HorizonColor", "type": "float", "count": 3, "values": [ 0.95, 0.44, 0.19 ] },
+    { "name": "MidSkyColor", "type": "float", "count": 3, "values": [ 0.64, 0.27, 0.36 ] },
+    { "name": "ZenithColor", "type": "float", "count": 3, "values": [ 0.16, 0.15, 0.35 ] },
+    { "name": "AntiSolarShadowColor", "type": "float", "count": 3, "values": [ 0.11, 0.15, 0.29 ] },
+    { "name": "AntiSolarBeltColor", "type": "float", "count": 3, "values": [ 0.58, 0.35, 0.49 ] },
+    { "name": "MieHaloColor", "type": "float", "count": 3, "values": [ 1.0, 0.72, 0.38 ] },
+    { "name": "TwilightWeights", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+    { "name": "ScatteringParams", "type": "float", "count": 4, "values": [ 0.0, 16.0, 0.0, 1.0 ] },
+    { "name": "SunVisibility", "type": "float", "count": 1, "values": [ 1.0 ] }
+  ]
+}
