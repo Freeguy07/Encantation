@@ -122,5 +122,19 @@ public abstract class FogControlMixin {
             fogBlue = encantation$horizonBlendRgb[2];
             RenderSystem.clearColor(fogRed, fogGreen, fogBlue, 0.0F);
         }
+        FogControlManager.recordBaseFogColorSnapshot(
+                activeRenderInfo,
+                partialTicks,
+                level,
+                renderDistanceChunks,
+                bossColorModifier,
+                fogRed,
+                fogGreen,
+                fogBlue,
+                encantation$hasCapturedSkyColor,
+                encantation$capturedSkyR,
+                encantation$capturedSkyG,
+                encantation$capturedSkyB
+        );
     }
 }

@@ -89,11 +89,23 @@ public final class FogControlMath {
             return TimeOfDayOffset.ZERO;
         }
         TimeOfDayFogSettings todSettings = settings.timeOfDay();
-        double factor = nightFogFactor(normalizeTimeOfDay(state.timeOfDayTicks()));
+        double factor = nightFogFactorAtTicks(state.timeOfDayTicks());
         return new TimeOfDayOffset(
                 todSettings.nightStartOffsetPercent() * factor,
                 todSettings.nightEndOffsetPercent() * factor
         );
+    }
+
+    /**
+     * Evaluates the smooth {@code [0, 1]} night/early-morning fog shift envelope for an Overworld
+     * time-of-day tick value (ramps in across dusk {@code 12000..13500}, holds at {@code 1.0}
+     * overnight until sunrise {@code 0}, and fades smoothly out across morning {@code 0..2500}).
+     */
+    public static double nightFogFactorAtTicks(double timeOfDayTicks) {
+        if (!Double.isFinite(timeOfDayTicks) || timeOfDayTicks < 0.0D) {
+            return 0.0D;
+        }
+        return nightFogFactor(normalizeTimeOfDay(timeOfDayTicks));
     }
 
     /**

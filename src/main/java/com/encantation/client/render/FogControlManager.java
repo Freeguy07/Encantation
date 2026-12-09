@@ -2,6 +2,7 @@ package com.encantation.client.render;
 
 import com.encantation.bloodmoon.BloodMoonHelper;
 import com.encantation.bloodmoon.BloodMoonManager;
+import com.encantation.compat.IrisCompat;
 import com.encantation.config.EncantationConfig;
 import com.encantation.fog.FogControlMath;
 import com.encantation.fog.FogControlSettings;
@@ -9,6 +10,7 @@ import com.encantation.fog.FogEnvironment;
 import com.encantation.fog.FogHorizonBlendMath;
 import com.encantation.fog.FogShapeMode;
 import com.encantation.fog.FogWeatherState;
+import com.encantation.fog.ScreenSpaceHorizonFogMath;
 import com.encantation.fog.WaterFogTransition;
 import com.encantation.fog.WaterLightFogMath;
 import com.encantation.weather.WeatherType;
@@ -74,6 +76,70 @@ public final class FogControlManager {
     private static volatile float lastAppliedStart;
     private static volatile float lastAppliedEnd;
     private static volatile FogEnvironment lastAppliedEnvironment = FogEnvironment.TERRAIN;
+
+    private static final MutableTerrainFogSnapshot TERRAIN_FOG_SNAPSHOT = new MutableTerrainFogSnapshot();
+    private static final float[] SCRATCH_BASE_SKY_RGB = new float[3];
+
+    /**
+     * Zero-allocation per-frame snapshot of {@link FogControlManager}'s authoritative resolved
+     * terrain fog parameters, consumed by {@link TwilightHorizonRenderer}, {@link HorizonDepthFogRenderer},
+     * and {@link GradientCloudRenderer}.
+     */
+    public static final class MutableTerrainFogSnapshot {
+        public boolean postPassActive;
+        public boolean terrainFogSuppressed;
+        public float fogStart;
+        public float fogEnd;
+        public FogShapeMode fogShape = FogShapeMode.SPHERE;
+        public FogEnvironment environment = FogEnvironment.TERRAIN;
+        public float farPlaneDistance;
+        public int renderDistanceChunks;
+        public double sunny;
+        public double cloudy;
+        public double rain;
+        public double thunder;
+        public double bloodMoon;
+        public double timeOfDayTicks = -1.0D;
+        public float baseFogR;
+        public float baseFogG;
+        public float baseFogB;
+        public boolean hasBaseSkyColor;
+        public float baseSkyR;
+        public float baseSkyG;
+        public float baseSkyB;
+        public float horizonLift;
+        public float voidScale = 1.0F;
+        public float bossColorModifier;
+        public float nightVisionScale;
+
+        public void reset() {
+            this.postPassActive = false;
+            this.terrainFogSuppressed = false;
+            this.fogStart = 0.0F;
+            this.fogEnd = 0.0F;
+            this.fogShape = FogShapeMode.SPHERE;
+            this.environment = FogEnvironment.TERRAIN;
+            this.farPlaneDistance = 0.0F;
+            this.renderDistanceChunks = 0;
+            this.sunny = 0.0D;
+            this.cloudy = 0.0D;
+            this.rain = 0.0D;
+            this.thunder = 0.0D;
+            this.bloodMoon = 0.0D;
+            this.timeOfDayTicks = -1.0D;
+            this.baseFogR = 0.0F;
+            this.baseFogG = 0.0F;
+            this.baseFogB = 0.0F;
+            this.hasBaseSkyColor = false;
+            this.baseSkyR = 0.0F;
+            this.baseSkyG = 0.0F;
+            this.baseSkyB = 0.0F;
+            this.horizonLift = 0.0F;
+            this.voidScale = 1.0F;
+            this.bossColorModifier = 0.0F;
+            this.nightVisionScale = 0.0F;
+        }
+    }
 
     private FogControlManager() {
     }
@@ -196,6 +262,166 @@ public final class FogControlManager {
         lastWaterBiomeZ = Integer.MIN_VALUE;
         lastCloserWaterFog = false;
         hasLastApplied = false;
+        TERRAIN_FOG_SNAPSHOT.reset();
+    }
+
+    public static MutableTerrainFogSnapshot getTerrainFogSnapshot() {
+        return TERRAIN_FOG_SNAPSHOT;
+    }
+
+    /**
+     * Authoritative per-frame eligibility check shared across {@code FogRendererMixin},
+     * {@link #applyHorizonColorBlend}, {@link #applyFogOverride}, and {@link HorizonDepthFogRenderer}.
+     */
+    public static boolean isScreenSpacePostPassEligibleForFrame(
+            @Nullable Camera camera,
+            @Nullable ClientLevel level,
+            int renderDistanceChunks
+    ) {
+        if (camera == null || level == null) {
+            return false;
+        }
+        boolean isOverworld = level.dimension() == Level.OVERWORLD
+                && level.effects() instanceof DimensionSpecialEffects.OverworldEffects;
+        FogType fogType = camera.getFluidInCamera();
+        FogEnvironment env = fogType == FogType.NONE ? resolveEnvironment(fogType, level) : null;
+        Entity cameraEntity = camera.getEntity();
+        boolean obscured = cameraEntity instanceof LivingEntity living
+                && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS));
+        return ScreenSpaceHorizonFogMath.isPostPassActive(
+                isOverworld,
+                env,
+                getSettings(),
+                obscured,
+                Minecraft.useShaderTransparency(),
+                IrisCompat.isShaderPackInUse(),
+                renderDistanceChunks,
+                HorizonDepthFogRenderer.isShaderReady()
+        );
+    }
+
+    /**
+     * Records the final omnidirectional {@code BaseFogColor}, live post-processed zenith
+     * {@code BaseSkyColor}, shared {@code HorizonLift}, and frame post-processing scalars at the
+     * end of {@link FogRenderer#setupColor} so {@link TwilightHorizonRenderer},
+     * {@link HorizonDepthFogRenderer}, and {@link GradientCloudRenderer} consume identical values
+     * even when {@code horizonBlendPercent == 0%}.
+     */
+    public static void recordBaseFogColorSnapshot(
+            @Nullable Camera camera,
+            float partialTicks,
+            @Nullable ClientLevel level,
+            int renderDistanceChunks,
+            float bossColorModifier,
+            float fogRed,
+            float fogGreen,
+            float fogBlue,
+            boolean hasCapturedSkyColor,
+            float capturedSkyR,
+            float capturedSkyG,
+            float capturedSkyB
+    ) {
+        TERRAIN_FOG_SNAPSHOT.postPassActive = false;
+        TERRAIN_FOG_SNAPSHOT.terrainFogSuppressed = false;
+        TERRAIN_FOG_SNAPSHOT.baseFogR = fogRed;
+        TERRAIN_FOG_SNAPSHOT.baseFogG = fogGreen;
+        TERRAIN_FOG_SNAPSHOT.baseFogB = fogBlue;
+        TERRAIN_FOG_SNAPSHOT.renderDistanceChunks = renderDistanceChunks;
+        TERRAIN_FOG_SNAPSHOT.bossColorModifier = bossColorModifier;
+
+        float voidScale = 1.0F;
+        float nightVisionScale = 0.0F;
+        if (camera != null && level != null) {
+            voidScale = ((float) camera.getPosition().y - (float) level.getMinBuildHeight())
+                    * level.getLevelData().getClearColorScale();
+            Entity entity = camera.getEntity();
+            if (entity instanceof LivingEntity living
+                    && living.hasEffect(MobEffects.NIGHT_VISION)
+                    && !living.hasEffect(MobEffects.DARKNESS)) {
+                nightVisionScale = GameRenderer.getNightVisionScale(living, partialTicks);
+            }
+        }
+        TERRAIN_FOG_SNAPSHOT.voidScale = voidScale;
+        TERRAIN_FOG_SNAPSHOT.nightVisionScale = nightVisionScale;
+
+        boolean resolvedSky = false;
+        float skyR = fogRed;
+        float skyG = fogGreen;
+        float skyB = fogBlue;
+        if (hasCapturedSkyColor) {
+            skyR = capturedSkyR;
+            skyG = capturedSkyG;
+            skyB = capturedSkyB;
+            resolvedSky = true;
+        } else if (camera != null && level != null && level.effects().skyType() == DimensionSpecialEffects.SkyType.NORMAL) {
+            Vec3 skyColor = level.getSkyColor(camera.getPosition(), partialTicks);
+            skyR = (float) skyColor.x;
+            skyG = (float) skyColor.y;
+            skyB = (float) skyColor.z;
+            resolvedSky = true;
+        }
+
+        if (resolvedSky) {
+            FogHorizonBlendMath.computeHorizonTargetInto(
+                    skyR,
+                    skyG,
+                    skyB,
+                    0.0F,
+                    0.0F,
+                    0.0F,
+                    0.0F,
+                    voidScale,
+                    bossColorModifier,
+                    nightVisionScale,
+                    SCRATCH_BASE_SKY_RGB
+            );
+            TERRAIN_FOG_SNAPSHOT.baseSkyR = SCRATCH_BASE_SKY_RGB[0];
+            TERRAIN_FOG_SNAPSHOT.baseSkyG = SCRATCH_BASE_SKY_RGB[1];
+            TERRAIN_FOG_SNAPSHOT.baseSkyB = SCRATCH_BASE_SKY_RGB[2];
+            TERRAIN_FOG_SNAPSHOT.hasBaseSkyColor = true;
+        } else {
+            TERRAIN_FOG_SNAPSHOT.baseSkyR = fogRed;
+            TERRAIN_FOG_SNAPSHOT.baseSkyG = fogGreen;
+            TERRAIN_FOG_SNAPSHOT.baseSkyB = fogBlue;
+            TERRAIN_FOG_SNAPSHOT.hasBaseSkyColor = false;
+        }
+
+        if (level != null && level.dimension() == Level.OVERWORLD) {
+            float clampedPartial = Mth.clamp(partialTicks, 0.0F, 1.0F);
+            float rain = level.getRainLevel(clampedPartial);
+            float thunder = level.getThunderLevel(clampedPartial);
+            double cloudCoverage = CloudNoiseManager.getEffectiveCoverage(level);
+            float overcast = TwilightHorizonMath.overcastDamping(rain, thunder, cloudCoverage);
+            float sunDirY = TwilightHorizonMath.sunDirY(level.getTimeOfDay(clampedPartial));
+            float rawEnv = TwilightHorizonMath.twilightEnvelope(sunDirY);
+            float drama = TwilightHorizonMath.sanitizeIntensity(TwilightHorizonRenderer.getIntensity());
+            float dramaScale = drama <= 1.0F ? drama : 1.0F + (drama - 1.0F) * 0.14F;
+            float twilightEnv = Mth.clamp(rawEnv * dramaScale * (1.0F - overcast * 0.28F), 0.0F, 1.0F);
+            double timeOfDayTicks = (double) BloodMoonHelper.timeOfDay(level.getDayTime()) + clampedPartial;
+            float morningMist = ScreenSpaceHorizonFogMath.morningMistDiffusion(
+                    getSettings().timeOfDay(),
+                    timeOfDayTicks,
+                    twilightEnv,
+                    rain
+            );
+            TERRAIN_FOG_SNAPSHOT.horizonLift = TwilightHorizonMath.computeHorizonLift(overcast, morningMist);
+        } else {
+            TERRAIN_FOG_SNAPSHOT.horizonLift = 0.0F;
+        }
+    }
+
+    /**
+     * Restores the authoritative terrain fog distances &amp; shape after the screen-space post-pass
+     * finishes so translucent particles, clouds, weather, and first-person hand receive normal fog.
+     */
+    public static void restoreSuppressedTerrainFog() {
+        if (!TERRAIN_FOG_SNAPSHOT.terrainFogSuppressed) {
+            return;
+        }
+        RenderSystem.setShaderFogStart(TERRAIN_FOG_SNAPSHOT.fogStart);
+        RenderSystem.setShaderFogEnd(TERRAIN_FOG_SNAPSHOT.fogEnd);
+        RenderSystem.setShaderFogShape(toBlaze3dShape(TERRAIN_FOG_SNAPSHOT.fogShape));
+        TERRAIN_FOG_SNAPSHOT.terrainFogSuppressed = false;
     }
 
     public static FogWeatherState sampleWeatherState(@Nullable ClientLevel level, float partialTick) {
@@ -226,6 +452,9 @@ public final class FogControlManager {
             return;
         }
 
+        TERRAIN_FOG_SNAPSHOT.postPassActive = false;
+        TERRAIN_FOG_SNAPSHOT.terrainFogSuppressed = false;
+
         FogControlSettings settings = getSettings();
         if (!settings.enabled()) {
             WATER_FOG_TRANSITION.reset();
@@ -246,7 +475,8 @@ public final class FogControlManager {
             return;
         }
 
-        ClientLevel level = Minecraft.getInstance().level;
+        Minecraft minecraft = Minecraft.getInstance();
+        ClientLevel level = minecraft.level;
         FogEnvironment environment = resolveEnvironment(fogType, level);
 
         double sunny = 0.0D;
@@ -275,6 +505,10 @@ public final class FogControlManager {
                 ? EndFlashManager.getDragonPresence(level, partialTick)
                 : 0.0D;
 
+        int renderDistanceChunks = TERRAIN_FOG_SNAPSHOT.renderDistanceChunks > 0
+                ? TERRAIN_FOG_SNAPSHOT.renderDistanceChunks
+                : minecraft.options.getEffectiveRenderDistance();
+
         if (!FogControlMath.computeInto(
                 settings,
                 environment,
@@ -290,17 +524,42 @@ public final class FogControlManager {
                 endDragonPresence,
                 SCRATCH_FOG_RESULT
         )) {
+            float existingStart = RenderSystem.getShaderFogStart();
+            float existingEnd = RenderSystem.getShaderFogEnd();
+            FogShapeMode existingShape = fromBlaze3dShape(RenderSystem.getShaderFogShape());
             if (environment != FogEnvironment.WATER) {
-                WATER_FOG_TRANSITION.recordNonWaterFog(RenderSystem.getShaderFogStart(), RenderSystem.getShaderFogEnd());
+                WATER_FOG_TRANSITION.recordNonWaterFog(existingStart, existingEnd);
             } else {
                 WATER_FOG_TRANSITION.onSurfaced();
             }
             hasLastApplied = false;
+
+            // Even if terrain distance overrides are disabled, still support the screen-space post-pass
+            // using vanilla/modded terrain fog distances when eligible.
+            if (environment == FogEnvironment.TERRAIN
+                    && isScreenSpacePostPassEligibleForFrame(camera, level, renderDistanceChunks)) {
+                populateTerrainFogSnapshot(
+                        existingStart,
+                        existingEnd,
+                        existingShape,
+                        environment,
+                        farPlaneDistance,
+                        renderDistanceChunks,
+                        sunny,
+                        cloudy,
+                        rain,
+                        thunder,
+                        bloodMoon,
+                        timeOfDayTicks
+                );
+                suppressVanillaTerrainFog(existingShape);
+            }
             return;
         }
 
         float appliedStart = SCRATCH_FOG_RESULT.start;
         float appliedEnd = SCRATCH_FOG_RESULT.end;
+        FogShapeMode appliedShape = SCRATCH_FOG_RESULT.shape;
         if (environment == FogEnvironment.WATER) {
             WATER_FOG_TRANSITION.ensureSubmergedForFrame(appliedStart, appliedEnd, farPlaneDistance);
             appliedStart = WATER_FOG_TRANSITION.sampleStart(partialTick);
@@ -309,17 +568,76 @@ public final class FogControlManager {
             WATER_FOG_TRANSITION.recordNonWaterFog(appliedStart, appliedEnd);
         }
 
-        RenderSystem.setShaderFogStart(appliedStart);
-        RenderSystem.setShaderFogEnd(appliedEnd);
-        RenderSystem.setShaderFogShape(toBlaze3dShape(SCRATCH_FOG_RESULT.shape));
-
         lastAppliedStart = appliedStart;
         lastAppliedEnd = appliedEnd;
         lastAppliedEnvironment = environment;
         hasLastApplied = true;
+
+        if (environment == FogEnvironment.TERRAIN
+                && isScreenSpacePostPassEligibleForFrame(camera, level, renderDistanceChunks)) {
+            populateTerrainFogSnapshot(
+                    appliedStart,
+                    appliedEnd,
+                    appliedShape,
+                    environment,
+                    farPlaneDistance,
+                    renderDistanceChunks,
+                    sunny,
+                    cloudy,
+                    rain,
+                    thunder,
+                    bloodMoon,
+                    timeOfDayTicks
+            );
+            suppressVanillaTerrainFog(appliedShape);
+            return;
+        }
+
+        RenderSystem.setShaderFogStart(appliedStart);
+        RenderSystem.setShaderFogEnd(appliedEnd);
+        RenderSystem.setShaderFogShape(toBlaze3dShape(appliedShape));
+    }
+
+    private static void populateTerrainFogSnapshot(
+            float start,
+            float end,
+            FogShapeMode shape,
+            FogEnvironment environment,
+            float farPlaneDistance,
+            int renderDistanceChunks,
+            double sunny,
+            double cloudy,
+            double rain,
+            double thunder,
+            double bloodMoon,
+            double timeOfDayTicks
+    ) {
+        TERRAIN_FOG_SNAPSHOT.fogStart = start;
+        TERRAIN_FOG_SNAPSHOT.fogEnd = end;
+        TERRAIN_FOG_SNAPSHOT.fogShape = shape;
+        TERRAIN_FOG_SNAPSHOT.environment = environment;
+        TERRAIN_FOG_SNAPSHOT.farPlaneDistance = farPlaneDistance;
+        TERRAIN_FOG_SNAPSHOT.renderDistanceChunks = renderDistanceChunks;
+        TERRAIN_FOG_SNAPSHOT.sunny = sunny;
+        TERRAIN_FOG_SNAPSHOT.cloudy = cloudy;
+        TERRAIN_FOG_SNAPSHOT.rain = rain;
+        TERRAIN_FOG_SNAPSHOT.thunder = thunder;
+        TERRAIN_FOG_SNAPSHOT.bloodMoon = bloodMoon;
+        TERRAIN_FOG_SNAPSHOT.timeOfDayTicks = timeOfDayTicks;
+        TERRAIN_FOG_SNAPSHOT.postPassActive = true;
+    }
+
+    private static void suppressVanillaTerrainFog(FogShapeMode shape) {
+        RenderSystem.setShaderFogStart(ScreenSpaceHorizonFogMath.SUPPRESSED_VANILLA_FOG_DISTANCE);
+        RenderSystem.setShaderFogEnd(ScreenSpaceHorizonFogMath.SUPPRESSED_VANILLA_FOG_DISTANCE);
+        RenderSystem.setShaderFogShape(toBlaze3dShape(shape));
+        TERRAIN_FOG_SNAPSHOT.terrainFogSuppressed = true;
     }
 
     private static final float[] SCRATCH_HORIZON_TARGET_RGB = new float[3];
+    private static final float[] SCRATCH_DIR_HORIZON_RGB = new float[3];
+    private static final TwilightHorizonMath.MutableTwilightState SCRATCH_TWILIGHT_STATE =
+            new TwilightHorizonMath.MutableTwilightState();
 
     /**
      * Blends the final post-hook terrain fog color (including custom biome fog colors from
@@ -381,42 +699,104 @@ public final class FogControlManager {
             skyB = (float) skyColor.z;
         }
 
-        float sunriseR = 0.0F;
-        float sunriseG = 0.0F;
-        float sunriseB = 0.0F;
-        float sunriseWeight = 0.0F;
-        if (renderDistanceChunks >= 4) {
-            float sunDirX = Mth.sin(level.getSunAngle(partialTicks)) > 0.0F ? -1.0F : 1.0F;
-            float lookDot = camera.getLookVector().x() * sunDirX;
-            if (lookDot > 0.0F) {
-                float[] sunrise = level.effects().getSunriseColor(level.getTimeOfDay(partialTicks), partialTicks);
-                if (sunrise != null) {
-                    sunriseR = sunrise[0];
-                    sunriseG = sunrise[1];
-                    sunriseB = sunrise[2];
-                    sunriseWeight = lookDot * sunrise[3];
-                }
-            }
-        }
-
         float voidScale = ((float) camera.getPosition().y - (float) level.getMinBuildHeight())
                 * level.getLevelData().getClearColorScale();
 
-        FogHorizonBlendMath.computeHorizonTargetInto(
-                skyR,
-                skyG,
-                skyB,
-                sunriseR,
-                sunriseG,
-                sunriseB,
-                sunriseWeight,
-                voidScale,
-                bossColorModifier,
-                nightVisionScale,
-                SCRATCH_HORIZON_TARGET_RGB
-        );
+        // When the screen-space depth post-pass is eligible, keep BaseFogColor strictly omnidirectional
+        // so both the sky dome clear color and per-pixel depth fog evaluate twilight identically with zero seam.
+        boolean screenSpaceActive = isScreenSpacePostPassEligibleForFrame(camera, level, renderDistanceChunks);
+
+        boolean usedDirectionalTwilight = false;
+        if (!screenSpaceActive && renderDistanceChunks >= 4 && TwilightHorizonRenderer.isCloudFogTintEnabled()) {
+            float bloodMoonIntensity = BloodMoonManager.getClientIntensity(level, partialTicks);
+            if (TwilightHorizonRenderer.sampleTwilightState(level, partialTicks, bloodMoonIntensity, SCRATCH_TWILIGHT_STATE)) {
+                TwilightHorizonMath.computeDirectionalHorizonRgb(
+                        SCRATCH_TWILIGHT_STATE,
+                        skyR,
+                        skyG,
+                        skyB,
+                        camera.getLookVector().x(),
+                        camera.getLookVector().z(),
+                        SCRATCH_DIR_HORIZON_RGB
+                );
+                FogHorizonBlendMath.computeDirectionalHorizonTargetInto(
+                        SCRATCH_DIR_HORIZON_RGB[0],
+                        SCRATCH_DIR_HORIZON_RGB[1],
+                        SCRATCH_DIR_HORIZON_RGB[2],
+                        voidScale,
+                        bossColorModifier,
+                        nightVisionScale,
+                        SCRATCH_HORIZON_TARGET_RGB
+                );
+                usedDirectionalTwilight = true;
+            }
+        }
+
+        if (!usedDirectionalTwilight) {
+            float sunriseR = 0.0F;
+            float sunriseG = 0.0F;
+            float sunriseB = 0.0F;
+            float sunriseWeight = 0.0F;
+            if (!screenSpaceActive
+                    && renderDistanceChunks >= 4
+                    && !(TwilightHorizonRenderer.isCloudFogTintEnabled()
+                            && TwilightHorizonRenderer.isEligibleOverworld(level))) {
+                float sunDirX = Mth.sin(level.getSunAngle(partialTicks)) > 0.0F ? -1.0F : 1.0F;
+                float lookDot = camera.getLookVector().x() * sunDirX;
+                if (lookDot > 0.0F) {
+                    float[] sunrise = level.effects().getSunriseColor(level.getTimeOfDay(partialTicks), partialTicks);
+                    if (sunrise != null) {
+                        sunriseR = sunrise[0];
+                        sunriseG = sunrise[1];
+                        sunriseB = sunrise[2];
+                        sunriseWeight = lookDot * sunrise[3];
+                    }
+                }
+            }
+
+            FogHorizonBlendMath.computeHorizonTargetInto(
+                    skyR,
+                    skyG,
+                    skyB,
+                    sunriseR,
+                    sunriseG,
+                    sunriseB,
+                    sunriseWeight,
+                    voidScale,
+                    bossColorModifier,
+                    nightVisionScale,
+                    SCRATCH_HORIZON_TARGET_RGB
+            );
+        }
 
         float blendFactor = FogHorizonBlendMath.blendFactorFromPercent(settings.horizonBlendPercent());
+        if (!usedDirectionalTwilight && level.dimension() == Level.OVERWORLD) {
+            float clampedPartial = Mth.clamp(partialTicks, 0.0F, 1.0F);
+            float rain = level.getRainLevel(clampedPartial);
+            float thunder = level.getThunderLevel(clampedPartial);
+            double cloudCoverage = CloudNoiseManager.getEffectiveCoverage(level);
+            float overcast = TwilightHorizonMath.overcastDamping(rain, thunder, cloudCoverage);
+            float sunDirY = TwilightHorizonMath.sunDirY(level.getTimeOfDay(clampedPartial));
+            float rawEnv = TwilightHorizonMath.twilightEnvelope(sunDirY);
+            float drama = TwilightHorizonMath.sanitizeIntensity(TwilightHorizonRenderer.getIntensity());
+            float dramaScale = drama <= 1.0F ? drama : 1.0F + (drama - 1.0F) * 0.14F;
+            float twilightEnv = Mth.clamp(rawEnv * dramaScale * (1.0F - overcast * 0.28F), 0.0F, 1.0F);
+            double timeOfDayTicks = (double) BloodMoonHelper.timeOfDay(level.getDayTime()) + clampedPartial;
+            float morningMist = ScreenSpaceHorizonFogMath.morningMistDiffusion(
+                    settings.timeOfDay(),
+                    timeOfDayTicks,
+                    twilightEnv,
+                    rain
+            );
+            blendFactor = FogHorizonBlendMath.computeClearAirHorizonBlendFactor(
+                    blendFactor,
+                    sunDirY,
+                    overcast,
+                    morningMist,
+                    rain,
+                    thunder
+            );
+        }
         FogHorizonBlendMath.blendFogIntoHorizon(
                 fogRed,
                 fogGreen,
@@ -480,5 +860,9 @@ public final class FogControlManager {
 
     private static FogShape toBlaze3dShape(FogShapeMode shapeMode) {
         return shapeMode == FogShapeMode.SPHERE ? FogShape.SPHERE : FogShape.CYLINDER;
+    }
+
+    private static FogShapeMode fromBlaze3dShape(@Nullable FogShape shape) {
+        return shape == FogShape.CYLINDER ? FogShapeMode.CYLINDER : FogShapeMode.SPHERE;
     }
 }

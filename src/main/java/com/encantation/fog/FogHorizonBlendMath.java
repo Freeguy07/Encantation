@@ -102,6 +102,95 @@ public final class FogHorizonBlendMath {
     }
 
     /**
+     * Computes the effective directional twilight horizon fog target from an azimuth-evaluated
+     * sky horizon RGB {@code (dirHorizonR, dirHorizonG, dirHorizonB)} by applying the same
+     * post-processing stages as vanilla {@code FogRenderer.setupColor}: void darkening,
+     * boss darkening, and Night Vision normalization.
+     */
+    public static void computeDirectionalHorizonTargetInto(
+            float dirHorizonR,
+            float dirHorizonG,
+            float dirHorizonB,
+            float voidScale,
+            float bossColorModifier,
+            float nightVisionScale,
+            float[] outRgb
+    ) {
+        computeHorizonTargetInto(
+                dirHorizonR,
+                dirHorizonG,
+                dirHorizonB,
+                0.0F,
+                0.0F,
+                0.0F,
+                0.0F,
+                voidScale,
+                bossColorModifier,
+                nightVisionScale,
+                outRgb
+        );
+    }
+
+    /**
+     * Smoothly blends terrain fog RGB toward the azimuth-matched directional twilight horizon target
+     * so distant terrain silhouettes dissolve cleanly into the twilight sky dome (warm amber/rose
+     * toward the rising/setting sun, cooler twilight blue-violet away from it).
+     */
+    public static void applyDirectionalTwilightFogInto(
+            float fogR,
+            float fogG,
+            float fogB,
+            float dirHorizonTargetR,
+            float dirHorizonTargetG,
+            float dirHorizonTargetB,
+            float twilightEnvelope,
+            int renderDistanceChunks,
+            float[] outRgb
+    ) {
+        if (renderDistanceChunks < 4 || !Float.isFinite(twilightEnvelope) || twilightEnvelope <= 0.0F) {
+            outRgb[0] = fogR;
+            outRgb[1] = fogG;
+            outRgb[2] = fogB;
+            return;
+        }
+        float env = Math.min(1.0F, twilightEnvelope);
+        float distRamp = Math.max(0.0F, Math.min(1.0F, (renderDistanceChunks - 3.0F) / 5.0F));
+        float blend = env * distRamp * 0.78F;
+        blendFogIntoHorizon(fogR, fogG, fogB, dirHorizonTargetR, dirHorizonTargetG, dirHorizonTargetB, blend, outRgb);
+    }
+
+    /**
+     * Computes an effective horizon blend factor in {@code [0, 1]} that gently harmonizes clear-air
+     * night and clear-air day horizon base colors closer to the live zenith sky hue while strictly
+     * preserving {@code 0.0} (custom modded biome fog untouched) and relaxing back to
+     * {@code baseBlendFactor} under overcast clouds, rain, thunder, or morning mist.
+     */
+    public static float computeClearAirHorizonBlendFactor(
+            float baseBlendFactor,
+            float sunDirY,
+            float overcastDamping,
+            float morningMistDiffusion,
+            float rainLevel,
+            float thunderLevel
+    ) {
+        float base = clamp01(baseBlendFactor);
+        if (base <= 0.0F || base >= 1.0F) {
+            return base;
+        }
+        float weather = Math.max(clamp01(overcastDamping), Math.max(clamp01(rainLevel), clamp01(thunderLevel)));
+        float mist = clamp01(morningMistDiffusion);
+        float clearAir = (1.0F - weather) * (1.0F - mist);
+        if (clearAir <= 1.0E-5F) {
+            return base;
+        }
+        float sy = Float.isFinite(sunDirY) ? Math.max(-1.0F, Math.min(1.0F, sunDirY)) : 0.0F;
+        float nightWeight = smoothstep(0.05F, -0.22F, sy);
+        float dayWeight = smoothstep(0.08F, 0.40F, sy);
+        float cohesionBoost = (nightWeight * 0.26F + dayWeight * 0.16F) * clearAir;
+        return clamp01(base + (1.0F - base) * cohesionBoost);
+    }
+
+    /**
      * Linearly blends a final fog color {@code (fogR, fogG, fogB)} toward a horizon sky target
      * {@code (horizonR, horizonG, horizonB)} by {@code blendFactor} clamped to {@code [0, 1]}.
      */
@@ -115,9 +204,25 @@ public final class FogHorizonBlendMath {
             float blendFactor,
             float[] outRgb
     ) {
-        float t = Float.isFinite(blendFactor) ? Math.max(0.0F, Math.min(1.0F, blendFactor)) : 0.0F;
+        float t = clamp01(blendFactor);
         outRgb[0] = fogR + (horizonR - fogR) * t;
         outRgb[1] = fogG + (horizonG - fogG) * t;
         outRgb[2] = fogB + (horizonB - fogB) * t;
+    }
+
+    private static float smoothstep(float edge0, float edge1, float x) {
+        float denom = edge1 - edge0;
+        if (Math.abs(denom) < 1.0E-6F) {
+            return x >= edge1 ? 1.0F : 0.0F;
+        }
+        float t = clamp01((x - edge0) / denom);
+        return t * t * (3.0F - 2.0F * t);
+    }
+
+    private static float clamp01(float value) {
+        if (!Float.isFinite(value) || value <= 0.0F) {
+            return 0.0F;
+        }
+        return Math.min(1.0F, value);
     }
 }

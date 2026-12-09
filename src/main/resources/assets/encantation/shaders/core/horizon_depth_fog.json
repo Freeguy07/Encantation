@@ -1,0 +1,33 @@
+{
+  "vertex": "encantation:horizon_depth_fog",
+  "fragment": "encantation:horizon_depth_fog",
+  "samplers": [
+    { "name": "DiffuseSampler" },
+    { "name": "DepthSampler" },
+    { "name": "OpaqueDepthSampler" }
+  ],
+  "uniforms": [
+    { "name": "InvProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+    { "name": "InvViewRotMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+    { "name": "HorizonFogStart", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "HorizonFogEnd", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "HorizonFogShape", "type": "int", "count": 1, "values": [ 0 ] },
+    { "name": "BaseFogColor", "type": "float", "count": 3, "values": [ 0.5, 0.6, 0.8 ] },
+    { "name": "BaseSkyColor", "type": "float", "count": 3, "values": [ 0.47, 0.65, 1.0 ] },
+    { "name": "HorizonLift", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "DirectionalWeight", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "MorningMistParams", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+    { "name": "SunDir", "type": "float", "count": 3, "values": [ 0.0, 1.0, 0.0 ] },
+    { "name": "HorizonColor", "type": "float", "count": 3, "values": [ 0.95, 0.44, 0.19 ] },
+    { "name": "MidSkyColor", "type": "float", "count": 3, "values": [ 0.64, 0.27, 0.36 ] },
+    { "name": "ZenithColor", "type": "float", "count": 3, "values": [ 0.16, 0.15, 0.35 ] },
+    { "name": "AntiSolarShadowColor", "type": "float", "count": 3, "values": [ 0.11, 0.15, 0.29 ] },
+    { "name": "AntiSolarBeltColor", "type": "float", "count": 3, "values": [ 0.58, 0.35, 0.49 ] },
+    { "name": "MieHaloColor", "type": "float", "count": 3, "values": [ 1.0, 0.72, 0.38 ] },
+    { "name": "TwilightWeights", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+    { "name": "ScatteringParams", "type": "float", "count": 4, "values": [ 0.0, 16.0, 0.0, 1.0 ] },
+    { "name": "SunVisibility", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "WaterOpacityParams", "type": "float", "count": 4, "values": [ 28.0, 112.0, 0.5, 0.0 ] },
+    { "name": "DeepWaterBodyColor", "type": "float", "count": 3, "values": [ 0.13, 0.25, 0.52 ] }
+  ]
+}

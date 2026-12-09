@@ -154,4 +154,63 @@ class FogHorizonBlendMathTest {
         assertEquals(0.0F, clampedOut[1], FLOAT_EPS);
         assertEquals(0.5F, clampedOut[2], FLOAT_EPS);
     }
+
+    @Test
+    void directionalTwilightFogMatchesPostProcessingAndRespectsRenderDistanceAndEnvelope() {
+        float[] target = new float[3];
+        FogHorizonBlendMath.computeDirectionalHorizonTargetInto(
+                0.90F, 0.45F, 0.20F,
+                0.5F, // voidFactor = 0.25
+                0.0F,
+                0.0F,
+                target
+        );
+        assertEquals(0.225F, target[0], FLOAT_EPS);
+        assertEquals(0.1125F, target[1], FLOAT_EPS);
+        assertEquals(0.05F, target[2], FLOAT_EPS);
+
+        float[] out = new float[3];
+        // Render distance < 4 or zero envelope is a no-op
+        FogHorizonBlendMath.applyDirectionalTwilightFogInto(0.20F, 0.30F, 0.50F, 0.90F, 0.45F, 0.20F, 1.0F, 3, out);
+        assertEquals(0.20F, out[0], FLOAT_EPS);
+        assertEquals(0.30F, out[1], FLOAT_EPS);
+        assertEquals(0.50F, out[2], FLOAT_EPS);
+
+        FogHorizonBlendMath.applyDirectionalTwilightFogInto(0.20F, 0.30F, 0.50F, 0.90F, 0.45F, 0.20F, 0.0F, 12, out);
+        assertEquals(0.20F, out[0], FLOAT_EPS);
+        assertEquals(0.30F, out[1], FLOAT_EPS);
+        assertEquals(0.50F, out[2], FLOAT_EPS);
+
+        // Full twilight at normal render distance pulls terrain fog strongly toward directional horizon target
+        FogHorizonBlendMath.applyDirectionalTwilightFogInto(0.20F, 0.30F, 0.50F, 0.90F, 0.45F, 0.20F, 1.0F, 12, out);
+        assertEquals(0.20F + (0.90F - 0.20F) * 0.78F, out[0], FLOAT_EPS);
+        assertEquals(0.30F + (0.45F - 0.30F) * 0.78F, out[1], FLOAT_EPS);
+        assertEquals(0.50F + (0.20F - 0.50F) * 0.78F, out[2], FLOAT_EPS);
+    }
+
+    @Test
+    void clearAirHorizonCohesionHarmonizesClearNightAndDayWithoutOverridingZeroOrWeather() {
+        // 0% strictly untouched even on crystal-clear midnight or midday; 100% stays 1.0
+        assertEquals(0.0F, FogHorizonBlendMath.computeClearAirHorizonBlendFactor(0.0F, -1.0F, 0.0F, 0.0F, 0.0F, 0.0F), FLOAT_EPS);
+        assertEquals(0.0F, FogHorizonBlendMath.computeClearAirHorizonBlendFactor(0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F), FLOAT_EPS);
+        assertEquals(1.0F, FogHorizonBlendMath.computeClearAirHorizonBlendFactor(1.0F, -1.0F, 0.0F, 0.0F, 0.0F, 0.0F), FLOAT_EPS);
+
+        float base = 0.50F;
+        float clearMidnight = FogHorizonBlendMath.computeClearAirHorizonBlendFactor(base, -1.0F, 0.0F, 0.0F, 0.0F, 0.0F);
+        float clearMidday = FogHorizonBlendMath.computeClearAirHorizonBlendFactor(base, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F);
+        float rainyNight = FogHorizonBlendMath.computeClearAirHorizonBlendFactor(base, -1.0F, 0.0F, 0.0F, 1.0F, 0.0F);
+        float overcastDay = FogHorizonBlendMath.computeClearAirHorizonBlendFactor(base, 1.0F, 1.0F, 0.0F, 0.0F, 0.0F);
+        float mistyDawn = FogHorizonBlendMath.computeClearAirHorizonBlendFactor(base, 0.15F, 0.0F, 1.0F, 0.0F, 0.0F);
+
+        // Clear night and clear day gently tighten horizon cohesion above base 50% without erasing biome fog
+        org.junit.jupiter.api.Assertions.assertTrue(clearMidnight > base + 0.10F && clearMidnight < 0.70F,
+                "Expected gentle clear-night cohesion boost, got " + clearMidnight);
+        org.junit.jupiter.api.Assertions.assertTrue(clearMidday > base + 0.05F && clearMidday < clearMidnight,
+                "Expected subtler clear-day cohesion boost, got " + clearMidday);
+
+        // Rain, full overcast, and thick morning mist relax back cleanly to the configured base blend factor
+        assertEquals(base, rainyNight, FLOAT_EPS);
+        assertEquals(base, overcastDay, FLOAT_EPS);
+        assertEquals(base, mistyDawn, FLOAT_EPS);
+    }
 }

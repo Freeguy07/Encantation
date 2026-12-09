@@ -12,6 +12,9 @@ public record FogControlSettings(
         boolean enabled,
         DimensionFogSettings terrain,
         double horizonBlendPercent,
+        boolean screenSpaceHorizonFogEnabled,
+        boolean distantWaterOpacityEnabled,
+        double distantWaterFresnelStrength,
         boolean weatherMultipliersEnabled,
         Map<FogCondition, FogMultiplier> conditionMultipliers,
         TimeOfDayFogSettings timeOfDay,
@@ -28,6 +31,11 @@ public record FogControlSettings(
     public static final double MIN_HORIZON_BLEND_PERCENT = FogHorizonBlendMath.MIN_HORIZON_BLEND_PERCENT;
     public static final double MAX_HORIZON_BLEND_PERCENT = FogHorizonBlendMath.MAX_HORIZON_BLEND_PERCENT;
     public static final double DEFAULT_HORIZON_BLEND_PERCENT = FogHorizonBlendMath.DEFAULT_HORIZON_BLEND_PERCENT;
+    public static final boolean DEFAULT_SCREEN_SPACE_HORIZON_FOG_ENABLED = true;
+    public static final boolean DEFAULT_DISTANT_WATER_OPACITY_ENABLED = DistantWaterOpacityMath.DEFAULT_ENABLED;
+    public static final double MIN_DISTANT_WATER_FRESNEL_STRENGTH = DistantWaterOpacityMath.MIN_FRESNEL_STRENGTH;
+    public static final double MAX_DISTANT_WATER_FRESNEL_STRENGTH = DistantWaterOpacityMath.MAX_FRESNEL_STRENGTH;
+    public static final double DEFAULT_DISTANT_WATER_FRESNEL_STRENGTH = DistantWaterOpacityMath.DEFAULT_FRESNEL_STRENGTH;
 
     public static final double MIN_WATER_START_BLOCKS = -64.0D;
     public static final double MAX_WATER_START_BLOCKS = 128.0D;
@@ -92,6 +100,9 @@ public record FogControlSettings(
             DEFAULT_ENABLED,
             DEFAULT_TERRAIN,
             DEFAULT_HORIZON_BLEND_PERCENT,
+            DEFAULT_SCREEN_SPACE_HORIZON_FOG_ENABLED,
+            DEFAULT_DISTANT_WATER_OPACITY_ENABLED,
+            DEFAULT_DISTANT_WATER_FRESNEL_STRENGTH,
             DEFAULT_WEATHER_MULTIPLIERS_ENABLED,
             defaultConditionMultipliers(),
             TimeOfDayFogSettings.DEFAULT,
@@ -101,9 +112,69 @@ public record FogControlSettings(
             DEFAULT_END_REMOVE_BOSS_FOG
     );
 
+    public FogControlSettings(
+            boolean enabled,
+            DimensionFogSettings terrain,
+            double horizonBlendPercent,
+            boolean weatherMultipliersEnabled,
+            Map<FogCondition, FogMultiplier> conditionMultipliers,
+            TimeOfDayFogSettings timeOfDay,
+            WaterFogSettings water,
+            DimensionFogSettings nether,
+            DimensionFogSettings end,
+            boolean removeEndBossFog
+    ) {
+        this(
+                enabled,
+                terrain,
+                horizonBlendPercent,
+                DEFAULT_SCREEN_SPACE_HORIZON_FOG_ENABLED,
+                DEFAULT_DISTANT_WATER_OPACITY_ENABLED,
+                DEFAULT_DISTANT_WATER_FRESNEL_STRENGTH,
+                weatherMultipliersEnabled,
+                conditionMultipliers,
+                timeOfDay,
+                water,
+                nether,
+                end,
+                removeEndBossFog
+        );
+    }
+
+    public FogControlSettings(
+            boolean enabled,
+            DimensionFogSettings terrain,
+            double horizonBlendPercent,
+            boolean screenSpaceHorizonFogEnabled,
+            boolean weatherMultipliersEnabled,
+            Map<FogCondition, FogMultiplier> conditionMultipliers,
+            TimeOfDayFogSettings timeOfDay,
+            WaterFogSettings water,
+            DimensionFogSettings nether,
+            DimensionFogSettings end,
+            boolean removeEndBossFog
+    ) {
+        this(
+                enabled,
+                terrain,
+                horizonBlendPercent,
+                screenSpaceHorizonFogEnabled,
+                DEFAULT_DISTANT_WATER_OPACITY_ENABLED,
+                DEFAULT_DISTANT_WATER_FRESNEL_STRENGTH,
+                weatherMultipliersEnabled,
+                conditionMultipliers,
+                timeOfDay,
+                water,
+                nether,
+                end,
+                removeEndBossFog
+        );
+    }
+
     public FogControlSettings {
         terrain = terrain != null ? terrain : DEFAULT_TERRAIN;
         horizonBlendPercent = FogHorizonBlendMath.sanitizeBlendPercent(horizonBlendPercent);
+        distantWaterFresnelStrength = DistantWaterOpacityMath.sanitizeFresnelStrength(distantWaterFresnelStrength);
         conditionMultipliers = normalizeMultipliers(conditionMultipliers);
         timeOfDay = timeOfDay != null ? timeOfDay : TimeOfDayFogSettings.DEFAULT;
         water = water != null ? water : WaterFogSettings.DEFAULT;
@@ -127,6 +198,22 @@ public record FogControlSettings(
         return this.enabled && this.horizonBlendPercent > 0.0D;
     }
 
+    /**
+     * Returns whether the Overworld screen-space depth horizon fog post-pass is enabled.
+     * Gated on the master {@link #enabled()} toggle as well as {@link #screenSpaceHorizonFogEnabled()}.
+     */
+    public boolean isScreenSpaceHorizonFogActive() {
+        return this.enabled && this.screenSpaceHorizonFogEnabled;
+    }
+
+    /**
+     * Returns whether distance-based water opacity in the screen-space horizon depth fog post-pass is active.
+     * Gated on {@link #isScreenSpaceHorizonFogActive()} as well as {@link #distantWaterOpacityEnabled()}.
+     */
+    public boolean isDistantWaterOpacityActive() {
+        return isScreenSpaceHorizonFogActive() && this.distantWaterOpacityEnabled;
+    }
+
     public FogMultiplier multiplierFor(FogCondition condition) {
         if (condition == null) {
             return FogMultiplier.IDENTITY;
@@ -137,25 +224,43 @@ public record FogControlSettings(
 
     public FogControlSettings withEnabled(boolean value) {
         return new FogControlSettings(
-                value, terrain, horizonBlendPercent, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
+                value, terrain, horizonBlendPercent, screenSpaceHorizonFogEnabled, distantWaterOpacityEnabled, distantWaterFresnelStrength, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withTerrain(DimensionFogSettings value) {
         return new FogControlSettings(
-                enabled, value, horizonBlendPercent, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
+                enabled, value, horizonBlendPercent, screenSpaceHorizonFogEnabled, distantWaterOpacityEnabled, distantWaterFresnelStrength, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withHorizonBlendPercent(double value) {
         return new FogControlSettings(
-                enabled, terrain, value, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
+                enabled, terrain, value, screenSpaceHorizonFogEnabled, distantWaterOpacityEnabled, distantWaterFresnelStrength, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
+        );
+    }
+
+    public FogControlSettings withScreenSpaceHorizonFogEnabled(boolean value) {
+        return new FogControlSettings(
+                enabled, terrain, horizonBlendPercent, value, distantWaterOpacityEnabled, distantWaterFresnelStrength, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
+        );
+    }
+
+    public FogControlSettings withDistantWaterOpacityEnabled(boolean value) {
+        return new FogControlSettings(
+                enabled, terrain, horizonBlendPercent, screenSpaceHorizonFogEnabled, value, distantWaterFresnelStrength, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
+        );
+    }
+
+    public FogControlSettings withDistantWaterFresnelStrength(double value) {
+        return new FogControlSettings(
+                enabled, terrain, horizonBlendPercent, screenSpaceHorizonFogEnabled, distantWaterOpacityEnabled, value, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withWeatherMultipliersEnabled(boolean value) {
         return new FogControlSettings(
-                enabled, terrain, horizonBlendPercent, value, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
+                enabled, terrain, horizonBlendPercent, screenSpaceHorizonFogEnabled, distantWaterOpacityEnabled, distantWaterFresnelStrength, value, conditionMultipliers, timeOfDay, water, nether, end, removeEndBossFog
         );
     }
 
@@ -167,37 +272,37 @@ public record FogControlSettings(
         updated.putAll(this.conditionMultipliers);
         updated.put(condition, multiplier != null ? multiplier : condition.defaultMultiplier());
         return new FogControlSettings(
-                enabled, terrain, horizonBlendPercent, weatherMultipliersEnabled, updated, timeOfDay, water, nether, end, removeEndBossFog
+                enabled, terrain, horizonBlendPercent, screenSpaceHorizonFogEnabled, distantWaterOpacityEnabled, distantWaterFresnelStrength, weatherMultipliersEnabled, updated, timeOfDay, water, nether, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withTimeOfDay(TimeOfDayFogSettings value) {
         return new FogControlSettings(
-                enabled, terrain, horizonBlendPercent, weatherMultipliersEnabled, conditionMultipliers, value, water, nether, end, removeEndBossFog
+                enabled, terrain, horizonBlendPercent, screenSpaceHorizonFogEnabled, distantWaterOpacityEnabled, distantWaterFresnelStrength, weatherMultipliersEnabled, conditionMultipliers, value, water, nether, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withWater(WaterFogSettings value) {
         return new FogControlSettings(
-                enabled, terrain, horizonBlendPercent, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, value, nether, end, removeEndBossFog
+                enabled, terrain, horizonBlendPercent, screenSpaceHorizonFogEnabled, distantWaterOpacityEnabled, distantWaterFresnelStrength, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, value, nether, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withNether(DimensionFogSettings value) {
         return new FogControlSettings(
-                enabled, terrain, horizonBlendPercent, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, value, end, removeEndBossFog
+                enabled, terrain, horizonBlendPercent, screenSpaceHorizonFogEnabled, distantWaterOpacityEnabled, distantWaterFresnelStrength, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, value, end, removeEndBossFog
         );
     }
 
     public FogControlSettings withEnd(DimensionFogSettings value) {
         return new FogControlSettings(
-                enabled, terrain, horizonBlendPercent, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, value, removeEndBossFog
+                enabled, terrain, horizonBlendPercent, screenSpaceHorizonFogEnabled, distantWaterOpacityEnabled, distantWaterFresnelStrength, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, value, removeEndBossFog
         );
     }
 
     public FogControlSettings withRemoveEndBossFog(boolean value) {
         return new FogControlSettings(
-                enabled, terrain, horizonBlendPercent, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, value
+                enabled, terrain, horizonBlendPercent, screenSpaceHorizonFogEnabled, distantWaterOpacityEnabled, distantWaterFresnelStrength, weatherMultipliersEnabled, conditionMultipliers, timeOfDay, water, nether, end, value
         );
     }
 

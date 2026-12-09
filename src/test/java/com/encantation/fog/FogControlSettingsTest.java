@@ -121,4 +121,20 @@ class FogControlSettingsTest {
         assertFalse(keepBossFog.removeEndBossFog());
         assertTrue(defaults.removeEndBossFog());
     }
+
+    @Test
+    void screenSpaceHorizonFogAndMorningMistSoftnessDefaultsAndClamping() {
+        FogControlSettings defaults = FogControlSettings.DEFAULT;
+        assertTrue(defaults.screenSpaceHorizonFogEnabled());
+        assertTrue(defaults.isScreenSpaceHorizonFogActive());
+        assertFalse(defaults.withEnabled(false).isScreenSpaceHorizonFogActive());
+        assertFalse(defaults.withScreenSpaceHorizonFogEnabled(false).isScreenSpaceHorizonFogActive());
+
+        TimeOfDayFogSettings tod = defaults.timeOfDay();
+        assertEquals(TimeOfDayFogSettings.DEFAULT_MORNING_MIST_SOFTNESS, tod.morningMistSoftness(), EPS);
+        assertEquals(0.0D, tod.withMorningMistSoftness(-0.5D).morningMistSoftness(), EPS);
+        assertEquals(1.0D, tod.withMorningMistSoftness(2.5D).morningMistSoftness(), EPS);
+        assertEquals(TimeOfDayFogSettings.DEFAULT_MORNING_MIST_SOFTNESS, tod.withMorningMistSoftness(Double.NaN).morningMistSoftness(), EPS);
+        assertEquals(0.35D, tod.withMorningMistSoftness(0.35D).morningMistSoftness(), EPS);
+    }
 }
