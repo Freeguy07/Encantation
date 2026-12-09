@@ -118,12 +118,178 @@ public final class GradientCloudMath {
         return camY < midpointY;
     }
 
+    public static final int FACE_NORTH = 1;
+    public static final int FACE_SOUTH = 1 << 1;
+    public static final int FACE_WEST = 1 << 2;
+    public static final int FACE_EAST = 1 << 3;
+    public static final int ALL_SIDE_FACES = FACE_NORTH | FACE_SOUTH | FACE_WEST | FACE_EAST;
+
+    @FunctionalInterface
+    public interface CellVisitor {
+        void visit(int dx, int dz);
+    }
+
     /**
-     * Returns {@code true} when the primary (bottom) cloud layer should pre-populate the depth
-     * buffer ahead of the high-altitude layer so second-layer clouds are culled behind bottom-layer clouds.
+     * Returns {@code true} when OpenGL back-face culling should be enabled for the given cloud layer.
+     *
+     * <p>Fast mode uses a single flat 2D plane and must stay double-sided. Fancy volumetric clouds use
+     * outward-wound CCW faces so back-face culling cleanly suppresses each cloud block's own interior
+     * back walls whenever the camera is outside an occupied cloud cell (including flying in clear air
+     * between clouds at cloud altitude), disabling culling only while the camera is physically inside
+     * an occupied cloud volume.</p>
      */
-    public static boolean shouldCullHighLayerBehindPrimary(boolean drawHighFirst, boolean primaryReady, boolean highReady) {
-        return drawHighFirst && primaryReady && highReady;
+    public static boolean shouldEnableBackFaceCulling(
+            boolean fancy,
+            double camY,
+            float layerHeight,
+            float thickness,
+            boolean centerCellOccupied
+    ) {
+        if (!fancy) {
+            return false;
+        }
+        if (centerCellOccupied
+                && Double.isFinite(camY)
+                && Float.isFinite(layerHeight)
+                && Float.isFinite(thickness)) {
+            double minY = (double) layerHeight - 0.5D;
+            double maxY = (double) layerHeight + Math.max(0.0D, (double) thickness) + 0.5D;
+            if (camY >= minY && camY <= maxY) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Computes the bitmask of exposed exterior side faces ({@link #FACE_NORTH}, {@link #FACE_SOUTH},
+     * {@link #FACE_WEST}, {@link #FACE_EAST}) for an occupied cell at {@code cellIndex} in a padded
+     * {@code span * span} occupancy grid, omitting shared internal walls between adjacent occupied cells.
+     */
+    public static int exposedSideFaceMask(boolean[] steadyGrid, int span, int cellIndex) {
+        int mask = 0;
+        if (!steadyGrid[cellIndex - span]) {
+            mask |= FACE_NORTH;
+        }
+        if (!steadyGrid[cellIndex + span]) {
+            mask |= FACE_SOUTH;
+        }
+        if (!steadyGrid[cellIndex - 1]) {
+            mask |= FACE_WEST;
+        }
+        if (!steadyGrid[cellIndex + 1]) {
+            mask |= FACE_EAST;
+        }
+        return mask;
+    }
+
+    /**
+     * Visits every cell offset {@code (dx, dz)} in {@code [-radius, radius]^2} exactly once in exact
+     * back-to-front Painter's order relative to a camera inside center cell {@code (0, 0)}, traversing
+     * descending Manhattan rings {@code |dx| + |dz|} from {@code 2 * radius} down to {@code 0}.
+     */
+    public static void visitGridBackToFront(int radius, CellVisitor visitor) {
+        if (radius < 0 || visitor == null) {
+            return;
+        }
+        for (int dist = radius * 2; dist >= 0; dist--) {
+            int minAbsZ = Math.max(0, dist - radius);
+            int maxAbsZ = Math.min(radius, dist);
+            for (int absZ = maxAbsZ; absZ >= minAbsZ; absZ--) {
+                int absX = dist - absZ;
+                if (absZ == 0) {
+                    if (absX == 0) {
+                        visitor.visit(0, 0);
+                    } else {
+                        visitor.visit(-absX, 0);
+                        visitor.visit(absX, 0);
+                    }
+                } else if (absX == 0) {
+                    visitor.visit(0, -absZ);
+                    visitor.visit(0, absZ);
+                } else {
+                    visitor.visit(-absX, -absZ);
+                    visitor.visit(absX, -absZ);
+                    visitor.visit(-absX, absZ);
+                    visitor.visit(absX, absZ);
+                }
+            }
+        }
+    }
+
+    /**
+     * Sorts {@code indices[0..count)} in-place into back-to-front Painter's order relative to center cell
+     * {@code (offset, offset)} (descending Manhattan distance {@code |dx| + |dz|}, breaking ties by
+     * descending squared Euclidean distance {@code dx^2 + dz^2}) with zero heap allocations.
+     */
+    public static void sortCellIndicesBackToFront(int[] indices, int count, int span, int offset) {
+        if (count <= 1 || span <= 0) {
+            return;
+        }
+        quicksortBackToFront(indices, 0, count - 1, span, offset);
+    }
+
+    private static void quicksortBackToFront(int[] arr, int low, int high, int span, int offset) {
+        while (low < high) {
+            if (high - low <= 16) {
+                insertionSortBackToFront(arr, low, high, span, offset);
+                return;
+            }
+            int mid = (low + high) >>> 1;
+            int pivotKey = cellBackToFrontKey(arr[mid], span, offset);
+            int i = low;
+            int j = high;
+            while (i <= j) {
+                while (cellBackToFrontKey(arr[i], span, offset) > pivotKey) {
+                    i++;
+                }
+                while (cellBackToFrontKey(arr[j], span, offset) < pivotKey) {
+                    j--;
+                }
+                if (i <= j) {
+                    int tmp = arr[i];
+                    arr[i] = arr[j];
+                    arr[j] = tmp;
+                    i++;
+                    j--;
+                }
+            }
+            if (j - low < high - i) {
+                if (low < j) {
+                    quicksortBackToFront(arr, low, j, span, offset);
+                }
+                low = i;
+            } else {
+                if (i < high) {
+                    quicksortBackToFront(arr, i, high, span, offset);
+                }
+                high = j;
+            }
+        }
+    }
+
+    private static void insertionSortBackToFront(int[] arr, int low, int high, int span, int offset) {
+        for (int i = low + 1; i <= high; i++) {
+            int val = arr[i];
+            int key = cellBackToFrontKey(val, span, offset);
+            int j = i - 1;
+            while (j >= low && cellBackToFrontKey(arr[j], span, offset) < key) {
+                arr[j + 1] = arr[j];
+                j--;
+            }
+            arr[j + 1] = val;
+        }
+    }
+
+    private static int cellBackToFrontKey(int idx, int span, int offset) {
+        int lz = idx / span;
+        int lx = idx - lz * span;
+        int dx = lx - offset;
+        int dz = lz - offset;
+        int manhattan = Math.abs(dx) + Math.abs(dz);
+        int distSq = dx * dx + dz * dz;
+        // Max distSq for MAX_CLOUD_GRID_RADIUS=172 is ~59168 (< 2^17), so << 17 keeps Manhattan primary with zero overflow
+        return (manhattan << 17) | (distSq & 0x1FFFF);
     }
 
     /**
@@ -248,6 +414,182 @@ public final class GradientCloudMath {
     }
 
     /**
+     * Computes the mid-to-far twilight aerial perspective blend in {@code [0, 0.96]} from normalized
+     * cloud horizontal distance {@code distanceFraction} ({@code vertexDistance / CloudFadeEnd}),
+     * grazing elevation {@code absViewDirY}, and {@code twilightEnvelope}.
+     * Zero during daytime/deep night ({@code twilightEnvelope <= 0.001}).
+     */
+    public static float cloudAerialPerspectiveBlend(
+            float distanceFraction,
+            float absViewDirY,
+            float twilightEnvelope
+    ) {
+        if (!Float.isFinite(twilightEnvelope) || twilightEnvelope <= 0.001F) {
+            return 0.0F;
+        }
+        float aerialEnv = smoothstep(0.0F, 0.25F, Mth.clamp(twilightEnvelope, 0.0F, 1.0F));
+        float distNorm = Mth.clamp(distanceFraction, 0.0F, 1.0F);
+        float grazingBoost = 1.0F - smoothstep(0.02F, 0.26F, Math.max(absViewDirY, 0.0F));
+        float aerialT = smoothstep(0.32F, 0.96F, distNorm);
+        return Mth.clamp(aerialT * (0.72F + 0.28F * grazingBoost) * aerialEnv, 0.0F, 0.96F);
+    }
+
+    /**
+     * Computes coupled alpha attenuation in {@code [0, 1]} for distant twilight clouds undergoing
+     * aerial perspective blending, strongest at low grazing angles near the horizon so sky-tinted
+     * distant clouds dissolve softly instead of punching opaque sky-colored cutouts out of stars/sun/moon.
+     */
+    public static float cloudAerialAlphaScale(float aerialBlend, float absViewDirY) {
+        float clampedBlend = Mth.clamp(aerialBlend, 0.0F, 1.0F);
+        if (clampedBlend <= 0.0001F) {
+            return 1.0F;
+        }
+        float grazingBoost = 1.0F - smoothstep(0.02F, 0.26F, Math.max(absViewDirY, 0.0F));
+        return 1.0F - Mth.clamp(clampedBlend * (0.55F + 0.45F * grazingBoost), 0.0F, 1.0F);
+    }
+
+    /**
+     * Full CPU mirror of {@code gradient_clouds.fsh}'s twilight sky-lit ambient/shadow fill,
+     * underside horizon bounce, directional warm/cool lighting, and horizon aerial perspective blend.
+     */
+    public static void applyCloudTwilightShadingInto(
+            float baseR,
+            float baseG,
+            float baseB,
+            float faceShadeLuma,
+            float sunAlign,
+            float cloudLocalY,
+            float cloudThickness,
+            float twilightStrength,
+            float aerialBlend,
+            float warmR,
+            float warmG,
+            float warmB,
+            float coolR,
+            float coolG,
+            float coolB,
+            float ambientR,
+            float ambientG,
+            float ambientB,
+            float bounceR,
+            float bounceG,
+            float bounceB,
+            float skyHorizonR,
+            float skyHorizonG,
+            float skyHorizonB,
+            float[] outRgb
+    ) {
+        float strength = Mth.clamp(twilightStrength, 0.0F, 1.0F);
+        float aerial = Mth.clamp(aerialBlend, 0.0F, 0.96F);
+        if (strength <= 0.0001F && aerial <= 0.0001F) {
+            outRgb[0] = Mth.clamp(baseR, 0.0F, 1.0F);
+            outRgb[1] = Mth.clamp(baseG, 0.0F, 1.0F);
+            outRgb[2] = Mth.clamp(baseB, 0.0F, 1.0F);
+            return;
+        }
+
+        float r = baseR;
+        float g = baseG;
+        float b = baseB;
+
+        if (strength > 0.0001F) {
+            float heightT = Mth.clamp(cloudLocalY / Math.max(cloudThickness, 0.001F), 0.0F, 1.0F);
+            float baseMask = 1.0F - heightT;
+            float sunSide = smoothstep(-0.25F, 0.85F, sunAlign);
+            float antiSide = smoothstep(-0.25F, 0.85F, -sunAlign);
+
+            // Universal chromatic twilight sky-lit ambient/shadow fill (eliminates flat grey on unlit/lateral clouds)
+            float faceShadeScale = Mth.lerp(smoothstep(0.70F, 1.0F, Mth.clamp(faceShadeLuma, 0.0F, 1.0F)), 0.84F, 1.08F);
+            float ambR = Mth.clamp(ambientR * faceShadeScale, 0.0F, 1.0F);
+            float ambG = Mth.clamp(ambientG * faceShadeScale, 0.0F, 1.0F);
+            float ambB = Mth.clamp(ambientB * faceShadeScale, 0.0F, 1.0F);
+            float ambientBlend = Mth.clamp(strength * 0.62F, 0.0F, 0.72F);
+            r = Mth.lerp(ambientBlend, r, ambR);
+            g = Mth.lerp(ambientBlend, g, ambG);
+            b = Mth.lerp(ambientBlend, b, ambB);
+
+            // Subtle horizon-bounce fill on undersides and horizon-facing edges
+            float bounceMask = (0.35F + 0.65F * baseMask) * (0.30F + 0.70F * sunSide);
+            float bounceBlend = Mth.clamp(strength * bounceMask * 0.42F, 0.0F, 0.55F);
+            r = Mth.lerp(bounceBlend, r, bounceR);
+            g = Mth.lerp(bounceBlend, g, bounceG);
+            b = Mth.lerp(bounceBlend, b, bounceB);
+
+            // Warm golden/crimson lighting on sun-facing undersides and edges
+            float warmBlend = Mth.clamp(strength * sunSide * (0.32F + 0.46F * baseMask), 0.0F, 0.78F);
+            r = Mth.lerp(warmBlend, r, warmR);
+            g = Mth.lerp(warmBlend, g, warmG);
+            b = Mth.lerp(warmBlend, b, warmB);
+
+            // Cool violet-indigo twilight shading on tops and anti-solar sides
+            float coolBlend = Mth.clamp(strength * antiSide * (0.28F + 0.24F * heightT), 0.0F, 0.55F);
+            r = Mth.lerp(coolBlend, r, coolR);
+            g = Mth.lerp(coolBlend, g, coolG);
+            b = Mth.lerp(coolBlend, b, coolB);
+
+            // Soft backlit rim toward the sun, relaxing cleanly as aerial perspective takes over
+            float posAlign = Math.max(sunAlign, 0.0F);
+            float align2 = posAlign * posAlign;
+            float align4 = align2 * align2;
+            float rim = align4 * strength * (0.16F + 0.18F * (1.0F - aerial));
+            r += warmR * rim;
+            g += warmG * rim;
+            b += warmB * rim;
+        }
+
+        if (aerial > 0.0005F) {
+            r = Mth.lerp(aerial, r, skyHorizonR);
+            g = Mth.lerp(aerial, g, skyHorizonG);
+            b = Mth.lerp(aerial, b, skyHorizonB);
+        }
+
+        outRgb[0] = Mth.clamp(r, 0.0F, 1.0F);
+        outRgb[1] = Mth.clamp(g, 0.0F, 1.0F);
+        outRgb[2] = Mth.clamp(b, 0.0F, 1.0F);
+    }
+
+    /**
+     * Convenience overload of {@link #applyCloudTwilightShadingInto} deriving chromatic ambient and
+     * horizon-bounce fills directly from {@code warm}/{@code cool} stops (with no aerial perspective).
+     */
+    public static void applyCloudTwilightTintInto(
+            float baseR,
+            float baseG,
+            float baseB,
+            float sunAlign,
+            float cloudLocalY,
+            float cloudThickness,
+            float distanceFraction,
+            float twilightStrength,
+            float warmR,
+            float warmG,
+            float warmB,
+            float coolR,
+            float coolG,
+            float coolB,
+            float[] outRgb
+    ) {
+        float ambientR = Mth.lerp(0.38F, coolR, warmR);
+        float ambientG = Mth.lerp(0.38F, coolG, warmG);
+        float ambientB = Mth.lerp(0.38F, coolB, warmB);
+        float bounceR = Mth.lerp(0.62F, coolR, warmR);
+        float bounceG = Mth.lerp(0.62F, coolG, warmG);
+        float bounceB = Mth.lerp(0.62F, coolB, warmB);
+        applyCloudTwilightShadingInto(
+                baseR, baseG, baseB,
+                SHADE_WEST_EAST,
+                sunAlign, cloudLocalY, cloudThickness,
+                twilightStrength, 0.0F,
+                warmR, warmG, warmB,
+                coolR, coolG, coolB,
+                ambientR, ambientG, ambientB,
+                bounceR, bounceG, bounceB,
+                ambientR, ambientG, ambientB,
+                outRgb
+        );
+    }
+
+    /**
      * CPU mirror of the camera-relative vertical alpha fade multiplier in {@code gradient_clouds.fsh}
      * (keep constants {@code 5.0}, {@code 10.0}, {@code 40.0} in sync with the fragment shader).
      */
@@ -262,11 +604,11 @@ public final class GradientCloudMath {
     }
 
     /**
-     * CPU mirror of the horizon distance fade multiplier in {@code gradient_clouds.fsh}.
+     * CPU mirror of the C1-smooth horizon distance fade multiplier in {@code gradient_clouds.fsh}.
      */
     public static float distanceFadeAlpha(float distance, float fadeStart, float fadeEnd) {
         float range = Math.max(fadeEnd - fadeStart, 1.0F);
-        return 1.0F - Mth.clamp((distance - fadeStart) / range, 0.0F, 1.0F);
+        return 1.0F - smoothstep(fadeStart, fadeStart + range, distance);
     }
 
     /**

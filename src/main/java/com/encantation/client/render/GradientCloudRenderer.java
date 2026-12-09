@@ -21,7 +21,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.FogRenderer;
-import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -65,6 +64,8 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
     private long lastFrameNanos;
     private final float[] sunColorScratch = new float[3];
     private final float[] moonColorScratch = new float[3];
+    private final TwilightHorizonMath.MutableTwilightState twilightStateScratch =
+            new TwilightHorizonMath.MutableTwilightState();
     private final CloudLayer primaryLayer = new CloudLayer(1.0F, 1.0F, false, 0, 0);
     private final CloudLayer highLayer = new CloudLayer(
             GradientCloudMath.HIGH_CLOUD_SPEED_MULTIPLIER,
@@ -292,8 +293,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         );
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(org.lwjgl.opengl.GL11.GL_LEQUAL);
-        RenderSystem.depthMask(true);
-        RenderSystem.disableCull();
+        RenderSystem.depthMask(false);
         org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL32.GL_DEPTH_CLAMP);
         RenderSystem.setShaderColor((float) cloudColor.x, (float) cloudColor.y, (float) cloudColor.z, 1.0F);
 
@@ -331,6 +331,15 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             GradientCloudMath.sunHighlightColor(sunDirY, this.sunColorScratch);
             GradientCloudMath.moonHighlightColor(bloodMoonIntensity, this.moonColorScratch);
 
+            boolean twilightActive = TwilightHorizonRenderer.isCloudFogTintEnabled()
+                    && TwilightHorizonRenderer.sampleTwilightState(level, partialTick, bloodMoonIntensity, this.twilightStateScratch);
+            if (twilightActive) {
+                float haloMix = this.twilightStateScratch.envelope * 0.78F;
+                this.sunColorScratch[0] = Mth.lerp(haloMix, this.sunColorScratch[0], this.twilightStateScratch.mieHaloR);
+                this.sunColorScratch[1] = Mth.lerp(haloMix, this.sunColorScratch[1], this.twilightStateScratch.mieHaloG);
+                this.sunColorScratch[2] = Mth.lerp(haloMix, this.sunColorScratch[2], this.twilightStateScratch.mieHaloB);
+            }
+
             if (uniforms.sunDirection != null) {
                 uniforms.sunDirection.set(sunDirX, sunDirY, 0.0F);
             }
@@ -346,25 +355,139 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             if (uniforms.moonHighlightColor != null) {
                 uniforms.moonHighlightColor.set(this.moonColorScratch[0], this.moonColorScratch[1], this.moonColorScratch[2]);
             }
+            if (uniforms.twilightStrength != null) {
+                uniforms.twilightStrength.set(twilightActive ? this.twilightStateScratch.cloudTwilightStrength : 0.0F);
+            }
+            if (uniforms.twilightWarmColor != null) {
+                uniforms.twilightWarmColor.set(
+                        this.twilightStateScratch.cloudWarmR,
+                        this.twilightStateScratch.cloudWarmG,
+                        this.twilightStateScratch.cloudWarmB
+                );
+            }
+            if (uniforms.twilightCoolColor != null) {
+                uniforms.twilightCoolColor.set(
+                        this.twilightStateScratch.cloudCoolR,
+                        this.twilightStateScratch.cloudCoolG,
+                        this.twilightStateScratch.cloudCoolB
+                );
+            }
+            if (uniforms.twilightAmbientColor != null) {
+                uniforms.twilightAmbientColor.set(
+                        this.twilightStateScratch.cloudAmbientR,
+                        this.twilightStateScratch.cloudAmbientG,
+                        this.twilightStateScratch.cloudAmbientB
+                );
+            }
+            if (uniforms.twilightBounceColor != null) {
+                uniforms.twilightBounceColor.set(
+                        this.twilightStateScratch.cloudBounceR,
+                        this.twilightStateScratch.cloudBounceG,
+                        this.twilightStateScratch.cloudBounceB
+                );
+            }
+            if (uniforms.horizonColor != null) {
+                uniforms.horizonColor.set(
+                        this.twilightStateScratch.horizonR,
+                        this.twilightStateScratch.horizonG,
+                        this.twilightStateScratch.horizonB
+                );
+            }
+            if (uniforms.midSkyColor != null) {
+                uniforms.midSkyColor.set(
+                        this.twilightStateScratch.midSkyR,
+                        this.twilightStateScratch.midSkyG,
+                        this.twilightStateScratch.midSkyB
+                );
+            }
+            if (uniforms.zenithColor != null) {
+                uniforms.zenithColor.set(
+                        this.twilightStateScratch.zenithR,
+                        this.twilightStateScratch.zenithG,
+                        this.twilightStateScratch.zenithB
+                );
+            }
+            if (uniforms.antiSolarShadowColor != null) {
+                uniforms.antiSolarShadowColor.set(
+                        this.twilightStateScratch.antiSolarShadowR,
+                        this.twilightStateScratch.antiSolarShadowG,
+                        this.twilightStateScratch.antiSolarShadowB
+                );
+            }
+            if (uniforms.antiSolarBeltColor != null) {
+                uniforms.antiSolarBeltColor.set(
+                        this.twilightStateScratch.antiSolarBeltR,
+                        this.twilightStateScratch.antiSolarBeltG,
+                        this.twilightStateScratch.antiSolarBeltB
+                );
+            }
+            if (uniforms.mieHaloColor != null) {
+                uniforms.mieHaloColor.set(
+                        this.twilightStateScratch.mieHaloR,
+                        this.twilightStateScratch.mieHaloG,
+                        this.twilightStateScratch.mieHaloB
+                );
+            }
+            if (uniforms.twilightWeights != null) {
+                if (twilightActive) {
+                    uniforms.twilightWeights.set(
+                            this.twilightStateScratch.envelope,
+                            this.twilightStateScratch.solarGlow,
+                            this.twilightStateScratch.afterglowWeight,
+                            this.twilightStateScratch.antiSolarStrength
+                    );
+                } else {
+                    uniforms.twilightWeights.set(0.0F, 0.0F, 0.0F, 0.0F);
+                }
+            }
+            if (uniforms.scatteringParams != null) {
+                if (twilightActive) {
+                    uniforms.scatteringParams.set(
+                            this.twilightStateScratch.mieStrength,
+                            this.twilightStateScratch.mieTightness,
+                            this.twilightStateScratch.overcastDamping,
+                            this.twilightStateScratch.dramaIntensity
+                    );
+                } else {
+                    uniforms.scatteringParams.set(0.0F, 16.0F, 0.0F, 1.0F);
+                }
+            }
+            if (uniforms.sunVisibility != null) {
+                uniforms.sunVisibility.set(twilightActive ? this.twilightStateScratch.sunVisibility : 1.0F);
+            }
+            FogControlManager.MutableTerrainFogSnapshot fogSnapshot = FogControlManager.getTerrainFogSnapshot();
+            boolean atmosphereActive = TwilightHorizonRenderer.isEnabled()
+                    && TwilightHorizonRenderer.isEligibleOverworld(level)
+                    && fogSnapshot.hasBaseSkyColor;
+            if (uniforms.baseSkyColor != null) {
+                if (atmosphereActive) {
+                    uniforms.baseSkyColor.set(fogSnapshot.baseSkyR, fogSnapshot.baseSkyG, fogSnapshot.baseSkyB);
+                } else {
+                    float[] fogRgb = RenderSystem.getShaderFogColor();
+                    uniforms.baseSkyColor.set(fogRgb[0], fogRgb[1], fogRgb[2]);
+                }
+            }
+            if (uniforms.horizonLift != null) {
+                uniforms.horizonLift.set(atmosphereActive ? fogSnapshot.horizonLift : 0.0F);
+            }
+            if (uniforms.atmosphereActive != null) {
+                uniforms.atmosphereActive.set(atmosphereActive ? 1.0F : 0.0F);
+            }
 
             boolean drawHighFirst = GradientCloudMath.drawHighLayerFirst(camY, cloudHeight, highCloudHeight);
-            if (GradientCloudMath.shouldCullHighLayerBehindPrimary(drawHighFirst, primaryReady, highReady)) {
-                boolean primaryDepthPrePassed = this.primaryLayer.drawSteadyDepthPrePass(poseStack, projectionMatrix, shader);
-                this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, false);
-                this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, primaryDepthPrePassed);
-            } else if (drawHighFirst) {
+            if (drawHighFirst) {
                 if (highReady) {
-                    this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, false);
+                    this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, camY, highCloudHeight, thickness);
                 }
                 if (primaryReady) {
-                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, false);
+                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, camY, cloudHeight, thickness);
                 }
             } else {
                 if (primaryReady) {
-                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, false);
+                    this.primaryLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, camY, cloudHeight, thickness);
                 }
                 if (highReady) {
-                    this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, false);
+                    this.highLayer.draw(poseStack, projectionMatrix, shader, uniforms.offsetXZ, uniforms.relativeY, fancy, camY, highCloudHeight, thickness);
                 }
             }
         } finally {
@@ -463,6 +586,23 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         @Nullable final Uniform moonHighlightStrength;
         @Nullable final Uniform sunHighlightColor;
         @Nullable final Uniform moonHighlightColor;
+        @Nullable final Uniform twilightStrength;
+        @Nullable final Uniform twilightWarmColor;
+        @Nullable final Uniform twilightCoolColor;
+        @Nullable final Uniform twilightAmbientColor;
+        @Nullable final Uniform twilightBounceColor;
+        @Nullable final Uniform horizonColor;
+        @Nullable final Uniform midSkyColor;
+        @Nullable final Uniform zenithColor;
+        @Nullable final Uniform antiSolarShadowColor;
+        @Nullable final Uniform antiSolarBeltColor;
+        @Nullable final Uniform mieHaloColor;
+        @Nullable final Uniform twilightWeights;
+        @Nullable final Uniform scatteringParams;
+        @Nullable final Uniform sunVisibility;
+        @Nullable final Uniform baseSkyColor;
+        @Nullable final Uniform horizonLift;
+        @Nullable final Uniform atmosphereActive;
 
         private ShaderUniforms(ShaderInstance shader) {
             this.offsetXZ = shader.getUniform("CloudOffsetXZ");
@@ -477,6 +617,23 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             this.moonHighlightStrength = shader.getUniform("MoonHighlightStrength");
             this.sunHighlightColor = shader.getUniform("SunHighlightColor");
             this.moonHighlightColor = shader.getUniform("MoonHighlightColor");
+            this.twilightStrength = shader.getUniform("TwilightStrength");
+            this.twilightWarmColor = shader.getUniform("TwilightWarmColor");
+            this.twilightCoolColor = shader.getUniform("TwilightCoolColor");
+            this.twilightAmbientColor = shader.getUniform("TwilightAmbientColor");
+            this.twilightBounceColor = shader.getUniform("TwilightBounceColor");
+            this.horizonColor = shader.getUniform("HorizonColor");
+            this.midSkyColor = shader.getUniform("MidSkyColor");
+            this.zenithColor = shader.getUniform("ZenithColor");
+            this.antiSolarShadowColor = shader.getUniform("AntiSolarShadowColor");
+            this.antiSolarBeltColor = shader.getUniform("AntiSolarBeltColor");
+            this.mieHaloColor = shader.getUniform("MieHaloColor");
+            this.twilightWeights = shader.getUniform("TwilightWeights");
+            this.scatteringParams = shader.getUniform("ScatteringParams");
+            this.sunVisibility = shader.getUniform("SunVisibility");
+            this.baseSkyColor = shader.getUniform("BaseSkyColor");
+            this.horizonLift = shader.getUniform("HorizonLift");
+            this.atmosphereActive = shader.getUniform("AtmosphereActive");
         }
     }
 
@@ -546,6 +703,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         @Nullable
         private VertexBuffer animatingCloudBuffer;
         private boolean hasAnimatingMesh;
+        private int[] animatingOrderScratch = new int[0];
 
         @Nullable
         private ResourceKey<Level> prevDimension;
@@ -824,35 +982,16 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             }
         }
 
-        private boolean drawSteadyDepthPrePass(
-                PoseStack poseStack,
-                Matrix4f projectionMatrix,
-                ShaderInstance fallbackShader
-        ) {
-            if (!this.hasSteadyMesh || this.cloudBuffer == null) {
-                return false;
+        private boolean isCenterCellOccupied() {
+            int offset = this.activeGridRadius + 1;
+            int centerIdx = offset * this.activeOccupancySpan + offset;
+            boolean[] steadyGrid = this.cellAnimator.getSteadyGrid();
+            if (centerIdx >= 0 && centerIdx < steadyGrid.length && steadyGrid[centerIdx]) {
+                return true;
             }
-
-            poseStack.pushPose();
-            try {
-                poseStack.translate(this.offsetX, this.cloudRelativeY, this.offsetZ);
-                Matrix4f modelViewMatrix = poseStack.last().pose();
-                ShaderInstance depthShader = GameRenderer.getPositionColorShader();
-                RenderSystem.depthMask(true);
-                RenderSystem.disableCull();
-                RenderSystem.colorMask(false, false, false, false);
-                this.cloudBuffer.bind();
-                this.cloudBuffer.drawWithShader(
-                        modelViewMatrix,
-                        projectionMatrix,
-                        depthShader != null ? depthShader : fallbackShader
-                );
-            } finally {
-                VertexBuffer.unbind();
-                RenderSystem.colorMask(true, true, true, true);
-                poseStack.popPose();
-            }
-            return true;
+            return centerIdx >= 0
+                    && centerIdx < steadyGrid.length
+                    && this.cellAnimator.getProgress(centerIdx) > 1.0E-4F;
         }
 
         private void draw(
@@ -862,11 +1001,21 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 @Nullable Uniform offsetXZUniform,
                 @Nullable Uniform relYUniform,
                 boolean fancy,
-                boolean skipSteadyDepthPrePass
+                double camY,
+                float layerHeight,
+                float thickness
         ) {
             if (!hasGeometry()) {
                 return;
             }
+
+            boolean cullBackFaces = GradientCloudMath.shouldEnableBackFaceCulling(
+                    fancy,
+                    camY,
+                    layerHeight,
+                    thickness,
+                    isCenterCellOccupied()
+            );
 
             poseStack.pushPose();
             try {
@@ -878,39 +1027,24 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                     relYUniform.set(this.cloudRelativeY);
                 }
 
+                // Depth-tested against terrain with depth writes disabled so soft gradient cloud tops
+                // blend smoothly over background clouds without carving sharp rectangular cutouts.
+                RenderSystem.colorMask(true, true, true, true);
+                RenderSystem.depthMask(false);
+                if (cullBackFaces) {
+                    RenderSystem.enableCull();
+                } else {
+                    RenderSystem.disableCull();
+                }
+
                 Matrix4f modelViewMatrix = poseStack.last().pose();
                 if (this.hasSteadyMesh && this.cloudBuffer != null) {
-                    RenderSystem.depthMask(true);
-                    RenderSystem.disableCull();
                     this.cloudBuffer.bind();
-                    if (fancy && !skipSteadyDepthPrePass) {
-                        // Pass 0: Depth-only pre-pass occludes background clouds behind the front cloud's gradient.
-                        // Vanilla position_color uses the identical ProjMat * ModelViewMat * vec4(Position, 1.0)
-                        // vertex transform while skipping backlight/gradient/dither fragment work.
-                        ShaderInstance depthShader = GameRenderer.getPositionColorShader();
-                        RenderSystem.colorMask(false, false, false, false);
-                        this.cloudBuffer.drawWithShader(
-                                modelViewMatrix,
-                                projectionMatrix,
-                                depthShader != null ? depthShader : shader
-                        );
-                    }
-                    // Pass 1: Color pass renders only the nearest cloud surface
-                    RenderSystem.colorMask(true, true, true, true);
                     this.cloudBuffer.drawWithShader(modelViewMatrix, projectionMatrix, shader);
                     VertexBuffer.unbind();
                 }
 
                 if (this.hasAnimatingMesh && this.animatingCloudBuffer != null) {
-                    // Depth-tested against steady clouds without depth writes so fading blocks never punch
-                    // transparent cutouts into clouds behind them; back-face culled in Fancy mode to prevent self-overlap.
-                    RenderSystem.colorMask(true, true, true, true);
-                    RenderSystem.depthMask(false);
-                    if (fancy) {
-                        RenderSystem.enableCull();
-                    } else {
-                        RenderSystem.disableCull();
-                    }
                     this.animatingCloudBuffer.bind();
                     this.animatingCloudBuffer.drawWithShader(modelViewMatrix, projectionMatrix, shader);
                     VertexBuffer.unbind();
@@ -956,64 +1090,60 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             int maxDistSq = (radius + 2) * (radius + 2);
 
             Tesselator tesselator = Tesselator.getInstance();
-            BufferBuilder buffer = null;
+            BufferBuilder buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            boolean[] emittedAny = new boolean[]{false};
 
-            // Row-major iteration maximizes L1 cache locality; Fancy uses a depth pre-pass and Fast is coplanar.
-            for (int dz = -radius; dz <= radius; dz++) {
-                int dzSq = dz * dz;
-                int lz = dz + offset;
-                int rowStart = lz * span;
+            // Emit cells strictly back-to-front by descending Manhattan ring around camera cell (0, 0)
+            // so translucent cloud gradients composite accurately without cross-cloud depth writes.
+            GradientCloudMath.visitGridBackToFront(radius, (dx, dz) -> {
+                if (dx * dx + dz * dz > maxDistSq) {
+                    return;
+                }
+                int idx = (dz + offset) * span + (dx + offset);
+                if (!steadyGrid[idx]) {
+                    return;
+                }
+
+                int texRgb = sampleTextureRgb(textureGrid, centerCellX + dx, centerCellZ + dz);
+                float cellR = FastColor.ARGB32.red(texRgb) / 255.0F;
+                float cellG = FastColor.ARGB32.green(texRgb) / 255.0F;
+                float cellB = FastColor.ARGB32.blue(texRgb) / 255.0F;
+
+                float x0 = dx * cellSize;
+                float x1 = x0 + cellSize;
                 float z0 = dz * cellSize;
                 float z1 = z0 + cellSize;
-                for (int dx = -radius; dx <= radius; dx++) {
-                    if (dx * dx + dzSq > maxDistSq) {
-                        continue;
-                    }
-                    int idx = rowStart + (dx + offset);
-                    if (!steadyGrid[idx]) {
-                        continue;
-                    }
+                emittedAny[0] = true;
 
-                    boolean northOccupied = steadyGrid[idx - span];
-                    boolean southOccupied = steadyGrid[idx + span];
-                    boolean westOccupied = steadyGrid[idx - 1];
-                    boolean eastOccupied = steadyGrid[idx + 1];
-
-                    int texRgb = sampleTextureRgb(textureGrid, centerCellX + dx, centerCellZ + dz);
-                    if (buffer == null) {
-                        buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                    }
-
-                    float cellR = FastColor.ARGB32.red(texRgb) / 255.0F;
-                    float cellG = FastColor.ARGB32.green(texRgb) / 255.0F;
-                    float cellB = FastColor.ARGB32.blue(texRgb) / 255.0F;
-
-                    float x0 = dx * cellSize;
-                    float x1 = x0 + cellSize;
-
-                    if (!fancy) {
-                        emitQuad(buffer,
-                                x0, 0.0F, z0,
-                                x1, 0.0F, z0,
-                                x1, 0.0F, z1,
-                                x0, 0.0F, z1,
-                                cellR * style.shadeTop(),
-                                cellG * style.shadeTop(),
-                                cellB * style.shadeTop(),
-                                style.alpha());
-                        continue;
-                    }
-
-                    emitBoxFaces(buffer,
+                if (!fancy) {
+                    emitQuad(buffer,
                             x0, 0.0F, z0,
-                            x1, style.thickness(), z1,
-                            !northOccupied, !southOccupied, !westOccupied, !eastOccupied,
-                            cellR, cellG, cellB, style.alpha(),
-                            style.shadeTop(), style.shadeBottom(), style.shadeNorthSouth(), style.shadeWestEast());
+                            x1, 0.0F, z0,
+                            x1, 0.0F, z1,
+                            x0, 0.0F, z1,
+                            cellR * style.shadeTop(),
+                            cellG * style.shadeTop(),
+                            cellB * style.shadeTop(),
+                            style.alpha());
+                    return;
                 }
-            }
 
-            if (buffer == null) {
+                // Omit shared internal walls between adjacent occupied cells so multi-cell clouds
+                // never double-blend interior faces with depth writes disabled.
+                int faceMask = GradientCloudMath.exposedSideFaceMask(steadyGrid, span, idx);
+                emitBoxFaces(buffer,
+                        x0, 0.0F, z0,
+                        x1, style.thickness(), z1,
+                        (faceMask & GradientCloudMath.FACE_NORTH) != 0,
+                        (faceMask & GradientCloudMath.FACE_SOUTH) != 0,
+                        (faceMask & GradientCloudMath.FACE_WEST) != 0,
+                        (faceMask & GradientCloudMath.FACE_EAST) != 0,
+                        cellR, cellG, cellB, style.alpha(),
+                        style.shadeTop(), style.shadeBottom(), style.shadeNorthSouth(), style.shadeWestEast());
+            });
+
+            if (!emittedAny[0]) {
+                buffer.build();
                 this.hasSteadyMesh = false;
                 return;
             }
@@ -1043,16 +1173,17 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             int maxDistSq = (radius + 2) * (radius + 2);
             int activeCount = this.cellAnimator.getActiveCount();
 
-            Tesselator tesselator = Tesselator.getInstance();
-            BufferBuilder buffer = null;
+            if (this.animatingOrderScratch.length < activeCount) {
+                this.animatingOrderScratch = new int[activeCount];
+            }
 
+            int renderCount = 0;
             for (int i = 0; i < activeCount; i++) {
                 int idx = this.cellAnimator.getActiveIndex(i);
                 if (this.cellAnimator.isSteady(idx)) {
                     continue;
                 }
-                float progress = this.cellAnimator.getProgress(idx);
-                if (progress <= 1.0E-4F) {
+                if (this.cellAnimator.getProgress(idx) <= 1.0E-4F) {
                     continue;
                 }
                 int lz = idx / span;
@@ -1062,12 +1193,28 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                 if (dx < -radius || dx > radius || dz < -radius || dz > radius || dx * dx + dz * dz > maxDistSq) {
                     continue;
                 }
+                this.animatingOrderScratch[renderCount++] = idx;
+            }
+
+            if (renderCount == 0) {
+                this.hasAnimatingMesh = false;
+                return;
+            }
+
+            GradientCloudMath.sortCellIndicesBackToFront(this.animatingOrderScratch, renderCount, span, offset);
+
+            Tesselator tesselator = Tesselator.getInstance();
+            BufferBuilder buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+
+            for (int i = 0; i < renderCount; i++) {
+                int idx = this.animatingOrderScratch[i];
+                float progress = this.cellAnimator.getProgress(idx);
+                int lz = idx / span;
+                int lx = idx - lz * span;
+                int dx = lx - offset;
+                int dz = lz - offset;
 
                 int texRgb = sampleTextureRgb(textureGrid, centerCellX + dx, centerCellZ + dz);
-                if (buffer == null) {
-                    buffer = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                }
-
                 float cellR = FastColor.ARGB32.red(texRgb) / 255.0F;
                 float cellG = FastColor.ARGB32.green(texRgb) / 255.0F;
                 float cellB = FastColor.ARGB32.blue(texRgb) / 255.0F;
@@ -1109,10 +1256,6 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                         style.shadeTop(), style.shadeBottom(), style.shadeNorthSouth(), style.shadeWestEast());
             }
 
-            if (buffer == null) {
-                this.hasAnimatingMesh = false;
-                return;
-            }
             if (this.animatingCloudBuffer == null) {
                 this.animatingCloudBuffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
             }

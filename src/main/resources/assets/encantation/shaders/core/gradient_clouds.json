@@ -18,6 +18,23 @@
     { "name": "SunHighlightStrength", "type": "float", "count": 1, "values": [ 0.0 ] },
     { "name": "MoonHighlightStrength", "type": "float", "count": 1, "values": [ 0.0 ] },
     { "name": "SunHighlightColor", "type": "float", "count": 3, "values": [ 1.0, 0.95, 0.78 ] },
-    { "name": "MoonHighlightColor", "type": "float", "count": 3, "values": [ 0.66, 0.82, 1.0 ] }
+    { "name": "MoonHighlightColor", "type": "float", "count": 3, "values": [ 0.66, 0.82, 1.0 ] },
+    { "name": "TwilightStrength", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "TwilightWarmColor", "type": "float", "count": 3, "values": [ 0.95, 0.44, 0.19 ] },
+    { "name": "TwilightCoolColor", "type": "float", "count": 3, "values": [ 0.16, 0.15, 0.35 ] },
+    { "name": "TwilightAmbientColor", "type": "float", "count": 3, "values": [ 0.48, 0.28, 0.40 ] },
+    { "name": "TwilightBounceColor", "type": "float", "count": 3, "values": [ 0.80, 0.36, 0.28 ] },
+    { "name": "HorizonColor", "type": "float", "count": 3, "values": [ 0.95, 0.44, 0.19 ] },
+    { "name": "MidSkyColor", "type": "float", "count": 3, "values": [ 0.64, 0.27, 0.36 ] },
+    { "name": "ZenithColor", "type": "float", "count": 3, "values": [ 0.16, 0.15, 0.35 ] },
+    { "name": "AntiSolarShadowColor", "type": "float", "count": 3, "values": [ 0.11, 0.15, 0.29 ] },
+    { "name": "AntiSolarBeltColor", "type": "float", "count": 3, "values": [ 0.58, 0.35, 0.49 ] },
+    { "name": "MieHaloColor", "type": "float", "count": 3, "values": [ 1.0, 0.72, 0.38 ] },
+    { "name": "TwilightWeights", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+    { "name": "ScatteringParams", "type": "float", "count": 4, "values": [ 0.0, 16.0, 0.0, 1.0 ] },
+    { "name": "SunVisibility", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "BaseSkyColor", "type": "float", "count": 3, "values": [ 0.47, 0.65, 1.0 ] },
+    { "name": "HorizonLift", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "AtmosphereActive", "type": "float", "count": 1, "values": [ 0.0 ] }
   ]
 }

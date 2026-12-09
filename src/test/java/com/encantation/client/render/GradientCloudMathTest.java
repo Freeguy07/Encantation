@@ -140,22 +140,150 @@ class GradientCloudMathTest {
     @Test
     void drawHighLayerFirstOrdersBackToFrontAroundLayerMidpoint() {
         // Primary at 192, high at 320 -> midpoint is 256
+        // Below both layers: high layer is farther -> draw high first
         assertTrue(GradientCloudMath.drawHighLayerFirst(64.0D, 192.0F, 320.0F));
         assertTrue(GradientCloudMath.drawHighLayerFirst(192.0D, 192.0F, 320.0F));
+        // Between layers, lower half (closer to primary, farther from high): draw high first
+        assertTrue(GradientCloudMath.drawHighLayerFirst(220.0D, 192.0F, 320.0F));
         assertTrue(GradientCloudMath.drawHighLayerFirst(255.9D, 192.0F, 320.0F));
 
+        // Between layers, upper half (closer to high, farther from primary): draw primary first
         assertFalse(GradientCloudMath.drawHighLayerFirst(256.0D, 192.0F, 320.0F));
+        assertFalse(GradientCloudMath.drawHighLayerFirst(290.0D, 192.0F, 320.0F));
+        // At and above high layer: primary is farther -> draw primary first
         assertFalse(GradientCloudMath.drawHighLayerFirst(320.0D, 192.0F, 320.0F));
         assertFalse(GradientCloudMath.drawHighLayerFirst(400.0D, 192.0F, 320.0F));
     }
 
     @Test
-    void highLayerIsCulledBehindPrimaryOnlyWhenLookingUpWithBothLayersReady() {
-        assertTrue(GradientCloudMath.shouldCullHighLayerBehindPrimary(true, true, true));
-        assertFalse(GradientCloudMath.shouldCullHighLayerBehindPrimary(false, true, true));
-        assertFalse(GradientCloudMath.shouldCullHighLayerBehindPrimary(true, false, true));
-        assertFalse(GradientCloudMath.shouldCullHighLayerBehindPrimary(true, true, false));
-        assertFalse(GradientCloudMath.shouldCullHighLayerBehindPrimary(false, false, false));
+    void backFaceCullingStaysEnabledOutsideCloudVolumesAndDisablesForFastOrInsideCloud() {
+        float layerY = 192.0F;
+        float thickness = GradientCloudMath.CLOUD_THICKNESS;
+
+        // Fast mode: always double-sided so flat cloud plane is visible from both above and below
+        assertFalse(GradientCloudMath.shouldEnableBackFaceCulling(false, 64.0D, layerY, thickness, false));
+        assertFalse(GradientCloudMath.shouldEnableBackFaceCulling(false, 250.0D, layerY, thickness, false));
+
+        // Fancy mode below or above layer: always back-face culled even if directly beneath/above an occupied cell
+        assertTrue(GradientCloudMath.shouldEnableBackFaceCulling(true, 64.0D, layerY, thickness, true));
+        assertTrue(GradientCloudMath.shouldEnableBackFaceCulling(true, 190.0D, layerY, thickness, true));
+        assertTrue(GradientCloudMath.shouldEnableBackFaceCulling(true, 210.0D, layerY, thickness, true));
+
+        // Fancy mode at cloud altitude in clear air between clouds: still back-face culled
+        assertTrue(GradientCloudMath.shouldEnableBackFaceCulling(true, 198.0D, layerY, thickness, false));
+
+        // Fancy mode physically inside an occupied cloud cell: disable culling so inner walls remain visible
+        assertFalse(GradientCloudMath.shouldEnableBackFaceCulling(true, 198.0D, layerY, thickness, true));
+        assertFalse(GradientCloudMath.shouldEnableBackFaceCulling(true, layerY, layerY, thickness, true));
+        assertFalse(GradientCloudMath.shouldEnableBackFaceCulling(true, layerY + thickness, layerY, thickness, true));
+    }
+
+    @Test
+    void backToFrontGridTraversalVisitsEveryCellOnceInExactPaintersOrder() {
+        int radius = 5;
+        int side = radius * 2 + 1;
+        int totalCells = side * side;
+        int[][] visitOrder = new int[side][side];
+        for (int[] row : visitOrder) {
+            java.util.Arrays.fill(row, -1);
+        }
+
+        int[] counter = new int[]{0};
+        int[] prevManhattan = new int[]{Integer.MAX_VALUE};
+        GradientCloudMath.visitGridBackToFront(radius, (dx, dz) -> {
+            assertTrue(dx >= -radius && dx <= radius && dz >= -radius && dz <= radius);
+            int ix = dx + radius;
+            int iz = dz + radius;
+            assertEquals(-1, visitOrder[iz][ix], "Cell (" + dx + "," + dz + ") visited more than once");
+            int manhattan = Math.abs(dx) + Math.abs(dz);
+            assertTrue(manhattan <= prevManhattan[0], "Traversal must emit farther cells before closer cells");
+            prevManhattan[0] = manhattan;
+            visitOrder[iz][ix] = counter[0]++;
+        });
+
+        assertEquals(totalCells, counter[0]);
+        // Center camera cell (0, 0) is emitted strictly last
+        assertEquals(totalCells - 1, visitOrder[radius][radius]);
+
+        // Exact Painter's quadrant invariant: whenever cell B lies strictly closer than cell A along the same
+        // quadrant rays (|dxB| <= |dxA| and |dzB| <= |dzA|, same signs where non-zero), A must be emitted before B
+        for (int dzA = -radius; dzA <= radius; dzA++) {
+            for (int dxA = -radius; dxA <= radius; dxA++) {
+                int orderA = visitOrder[dzA + radius][dxA + radius];
+                if (dxA != 0) {
+                    int closerDx = dxA > 0 ? dxA - 1 : dxA + 1;
+                    int orderCloserX = visitOrder[dzA + radius][closerDx + radius];
+                    assertTrue(orderA < orderCloserX, "Farther X cell must precede closer X cell");
+                }
+                if (dzA != 0) {
+                    int closerDz = dzA > 0 ? dzA - 1 : dzA + 1;
+                    int orderCloserZ = visitOrder[closerDz + radius][dxA + radius];
+                    assertTrue(orderA < orderCloserZ, "Farther Z cell must precede closer Z cell");
+                }
+            }
+        }
+    }
+
+    @Test
+    void sortCellIndicesBackToFrontOrdersFarthestAnimatingCellsFirst() {
+        int radius = 4;
+        int span = radius * 2 + 3;
+        int offset = radius + 1;
+
+        int[] indices = new int[]{
+                offset * span + offset,                 // (0, 0) -> dist 0
+                (offset + 1) * span + (offset + 1),     // (1, 1) -> manhattan 2, distSq 2
+                (offset + 4) * span + (offset - 4),     // (-4, 4) -> manhattan 8, distSq 32
+                (offset - 2) * span + offset,           // (0, -2) -> manhattan 2, distSq 4
+                (offset + 3) * span + (offset + 1)      // (1, 3) -> manhattan 4, distSq 10
+        };
+
+        GradientCloudMath.sortCellIndicesBackToFront(indices, indices.length, span, offset);
+
+        int prevManhattan = Integer.MAX_VALUE;
+        int prevDistSq = Integer.MAX_VALUE;
+        for (int idx : indices) {
+            int lz = idx / span;
+            int lx = idx - lz * span;
+            int dx = lx - offset;
+            int dz = lz - offset;
+            int manhattan = Math.abs(dx) + Math.abs(dz);
+            int distSq = dx * dx + dz * dz;
+            assertTrue(manhattan < prevManhattan || (manhattan == prevManhattan && distSq <= prevDistSq));
+            prevManhattan = manhattan;
+            prevDistSq = distSq;
+        }
+        // Center (0, 0) ends up last
+        assertEquals(offset * span + offset, indices[indices.length - 1]);
+    }
+
+    @Test
+    void neighborFaceCullingOmitsSharedInternalWallsAndKeepsExteriorWalls() {
+        int span = 5;
+        boolean[] grid = new boolean[span * span];
+
+        // Single isolated cell at (2, 2): all 4 side faces exposed
+        int center = 2 * span + 2;
+        grid[center] = true;
+        assertEquals(GradientCloudMath.ALL_SIDE_FACES, GradientCloudMath.exposedSideFaceMask(grid, span, center));
+
+        // Add East neighbor at (3, 2): center omits EAST, neighbor omits WEST
+        int east = 2 * span + 3;
+        grid[east] = true;
+        assertEquals(
+                GradientCloudMath.FACE_NORTH | GradientCloudMath.FACE_SOUTH | GradientCloudMath.FACE_WEST,
+                GradientCloudMath.exposedSideFaceMask(grid, span, center)
+        );
+        assertEquals(
+                GradientCloudMath.FACE_NORTH | GradientCloudMath.FACE_SOUTH | GradientCloudMath.FACE_EAST,
+                GradientCloudMath.exposedSideFaceMask(grid, span, east)
+        );
+
+        // Surround center on all 4 cardinal sides: center has 0 exposed side faces (zero internal double-blending)
+        grid[1 * span + 2] = true; // north
+        grid[3 * span + 2] = true; // south
+        grid[2 * span + 1] = true; // west
+        assertEquals(0, GradientCloudMath.exposedSideFaceMask(grid, span, center));
     }
 
     @Test
@@ -312,5 +440,119 @@ class GradientCloudMathTest {
         assertEquals(allocated[0], scratch[0], EPS);
         assertEquals(allocated[1], scratch[1], EPS);
         assertEquals(allocated[2], scratch[2], EPS);
+    }
+
+    @Test
+    void cloudTwilightTintWarmsSunwardUndersidesCoolsAntiSolarAndEliminatesFlatGrey() {
+        float[] unchanged = new float[3];
+        GradientCloudMath.applyCloudTwilightTintInto(
+                0.70F, 0.70F, 0.72F,
+                0.9F, 0.0F, GradientCloudMath.CLOUD_THICKNESS, 0.5F,
+                0.0F,
+                0.98F, 0.52F, 0.24F,
+                0.18F, 0.16F, 0.36F,
+                unchanged
+        );
+        assertEquals(0.70F, unchanged[0], EPS);
+        assertEquals(0.70F, unchanged[1], EPS);
+        assertEquals(0.72F, unchanged[2], EPS);
+
+        float[] sunwardBase = new float[3];
+        float[] sunwardTop = new float[3];
+        float[] antiSolar = new float[3];
+        float[] lateralNeutralGreyInput = new float[3];
+
+        GradientCloudMath.applyCloudTwilightTintInto(
+                0.65F, 0.65F, 0.68F,
+                0.90F, 0.0F, GradientCloudMath.CLOUD_THICKNESS, 0.55F,
+                0.95F,
+                0.98F, 0.52F, 0.24F,
+                0.18F, 0.16F, 0.36F,
+                sunwardBase
+        );
+        GradientCloudMath.applyCloudTwilightTintInto(
+                0.65F, 0.65F, 0.68F,
+                0.90F, GradientCloudMath.CLOUD_THICKNESS, GradientCloudMath.CLOUD_THICKNESS, 0.55F,
+                0.95F,
+                0.98F, 0.52F, 0.24F,
+                0.18F, 0.16F, 0.36F,
+                sunwardTop
+        );
+        GradientCloudMath.applyCloudTwilightTintInto(
+                0.65F, 0.65F, 0.68F,
+                -0.90F, GradientCloudMath.CLOUD_THICKNESS * 0.75F, GradientCloudMath.CLOUD_THICKNESS, 0.55F,
+                0.95F,
+                0.98F, 0.52F, 0.24F,
+                0.18F, 0.16F, 0.36F,
+                antiSolar
+        );
+        // Flat grey lateral cloud (sunAlign == 0) picks up chromatic twilight sky ambient instead of staying neutral grey
+        GradientCloudMath.applyCloudTwilightTintInto(
+                0.38F, 0.38F, 0.38F,
+                0.0F, GradientCloudMath.CLOUD_THICKNESS * 0.5F, GradientCloudMath.CLOUD_THICKNESS, 0.50F,
+                0.95F,
+                0.98F, 0.52F, 0.24F,
+                0.28F, 0.20F, 0.42F,
+                lateralNeutralGreyInput
+        );
+
+        assertTrue(sunwardBase[0] > sunwardBase[2] + 0.30F, "Sunward cloud base should glow warm");
+        assertTrue(sunwardBase[0] > sunwardTop[0], "Sunward underside should catch more warm horizon glow than top");
+        assertTrue(antiSolar[2] > antiSolar[0], "Anti-solar cloud side should shade cool violet-indigo");
+        float lateralChroma = Math.max(lateralNeutralGreyInput[0], Math.max(lateralNeutralGreyInput[1], lateralNeutralGreyInput[2]))
+                - Math.min(lateralNeutralGreyInput[0], Math.min(lateralNeutralGreyInput[1], lateralNeutralGreyInput[2]));
+        assertTrue(lateralChroma > 0.08F, "Lateral unlit clouds must acquire chromatic twilight ambient, got chroma=" + lateralChroma);
+    }
+
+    @Test
+    void twilightCloudAerialPerspectiveMeltsIntoHorizonSkyAndCouplesGrazingAlphaFade() {
+        // Daytime / deep night (twilightEnvelope == 0): zero aerial blend and untouched alpha scale
+        assertEquals(0.0F, GradientCloudMath.cloudAerialPerspectiveBlend(0.85F, 0.03F, 0.0F), EPS);
+        assertEquals(1.0F, GradientCloudMath.cloudAerialAlphaScale(0.0F, 0.03F), EPS);
+
+        // Nearby clouds stay crisp; distant grazing-angle clouds strongly blend into horizon sky & attenuate alpha
+        float nearAerial = GradientCloudMath.cloudAerialPerspectiveBlend(0.20F, 0.05F, 0.95F);
+        float midGrazingAerial = GradientCloudMath.cloudAerialPerspectiveBlend(0.65F, 0.04F, 0.95F);
+        float midSteepAerial = GradientCloudMath.cloudAerialPerspectiveBlend(0.65F, 0.35F, 0.95F);
+        float farGrazingAerial = GradientCloudMath.cloudAerialPerspectiveBlend(0.92F, 0.03F, 0.95F);
+
+        assertEquals(0.0F, nearAerial, EPS);
+        assertTrue(midGrazingAerial > midSteepAerial, "Low grazing-angle horizon clouds should pick up stronger aerial haze");
+        assertTrue(farGrazingAerial > 0.85F && farGrazingAerial <= 0.96F);
+
+        // Coupled alpha attenuation drops before CloudFadeStart (3.2x -> distNorm 0.80) so sky-tinted clouds
+        // don't punch opaque cutouts out of horizon stars, sun, or moon
+        float nearAlpha = GradientCloudMath.cloudAerialAlphaScale(nearAerial, 0.05F);
+        float midGrazingAlpha = GradientCloudMath.cloudAerialAlphaScale(midGrazingAerial, 0.04F);
+        float midSteepAlpha = GradientCloudMath.cloudAerialAlphaScale(midSteepAerial, 0.35F);
+        float farGrazingAlpha = GradientCloudMath.cloudAerialAlphaScale(farGrazingAerial, 0.03F);
+
+        assertEquals(1.0F, nearAlpha, EPS);
+        assertTrue(midGrazingAlpha < 0.65F && midGrazingAlpha < midSteepAlpha);
+        assertTrue(farGrazingAlpha < 0.15F, "Far grazing twilight cloud alpha should dissolve smoothly before mesh edge");
+
+        // Verify full shading helper blends a flat-grey distant cloud toward the exact directional twilight sky color
+        TwilightHorizonMath.MutableTwilightState dusk = new TwilightHorizonMath.MutableTwilightState();
+        TwilightHorizonMath.computeInto(0.25F, 0.0F, 0.0F, 0.20D, 0.0F, 1.0D, true, dusk);
+        float[] skyHorizon = new float[3];
+        TwilightHorizonMath.evaluateSkyDirectionRgb(dusk, 0.24F, 0.28F, 0.40F, -1.0F, 0.03F, 0.0F, skyHorizon);
+
+        float[] farCloudRgb = new float[3];
+        GradientCloudMath.applyCloudTwilightShadingInto(
+                0.35F, 0.35F, 0.36F,
+                GradientCloudMath.SHADE_BOTTOM,
+                0.98F, 0.0F, GradientCloudMath.CLOUD_THICKNESS,
+                dusk.cloudTwilightStrength, farGrazingAerial,
+                dusk.cloudWarmR, dusk.cloudWarmG, dusk.cloudWarmB,
+                dusk.cloudCoolR, dusk.cloudCoolG, dusk.cloudCoolB,
+                dusk.cloudAmbientR, dusk.cloudAmbientG, dusk.cloudAmbientB,
+                dusk.cloudBounceR, dusk.cloudBounceG, dusk.cloudBounceB,
+                skyHorizon[0], skyHorizon[1], skyHorizon[2],
+                farCloudRgb
+        );
+        // Distant cloud RGB converges closely toward the bright directional sunset sky (no dark grey silhouette)
+        assertTrue(Math.abs(farCloudRgb[0] - skyHorizon[0]) < 0.10F);
+        assertTrue(Math.abs(farCloudRgb[1] - skyHorizon[1]) < 0.10F);
+        assertTrue(Math.abs(farCloudRgb[2] - skyHorizon[2]) < 0.10F);
     }
 }
