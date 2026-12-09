@@ -76,7 +76,7 @@ public final class SpawnAnimationEvents {
         }
 
         BlockPos groundPos = mob.blockPosition().below();
-        int totalTicks = SpawnAnimationHelper.computeDurationTicks(mob);
+        int totalTicks = SpawnAnimationHelper.computeDurationTicks(mob, serverLevel.random);
         state.start(totalTicks, groundPos);
 
         lockMobPhysicsAndAi(mob);

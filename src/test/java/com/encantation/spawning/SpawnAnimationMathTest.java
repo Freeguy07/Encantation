@@ -31,6 +31,41 @@ class SpawnAnimationMathTest {
     }
 
     @Test
+    void randomizedDurationSpansOneToTwoTimesBaseAndKeepsOverridesExact() {
+        // Silverfish (base 20): 20..40
+        assertEquals(20, SpawnAnimationMath.computeRandomizedDurationTicks(0.3F, Optional.empty(), 0.0F));
+        assertEquals(30, SpawnAnimationMath.computeRandomizedDurationTicks(0.3F, Optional.empty(), 0.5F));
+        assertEquals(40, SpawnAnimationMath.computeRandomizedDurationTicks(0.3F, Optional.empty(), 1.0F));
+
+        // Spider (base 23): 23..46
+        assertEquals(23, SpawnAnimationMath.computeRandomizedDurationTicks(0.9F, Optional.empty(), 0.0F));
+        assertEquals(46, SpawnAnimationMath.computeRandomizedDurationTicks(0.9F, Optional.empty(), 1.0F));
+
+        // Zombie (base 34): 34..68
+        assertEquals(34, SpawnAnimationMath.computeRandomizedDurationTicks(1.95F, Optional.empty(), 0.0F));
+        assertEquals(51, SpawnAnimationMath.computeRandomizedDurationTicks(1.95F, Optional.empty(), 0.5F));
+        assertEquals(68, SpawnAnimationMath.computeRandomizedDurationTicks(1.95F, Optional.empty(), 1.0F));
+
+        // Enderman (base 43): 43..86
+        assertEquals(43, SpawnAnimationMath.computeRandomizedDurationTicks(2.9F, Optional.empty(), 0.0F));
+        assertEquals(86, SpawnAnimationMath.computeRandomizedDurationTicks(2.9F, Optional.empty(), 1.0F));
+
+        // Tall mob (base 45): 45..90
+        assertEquals(45, SpawnAnimationMath.computeRandomizedDurationTicks(4.5F, Optional.empty(), 0.0F));
+        assertEquals(90, SpawnAnimationMath.computeRandomizedDurationTicks(4.5F, Optional.empty(), 1.0F));
+
+        // Out-of-range and NaN unitRandom clamp safely
+        assertEquals(34, SpawnAnimationMath.computeRandomizedDurationTicks(1.95F, Optional.empty(), -0.5F));
+        assertEquals(68, SpawnAnimationMath.computeRandomizedDurationTicks(1.95F, Optional.empty(), 2.5F));
+        assertEquals(34, SpawnAnimationMath.computeRandomizedDurationTicks(1.95F, Optional.empty(), Float.NaN));
+
+        // Explicit DataMap override stays exact regardless of unitRandom
+        assertEquals(25, SpawnAnimationMath.computeRandomizedDurationTicks(1.95F, Optional.of(25), 0.0F));
+        assertEquals(25, SpawnAnimationMath.computeRandomizedDurationTicks(1.95F, Optional.of(25), 0.5F));
+        assertEquals(25, SpawnAnimationMath.computeRandomizedDurationTicks(1.95F, Optional.of(25), 1.0F));
+    }
+
+    @Test
     void easeOutCubicIsMonotonicWithExactEndpoints() {
         assertEquals(0.0F, SpawnAnimationMath.easeOutCubic(0.0F), 1.0E-6F);
         assertEquals(1.0F, SpawnAnimationMath.easeOutCubic(1.0F), 1.0E-6F);

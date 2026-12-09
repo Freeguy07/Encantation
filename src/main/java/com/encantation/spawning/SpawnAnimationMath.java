@@ -14,6 +14,8 @@ public final class SpawnAnimationMath {
 
     public static final int MIN_AUTO_DURATION_TICKS = 20;
     public static final int MAX_AUTO_DURATION_TICKS = 45;
+    public static final float MIN_RANDOM_DURATION_MULTIPLIER = 1.0F;
+    public static final float MAX_RANDOM_DURATION_MULTIPLIER = 2.0F;
     public static final int MIN_OVERRIDE_DURATION_TICKS = 1;
     public static final int MAX_OVERRIDE_DURATION_TICKS = 200;
 
@@ -54,7 +56,7 @@ public final class SpawnAnimationMath {
     }
 
     /**
-     * Computes total emergence duration in ticks, honoring an explicit DataMap override when present
+     * Computes base emergence duration in ticks, honoring an explicit DataMap override when present
      * and otherwise scaling proportionally with {@code bbHeight} clamped to {@code [20, 45]} ticks.
      */
     public static int computeDurationTicks(float bbHeight, Optional<Integer> overrideTicks) {
@@ -64,6 +66,26 @@ public final class SpawnAnimationMath {
         float safeHeight = Float.isFinite(bbHeight) ? Math.max(0.0F, bbHeight) : 1.0F;
         int scaled = Math.round(14.0F + safeHeight * 10.0F);
         return clampInt(scaled, MIN_AUTO_DURATION_TICKS, MAX_AUTO_DURATION_TICKS);
+    }
+
+    /**
+     * Computes randomized emergence duration in ticks between {@code 1.0x} (shortest/fastest) and
+     * {@code 2.0x} (twice as long/slowest) of the height-scaled base duration. Explicit DataMap
+     * {@code overrideTicks} are returned exact without randomization.
+     */
+    public static int computeRandomizedDurationTicks(
+            float bbHeight,
+            Optional<Integer> overrideTicks,
+            float unitRandom
+    ) {
+        if (overrideTicks != null && overrideTicks.isPresent()) {
+            return clampInt(overrideTicks.get(), MIN_OVERRIDE_DURATION_TICKS, MAX_OVERRIDE_DURATION_TICKS);
+        }
+        int baseTicks = computeDurationTicks(bbHeight, Optional.empty());
+        float u = Float.isFinite(unitRandom) ? clampFloat(unitRandom, 0.0F, 1.0F) : 0.0F;
+        float multiplier = MIN_RANDOM_DURATION_MULTIPLIER
+                + (MAX_RANDOM_DURATION_MULTIPLIER - MIN_RANDOM_DURATION_MULTIPLIER) * u;
+        return clampInt(Math.round(baseTicks * multiplier), baseTicks, baseTicks * 2);
     }
 
     /**

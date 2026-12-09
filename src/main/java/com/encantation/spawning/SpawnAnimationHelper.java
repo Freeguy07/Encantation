@@ -5,6 +5,7 @@ import com.encantation.registry.ModDataMaps;
 import com.encantation.tag.ModTags;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.FlyingMob;
@@ -96,13 +97,17 @@ public final class SpawnAnimationHelper {
     }
 
     /**
-     * Computes emergence duration in ticks for {@code mob}, using any DataMap override or scaling
-     * dynamically from {@link #computeStackHeight(Mob)}.
+     * Computes emergence duration in ticks for {@code mob}, using any exact DataMap override or
+     * randomizing between {@code 1.0x} and {@code 2.0x} of the height-scaled base duration.
      */
-    public static int computeDurationTicks(Mob mob) {
+    public static int computeDurationTicks(Mob mob, RandomSource random) {
         SpawnAnimationConfig config = getDataMapConfig(mob.getType());
         Optional<Integer> override = config != null ? config.durationTicks() : Optional.empty();
-        return SpawnAnimationMath.computeDurationTicks(computeStackHeight(mob), override);
+        return SpawnAnimationMath.computeRandomizedDurationTicks(
+                computeStackHeight(mob),
+                override,
+                random.nextFloat()
+        );
     }
 
     /**
