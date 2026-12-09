@@ -1,6 +1,7 @@
 package com.encantation.registry;
 
 import com.encantation.Encantation;
+import com.encantation.soil.FarmlandHydrationData;
 import com.mojang.serialization.Codec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -54,6 +55,30 @@ public final class ModAttachments {
             () -> AttachmentType.builder(() -> 0L)
                     .serialize(Codec.LONG, until -> until > 0L)
                     .sync(ByteBufCodecs.VAR_LONG)
+                    .build()
+    );
+
+    public static final Supplier<AttachmentType<FarmlandHydrationData>> FARMLAND_HYDRATION = ATTACHMENT_TYPES.register(
+            "farmland_hydration",
+            () -> AttachmentType.builder(() -> new FarmlandHydrationData())
+                    .serialize(FarmlandHydrationData.CODEC, data -> !data.isEmpty())
+                    .build()
+    );
+
+    public static final Supplier<AttachmentType<Boolean>> WATER_CLOUD = ATTACHMENT_TYPES.register(
+            "water_cloud",
+            () -> AttachmentType.builder(() -> false)
+                    .serialize(Codec.BOOL, Boolean::booleanValue)
+                    .build()
+    );
+
+    public static final Supplier<AttachmentType<com.encantation.spawning.SpawnAnimationState>> SPAWN_ANIMATION = ATTACHMENT_TYPES.register(
+            "spawn_animation",
+            () -> AttachmentType.builder(com.encantation.spawning.SpawnAnimationState::new)
+                    .serialize(
+                            com.encantation.spawning.SpawnAnimationState.CODEC,
+                            com.encantation.spawning.SpawnAnimationState::isActive
+                    )
                     .build()
     );
 

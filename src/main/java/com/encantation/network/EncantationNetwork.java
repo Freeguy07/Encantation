@@ -26,7 +26,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 public final class EncantationNetwork {
-    private static final String PROTOCOL_VERSION = "17";
+    private static final String PROTOCOL_VERSION = "18";
 
     private EncantationNetwork() {
     }
@@ -80,6 +80,11 @@ public final class EncantationNetwork {
                 MinecartJumpPayload.TYPE,
                 MinecartJumpPayload.STREAM_CODEC,
                 MinecartJumpPayload::handleServer
+        );
+        registrar.playToClient(
+                SyncSpawnAnimationPayload.TYPE,
+                SyncSpawnAnimationPayload.STREAM_CODEC,
+                SyncSpawnAnimationPayload::handleClient
         );
     }
 

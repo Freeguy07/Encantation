@@ -39,6 +39,16 @@ public final class ModTags {
                 ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "wetable")
         );
 
+        public static final TagKey<EntityType<?>> SPAWN_ANIMATION_BLACKLIST = TagKey.create(
+                Registries.ENTITY_TYPE,
+                ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "spawn_animation_blacklist")
+        );
+
+        public static final TagKey<EntityType<?>> SPAWN_ANIMATION_WHITELIST = TagKey.create(
+                Registries.ENTITY_TYPE,
+                ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "spawn_animation_whitelist")
+        );
+
         private EntityTypes() {
         }
     }

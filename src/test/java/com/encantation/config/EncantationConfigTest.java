@@ -137,6 +137,12 @@ class EncantationConfigTest {
         assertEquals(List.of("gameplay", "signs", "require_coal_to_edit_signs"), EncantationConfig.REQUIRE_COAL_TO_EDIT_SIGNS.getPath());
         assertEquals(List.of("gameplay", "signs", "consume_coal_on_sign_edit"), EncantationConfig.CONSUME_COAL_ON_SIGN_EDIT.getPath());
         assertEquals(List.of("gameplay", "spawning", "compact_player_spawn_exclusion"), EncantationConfig.COMPACT_PLAYER_SPAWN_EXCLUSION.getPath());
+        assertEquals(List.of("gameplay", "spawning", "enable_spawn_animations"), EncantationConfig.ENABLE_SPAWN_ANIMATIONS.getPath());
+        assertTrue(EncantationConfig.getLocalSpawnAnimationsEnabled());
+        assertEquals(List.of("gameplay", "spawning", "spawn_animation_player_range"), EncantationConfig.SPAWN_ANIMATION_PLAYER_RANGE.getPath());
+        assertEquals(64, EncantationConfig.getLocalSpawnAnimationPlayerRange());
+        assertEquals(List.of("gameplay", "spawning", "spawn_animation_invulnerable"), EncantationConfig.SPAWN_ANIMATION_INVULNERABLE.getPath());
+        assertTrue(EncantationConfig.getLocalSpawnAnimationInvulnerable());
         assertEquals(List.of("gameplay", "oxygen", "damage_reduces_oxygen"), EncantationConfig.DAMAGE_REDUCES_OXYGEN.getPath());
         assertEquals(List.of("gameplay", "oxygen", "bottle_restores_oxygen_underwater"), EncantationConfig.BOTTLE_RESTORES_OXYGEN_UNDERWATER.getPath());
         assertTrue(EncantationConfig.getLocalDamageReducesOxygenEnabled());
@@ -171,6 +177,10 @@ class EncantationConfigTest {
         assertTrue(EncantationConfig.getLocalBoatFallImpactDamageEnabled());
         assertEquals(List.of("gameplay", "beacons", "exponential_beacon_range"), EncantationConfig.EXPONENTIAL_BEACON_RANGE.getPath());
         assertTrue(EncantationConfig.getLocalExponentialBeaconRangeEnabled());
+        assertEquals(List.of("gameplay", "soil", "persistent_soil"), EncantationConfig.PERSISTENT_SOIL.getPath());
+        assertTrue(EncantationConfig.getLocalPersistentSoilEnabled());
+        assertEquals(List.of("gameplay", "soil", "adjacent_water_hydration_only"), EncantationConfig.ADJACENT_WATER_HYDRATION_ONLY.getPath());
+        assertTrue(EncantationConfig.getLocalAdjacentWaterHydrationOnlyEnabled());
 
         assertEquals(List.of("compatibility", "modest_meals", "stamina_consumed_on_sword_blocking"), EncantationConfig.MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.getPath());
         assertEquals(List.of("compatibility", "caverns_and_chasms", "mining_sparks"), EncantationConfig.CAVERNS_AND_CHASMS_MINING_SPARKS.getPath());
@@ -181,7 +191,7 @@ class EncantationConfigTest {
     void syncConfigPayloadCodecRoundTripsAnvilReworkAndEndGravityFlags() {
         com.encantation.network.SyncConfigPayload original = new com.encantation.network.SyncConfigPayload(
                 true, false, true, false, true, false, false, true, false, true, false, false, 0.25D, false, 48, false, false,
-                false, false, false, 4.5D, false, false
+                false, false, false, 4.5D, false, false, false
         );
         io.netty.buffer.ByteBuf buffer = io.netty.buffer.Unpooled.buffer();
         try {
@@ -202,6 +212,7 @@ class EncantationConfigTest {
             assertEquals(4.5D, decoded.hoeAdditionalReach(), 1.0E-9D);
             assertFalse(decoded.pickaxeIgnoresArmor());
             assertFalse(decoded.preventItemLossOnBreak());
+            assertFalse(decoded.persistentSoil());
 
             EncantationConfig.applyServerSync(
                     decoded.removeShieldBlockDelay(),
@@ -226,7 +237,8 @@ class EncantationConfigTest {
                     decoded.hoeExtraReach(),
                     decoded.hoeAdditionalReach(),
                     decoded.pickaxeIgnoresArmor(),
-                    decoded.preventItemLossOnBreak()
+                    decoded.preventItemLossOnBreak(),
+                    decoded.persistentSoil()
             );
             assertFalse(EncantationConfig.isTurtleScuteDropsEnabled(true));
             assertEquals(1.0D, EncantationConfig.getEffectiveEndGravityMultiplier(true), 1.0E-9D);
@@ -250,6 +262,8 @@ class EncantationConfigTest {
             assertTrue(EncantationConfig.isPickaxeIgnoresArmorEnabled(false));
             assertFalse(EncantationConfig.isPreventItemLossOnBreakEnabled(true));
             assertTrue(EncantationConfig.isPreventItemLossOnBreakEnabled(false));
+            assertFalse(EncantationConfig.isPersistentSoilEnabled(true));
+            assertTrue(EncantationConfig.isPersistentSoilEnabled(false));
         } finally {
             EncantationConfig.clearServerSync();
             buffer.release();

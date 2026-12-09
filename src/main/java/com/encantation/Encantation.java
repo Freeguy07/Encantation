@@ -13,10 +13,13 @@ import com.encantation.rail.RailPlacementEvents;
 import com.encantation.registry.ModAttachments;
 import com.encantation.registry.ModBlockEntities;
 import com.encantation.registry.ModBlocks;
+import com.encantation.registry.ModDataMaps;
 import com.encantation.registry.ModParticles;
 import com.encantation.registry.ModRecipeSerializers;
 import com.encantation.registry.ModSounds;
 import com.encantation.removal.ContentRemovalEvents;
+import com.encantation.soil.PersistentSoilEvents;
+import com.encantation.spawning.SpawnAnimationEvents;
 import com.encantation.stealth.StealthEvents;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.MinecraftServer;
@@ -41,6 +44,7 @@ public class Encantation {
         ModParticles.PARTICLE_TYPES.register(modEventBus);
         ModRecipeSerializers.RECIPE_SERIALIZERS.register(modEventBus);
         ModSounds.SOUND_EVENTS.register(modEventBus);
+        ModDataMaps.register(modEventBus);
         EncantationConfigMigration.migrateDefaultCommonConfig();
         container.registerConfig(ModConfig.Type.COMMON, EncantationConfig.SPEC);
         modEventBus.addListener(Encantation::onCommonSetup);
@@ -54,6 +58,8 @@ public class Encantation {
         EquipmentHandlingEvents.register();
         BrokenItemEvents.register();
         MiningSparksEvents.register();
+        PersistentSoilEvents.register();
+        SpawnAnimationEvents.register();
     }
 
     private static void onCommonSetup(FMLCommonSetupEvent event) {

@@ -31,7 +31,8 @@ public record SyncConfigPayload(
         boolean hoeExtraReach,
         double hoeAdditionalReach,
         boolean pickaxeIgnoresArmor,
-        boolean preventItemLossOnBreak
+        boolean preventItemLossOnBreak,
+        boolean persistentSoil
 ) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<SyncConfigPayload> TYPE =
             new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Encantation.MODID, "sync_config"));
@@ -63,6 +64,7 @@ public record SyncConfigPayload(
                 buf.writeDouble(payload.hoeAdditionalReach());
                 buf.writeBoolean(payload.pickaxeIgnoresArmor());
                 buf.writeBoolean(payload.preventItemLossOnBreak());
+                buf.writeBoolean(payload.persistentSoil());
             },
             buf -> new SyncConfigPayload(
                     buf.readBoolean(),
@@ -86,6 +88,7 @@ public record SyncConfigPayload(
                     buf.readBoolean(),
                     buf.readBoolean(),
                     buf.readDouble(),
+                    buf.readBoolean(),
                     buf.readBoolean(),
                     buf.readBoolean()
             )
@@ -119,7 +122,8 @@ public record SyncConfigPayload(
                 EncantationConfig.getLocalHoeExtraReachEnabled(),
                 EncantationConfig.getLocalHoeAdditionalReach(),
                 EncantationConfig.getLocalPickaxeIgnoresArmorEnabled(),
-                EncantationConfig.getLocalPreventItemLossOnBreakEnabled()
+                EncantationConfig.getLocalPreventItemLossOnBreakEnabled(),
+                EncantationConfig.getLocalPersistentSoilEnabled()
         );
     }
 
@@ -148,7 +152,8 @@ public record SyncConfigPayload(
                     payload.hoeExtraReach(),
                     payload.hoeAdditionalReach(),
                     payload.pickaxeIgnoresArmor(),
-                    payload.preventItemLossOnBreak()
+                    payload.preventItemLossOnBreak(),
+                    payload.persistentSoil()
             );
             Runnable callback = clientSyncCallback;
             if (callback != null) {

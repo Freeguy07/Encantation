@@ -17,6 +17,7 @@ import com.encantation.client.render.EndFlashManager;
 import com.encantation.client.render.FogControlManager;
 import com.encantation.client.render.GradientCloudRenderer;
 import com.encantation.client.render.MoonPhaseLightHelper;
+import com.encantation.client.render.SpawnAnimationClientHandler;
 import com.encantation.client.render.WaterLightFogTracker;
 import com.encantation.client.render.rail.RailPlacementPreviewRenderer;
 import com.encantation.client.render.rail.SplineRailAnchorRenderer;
@@ -27,6 +28,7 @@ import com.encantation.mixin.client.CreativeModeTabsAccessor;
 import com.encantation.network.SyncBloodMoonPayload;
 import com.encantation.network.SyncConfigPayload;
 import com.encantation.network.SyncEndDragonPayload;
+import com.encantation.network.SyncSpawnAnimationPayload;
 import com.encantation.network.SyncWeatherCloudPayload;
 import com.encantation.rail.RailPlacementEvents;
 import com.encantation.rail.RailPlacementSession;
@@ -107,6 +109,8 @@ public class EncantationClient {
         SyncWeatherCloudPayload.setClientHandler(CloudNoiseManager::setSyncedWeather);
         SyncBloodMoonPayload.setClientHandler(BloodMoonManager::setClientSyncedState);
         SyncEndDragonPayload.setClientHandler(EndFlashManager::setServerSyncedDragonAlive);
+        SyncSpawnAnimationPayload.setClientHandler(SpawnAnimationClientHandler::onSyncPayload);
+        SpawnAnimationClientHandler.register();
         RailPlacementEvents.setClientSmoothCurveSupplier(RailPlacementPreviewRenderer::isSmoothCurveHeld);
         HighAltitudeWeatherHelper.setClientCloudHeightResolver(level ->
                 level instanceof ClientLevel clientLevel ? clientLevel.effects().getCloudHeight() : null
@@ -295,6 +299,7 @@ public class EncantationClient {
         BloodMoonManager.clearClientSyncedState();
         RailPlacementSession.clearClientSelection();
         RailPlacementPreviewRenderer.resetPreview();
+        SpawnAnimationClientHandler.clearTransientState();
         com.encantation.rail.SplineRailAnchorBlockEntity.clearClientSpatialIndexes();
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.levelRenderer instanceof BloodMoonSectionReloader reloader) {

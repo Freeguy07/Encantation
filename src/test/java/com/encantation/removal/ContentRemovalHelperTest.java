@@ -17,7 +17,7 @@ class ContentRemovalHelperTest {
     void serverSyncOverridesClientRemovalConfigValues() {
         EncantationConfig.applyServerSync(
                 true, true, true, true, false, false, false, false, false, false, false, false, 0.20D, false, 64, false, false,
-                false, false, false, 2.0D, false, false
+                false, false, false, 2.0D, false, false, false
         );
         assertFalse(EncantationConfig.isRemoveGlowLichenEnabled(true));
         assertFalse(EncantationConfig.isRemovePhantomsEnabled(true));

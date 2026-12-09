@@ -18,6 +18,8 @@ import com.encantation.fog.WaterLightFogSettings;
 import com.encantation.gravity.EndGravityMath;
 import com.encantation.rail.MinecartMomentumPhysics;
 import com.encantation.rail.SplineCurve;
+import com.encantation.soil.PersistentSoilHelper;
+import com.encantation.spawning.SpawnAnimationMath;
 import com.encantation.stealth.StealthMath;
 import com.encantation.weather.CloudNoiseSettings;
 import com.encantation.weather.CloudNoiseType;
@@ -117,6 +119,9 @@ public final class EncantationConfig {
     public static final ModConfigSpec.BooleanValue END_LOW_GRAVITY;
     public static final ModConfigSpec.DoubleValue END_GRAVITY_MULTIPLIER;
     public static final ModConfigSpec.BooleanValue COMPACT_PLAYER_SPAWN_EXCLUSION;
+    public static final ModConfigSpec.BooleanValue ENABLE_SPAWN_ANIMATIONS;
+    public static final ModConfigSpec.IntValue SPAWN_ANIMATION_PLAYER_RANGE;
+    public static final ModConfigSpec.BooleanValue SPAWN_ANIMATION_INVULNERABLE;
     public static final ModConfigSpec.BooleanValue REMOVE_GLOW_LICHEN;
     public static final ModConfigSpec.BooleanValue REMOVE_PHANTOMS;
     public static final ModConfigSpec.BooleanValue ENABLE_CROUCH_STEALTH;
@@ -135,6 +140,8 @@ public final class EncantationConfig {
     public static final ModConfigSpec.BooleanValue ENABLE_BOAT_AIRBORNE_TILT;
     public static final ModConfigSpec.BooleanValue ENABLE_BOAT_FALL_IMPACT_DAMAGE;
     public static final ModConfigSpec.BooleanValue EXPONENTIAL_BEACON_RANGE;
+    public static final ModConfigSpec.BooleanValue PERSISTENT_SOIL;
+    public static final ModConfigSpec.BooleanValue ADJACENT_WATER_HYDRATION_ONLY;
     public static final ModConfigSpec.BooleanValue MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING;
     public static final ModConfigSpec.BooleanValue CAVERNS_AND_CHASMS_MINING_SPARKS;
 
@@ -200,6 +207,7 @@ public final class EncantationConfig {
     private static volatile Double serverSyncedHoeAdditionalReach;
     private static volatile Boolean serverSyncedPickaxeIgnoresArmor;
     private static volatile Boolean serverSyncedPreventItemLossOnBreak;
+    private static volatile Boolean serverSyncedPersistentSoil;
 
     // Volatile primitive caches for hot-path local config toggles (refreshed on config load/reload).
     private static volatile boolean localCachesLoaded;
@@ -234,6 +242,8 @@ public final class EncantationConfig {
     private static volatile boolean cachedBoatAirborneTiltEnabled = BoatAirPhysics.DEFAULT_AIRBORNE_TILT_ENABLED;
     private static volatile boolean cachedBoatFallImpactDamageEnabled = BoatAirPhysics.DEFAULT_FALL_IMPACT_DAMAGE_ENABLED;
     private static volatile boolean cachedExponentialBeaconRange = BeaconRangeMath.DEFAULT_ENABLED;
+    private static volatile boolean cachedPersistentSoil = PersistentSoilHelper.DEFAULT_ENABLED;
+    private static volatile boolean cachedAdjacentWaterHydrationOnly = PersistentSoilHelper.DEFAULT_ADJACENT_WATER_HYDRATION_ONLY;
     private static volatile boolean cachedNoExtraWeaponDurabilityLoss = EquipmentHandlingHelper.DEFAULT_NO_EXTRA_WEAPON_DURABILITY_LOSS;
     private static volatile boolean cachedShovelExtraKnockback = EquipmentHandlingHelper.DEFAULT_SHOVEL_EXTRA_KNOCKBACK;
     private static volatile boolean cachedHoeExtraReach = EquipmentHandlingHelper.DEFAULT_HOE_EXTRA_REACH;
@@ -242,6 +252,9 @@ public final class EncantationConfig {
     private static volatile boolean cachedPreventItemLossOnBreak = BrokenItemHelper.DEFAULT_PREVENT_ITEM_LOSS_ON_BREAK;
     private static volatile boolean cachedModestMealsStamina = true;
     private static volatile boolean cachedCavernsAndChasmsMiningSparks = MiningSparksHelper.DEFAULT_ENABLED;
+    private static volatile boolean cachedSpawnAnimationsEnabled = SpawnAnimationMath.DEFAULT_ENABLED;
+    private static volatile int cachedSpawnAnimationPlayerRange = SpawnAnimationMath.DEFAULT_PLAYER_RANGE;
+    private static volatile boolean cachedSpawnAnimationInvulnerable = SpawnAnimationMath.DEFAULT_INVULNERABLE;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -668,8 +681,25 @@ public final class EncantationConfig {
         builder.comment("Natural mob spawning mechanics settings").push("spawning");
 
         COMPACT_PLAYER_SPAWN_EXCLUSION = builder
-                .comment("If true, replaces vanilla's 24-block spherical player no-spawn radius with a compact 3x3x3 block box centered on each player and disables the 24-block world spawn safe zone so small unlit caves remain dangerous.")
+                .comment("If true, replaces vanilla's 24-block spherical player no-spawn radius with a compact 3x3x3 block box centered on each non-spectator player while preserving vanilla's 24-block world spawn safe zone, despawn distances, and monster spawner rules.")
                 .define("compact_player_spawn_exclusion", DEFAULT_COMPACT_PLAYER_SPAWN_EXCLUSION);
+
+        ENABLE_SPAWN_ANIMATIONS = builder
+                .comment("If true, naturally spawned ground mobs (MobSpawnType.NATURAL) emerge smoothly out of the solid block beneath them with footprint-matched block particles and digging sounds. Customizable via #encantation:spawn_animation_blacklist, #encantation:spawn_animation_whitelist, and the encantation:spawn_animation entity_type DataMap.")
+                .define("enable_spawn_animations", SpawnAnimationMath.DEFAULT_ENABLED);
+
+        SPAWN_ANIMATION_PLAYER_RANGE = builder
+                .comment("Maximum distance in blocks from the nearest non-spectator player within which natural mob spawns play the ground-emerging animation (avoids wasted sync/particle traffic in unseen caves).")
+                .defineInRange(
+                        "spawn_animation_player_range",
+                        SpawnAnimationMath.DEFAULT_PLAYER_RANGE,
+                        SpawnAnimationMath.MIN_PLAYER_RANGE,
+                        SpawnAnimationMath.MAX_PLAYER_RANGE
+                );
+
+        SPAWN_ANIMATION_INVULNERABLE = builder
+                .comment("If true, mobs ignore non-bypassing damage during their brief ground-emergence animation.")
+                .define("spawn_animation_invulnerable", SpawnAnimationMath.DEFAULT_INVULNERABLE);
 
         builder.pop();
 
@@ -802,6 +832,18 @@ public final class EncantationConfig {
         EXPONENTIAL_BEACON_RANGE = builder
                 .comment("If true, beacon horizontal effect radius doubles with each pyramid layer starting at 64 blocks (64 / 128 / 256 / 512 blocks for Tiers 1-4, capped at 2048 blocks for modded taller pyramids).")
                 .define("exponential_beacon_range", BeaconRangeMath.DEFAULT_ENABLED);
+
+        builder.pop();
+
+        builder.comment("Farmland trampling, shovel reversion, and persistent hydration settings").push("soil");
+
+        PERSISTENT_SOIL = builder
+                .comment("If true, disables farmland trampling by players and mobs, allows right-clicking empty farmland with a shovel to revert it to dirt, and keeps watered farmland hydrated for 1/8th of a Minecraft day (3000 ticks).")
+                .define("persistent_soil", PersistentSoilHelper.DEFAULT_ENABLED);
+
+        ADJACENT_WATER_HYDRATION_ONLY = builder
+                .comment("If true, shrinks farmland water hydration from vanilla's 9x2x9 scan (4-block radius) down to immediately adjacent blocks only (3x2x3: 1-block horizontal radius at the same Y level and 1 block above), supporting source, flowing, waterlogged, and modded hydrating fluids.")
+                .define("adjacent_water_hydration_only", PersistentSoilHelper.DEFAULT_ADJACENT_WATER_HYDRATION_ONLY);
 
         builder.pop();
         builder.pop();
@@ -1197,6 +1239,8 @@ public final class EncantationConfig {
         cachedBoatAirborneTiltEnabled = ENABLE_BOAT_AIRBORNE_TILT.get();
         cachedBoatFallImpactDamageEnabled = ENABLE_BOAT_FALL_IMPACT_DAMAGE.get();
         cachedExponentialBeaconRange = EXPONENTIAL_BEACON_RANGE.get();
+        cachedPersistentSoil = PERSISTENT_SOIL.get();
+        cachedAdjacentWaterHydrationOnly = ADJACENT_WATER_HYDRATION_ONLY.get();
         cachedNoExtraWeaponDurabilityLoss = NO_EXTRA_WEAPON_DURABILITY_LOSS.get();
         cachedShovelExtraKnockback = SHOVEL_EXTRA_KNOCKBACK.get();
         cachedHoeExtraReach = HOE_EXTRA_REACH.get();
@@ -1205,8 +1249,30 @@ public final class EncantationConfig {
         cachedPreventItemLossOnBreak = PREVENT_ITEM_LOSS_ON_BREAK.get();
         cachedModestMealsStamina = MODEST_MEALS_STAMINA_ON_SWORD_BLOCKING.get();
         cachedCavernsAndChasmsMiningSparks = CAVERNS_AND_CHASMS_MINING_SPARKS.get();
+        cachedSpawnAnimationsEnabled = ENABLE_SPAWN_ANIMATIONS.get();
+        cachedSpawnAnimationPlayerRange = SpawnAnimationMath.clampInt(
+                SPAWN_ANIMATION_PLAYER_RANGE.get(),
+                SpawnAnimationMath.MIN_PLAYER_RANGE,
+                SpawnAnimationMath.MAX_PLAYER_RANGE
+        );
+        cachedSpawnAnimationInvulnerable = SPAWN_ANIMATION_INVULNERABLE.get();
         refreshEffectiveEndGravityCaches();
         localCachesLoaded = true;
+    }
+
+    public static boolean getLocalSpawnAnimationsEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedSpawnAnimationsEnabled;
+    }
+
+    public static int getLocalSpawnAnimationPlayerRange() {
+        ensureLocalCachesLoaded();
+        return cachedSpawnAnimationPlayerRange;
+    }
+
+    public static boolean getLocalSpawnAnimationInvulnerable() {
+        ensureLocalCachesLoaded();
+        return cachedSpawnAnimationInvulnerable;
     }
 
     public static boolean getLocalCrouchStealthEnabled() {
@@ -1327,6 +1393,26 @@ public final class EncantationConfig {
     public static boolean getLocalExponentialBeaconRangeEnabled() {
         ensureLocalCachesLoaded();
         return cachedExponentialBeaconRange;
+    }
+
+    public static boolean getLocalPersistentSoilEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedPersistentSoil;
+    }
+
+    public static boolean isPersistentSoilEnabled(boolean isClientSide) {
+        if (isClientSide) {
+            Boolean synced = serverSyncedPersistentSoil;
+            if (synced != null) {
+                return synced;
+            }
+        }
+        return getLocalPersistentSoilEnabled();
+    }
+
+    public static boolean getLocalAdjacentWaterHydrationOnlyEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedAdjacentWaterHydrationOnly;
     }
 
     private static void ensureLocalCachesLoaded() {
@@ -1668,7 +1754,8 @@ public final class EncantationConfig {
             boolean hoeExtraReach,
             double hoeAdditionalReach,
             boolean pickaxeIgnoresArmor,
-            boolean preventItemLossOnBreak
+            boolean preventItemLossOnBreak,
+            boolean persistentSoil
     ) {
         serverSyncedRemoveShieldBlockDelay = removeShieldBlockDelay;
         serverSyncedRequireCoalToEditSigns = requireCoalToEditSigns;
@@ -1693,6 +1780,7 @@ public final class EncantationConfig {
         serverSyncedHoeAdditionalReach = EquipmentHandlingHelper.sanitizeHoeAdditionalReach(hoeAdditionalReach);
         serverSyncedPickaxeIgnoresArmor = pickaxeIgnoresArmor;
         serverSyncedPreventItemLossOnBreak = preventItemLossOnBreak;
+        serverSyncedPersistentSoil = persistentSoil;
         refreshEffectiveEndGravityCaches();
     }
 
@@ -1720,6 +1808,7 @@ public final class EncantationConfig {
         serverSyncedHoeAdditionalReach = null;
         serverSyncedPickaxeIgnoresArmor = null;
         serverSyncedPreventItemLossOnBreak = null;
+        serverSyncedPersistentSoil = null;
         refreshEffectiveEndGravityCaches();
     }
 }
