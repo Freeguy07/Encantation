@@ -294,6 +294,11 @@ public class EncantationClient {
                     minecraft.gameRenderer.getMainCamera(),
                     minecraft.gameRenderer.getRenderDistance()
             );
+            com.encantation.client.render.CaveSkyOcclusionTracker.onClientTick(
+                    minecraft.level,
+                    minecraft.gameRenderer.getMainCamera(),
+                    minecraft.gameRenderer.getRenderDistance()
+            );
             FogControlManager.onClientTick(
                     minecraft.level,
                     minecraft.gameRenderer.getMainCamera(),
@@ -335,6 +340,7 @@ public class EncantationClient {
         WaterLightFogTracker.reset();
         HorizonDepthFogRenderer.reset();
         SunVisibilityTracker.reset();
+        com.encantation.client.render.CaveSkyOcclusionTracker.reset();
         EndFlashManager.reset();
         EndFlashManager.clearServerSyncedDragonAlive();
         BloodMoonManager.clearClientSyncedState();
