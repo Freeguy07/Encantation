@@ -64,6 +64,8 @@ class EncantationConfigTest {
         assertEquals(List.of("atmosphere", "fog", "terrain_shape"), EncantationConfig.FOG_TERRAIN_SHAPE.getPath());
         assertEquals(List.of("atmosphere", "fog", "terrain_horizon_blend_percent"), EncantationConfig.FOG_TERRAIN_HORIZON_BLEND_PERCENT.getPath());
         assertEquals(50.0D, EncantationConfig.FOG_TERRAIN_HORIZON_BLEND_PERCENT.getDefault(), 1.0E-9D);
+        assertEquals(List.of("atmosphere", "fog", "screen_space_horizon_fog"), EncantationConfig.FOG_SCREEN_SPACE_HORIZON_ENABLED.getPath());
+        assertEquals(true, EncantationConfig.FOG_SCREEN_SPACE_HORIZON_ENABLED.getDefault());
         assertEquals(List.of("atmosphere", "fog", "weather_multipliers", "enabled"), EncantationConfig.FOG_WEATHER_MULTIPLIERS_ENABLED.getPath());
         for (com.encantation.fog.FogCondition condition : com.encantation.fog.FogCondition.values()) {
             assertEquals(
@@ -80,6 +82,8 @@ class EncantationConfigTest {
         assertEquals(-50.0D, EncantationConfig.FOG_NIGHT_START_OFFSET_PERCENT.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "fog", "time_of_day", "night_end_offset_percent"), EncantationConfig.FOG_NIGHT_END_OFFSET_PERCENT.getPath());
         assertEquals(0.0D, EncantationConfig.FOG_NIGHT_END_OFFSET_PERCENT.getDefault(), 1.0E-9D);
+        assertEquals(List.of("atmosphere", "fog", "time_of_day", "morning_mist_softness"), EncantationConfig.FOG_MORNING_MIST_SOFTNESS.getPath());
+        assertEquals(0.65D, EncantationConfig.FOG_MORNING_MIST_SOFTNESS.getDefault(), 1.0E-9D);
         assertEquals(List.of("atmosphere", "fog", "water", "enabled"), EncantationConfig.FOG_WATER_ENABLED.getPath());
         assertEquals(List.of("atmosphere", "fog", "water", "start_blocks"), EncantationConfig.FOG_WATER_START_BLOCKS.getPath());
         assertEquals(List.of("atmosphere", "fog", "water", "end_blocks"), EncantationConfig.FOG_WATER_END_BLOCKS.getPath());
@@ -113,6 +117,16 @@ class EncantationConfigTest {
         assertEquals(List.of("atmosphere", "sky", "observer_longitude"), EncantationConfig.OBSERVER_LONGITUDE.getPath());
         assertEquals(List.of("atmosphere", "sky", "moon_phase_night_brightness"), EncantationConfig.MOON_PHASE_NIGHT_BRIGHTNESS.getPath());
         assertEquals(List.of("atmosphere", "sky", "enable_blood_moon"), EncantationConfig.ENABLE_BLOOD_MOON.getPath());
+        assertEquals(List.of("atmosphere", "sky", "twilight", "twilight_horizon_enabled"), EncantationConfig.TWILIGHT_HORIZON_ENABLED.getPath());
+        assertTrue(EncantationConfig.getLocalTwilightHorizonEnabled());
+        assertEquals(List.of("atmosphere", "sky", "twilight", "twilight_intensity"), EncantationConfig.TWILIGHT_INTENSITY.getPath());
+        assertEquals(1.0D, EncantationConfig.getLocalTwilightIntensity(), 1.0E-9D);
+        assertEquals(List.of("atmosphere", "sky", "twilight", "twilight_anti_solar_glow"), EncantationConfig.TWILIGHT_ANTI_SOLAR_GLOW.getPath());
+        assertTrue(EncantationConfig.getLocalTwilightAntiSolarGlowEnabled());
+        assertEquals(List.of("atmosphere", "sky", "twilight", "twilight_cloud_fog_tinting"), EncantationConfig.TWILIGHT_CLOUD_FOG_TINTING.getPath());
+        assertTrue(EncantationConfig.getLocalTwilightCloudFogTintingEnabled());
+        assertEquals(List.of("atmosphere", "sky", "twilight", "twilight_golden_hour_lightmap"), EncantationConfig.TWILIGHT_GOLDEN_HOUR_LIGHTMAP.getPath());
+        assertTrue(EncantationConfig.getLocalTwilightGoldenHourLightmapEnabled());
 
         assertEquals(List.of("atmosphere", "lighting", "pitch_black_caves"), EncantationConfig.PITCH_BLACK_CAVES.getPath());
         assertEquals(List.of("atmosphere", "lighting", "dark_maroon_nether_lighting"), EncantationConfig.DARK_MAROON_NETHER_LIGHTING.getPath());

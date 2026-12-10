@@ -8,6 +8,9 @@ import com.encantation.client.render.EndFlashManager;
 import com.encantation.client.render.EndFlashRenderer;
 import com.encantation.client.render.GradientCloudRenderer;
 import com.encantation.client.render.HighAltitudeWeatherRenderer;
+import com.encantation.client.render.HorizonDepthFogRenderer;
+import com.encantation.client.render.TwilightHorizonMath;
+import com.encantation.client.render.TwilightHorizonRenderer;
 import com.encantation.compat.SodiumCompat;
 import com.encantation.config.EncantationConfig;
 import com.encantation.lighting.EndFlashMath;
@@ -24,6 +27,7 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
@@ -76,6 +80,10 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
 
     @Shadow
     @Final
+    private static ResourceLocation SUN_LOCATION;
+
+    @Shadow
+    @Final
     private static ResourceLocation MOON_LOCATION;
 
     @Shadow
@@ -110,6 +118,10 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
 
     @Shadow
     @Nullable
+    private VertexBuffer darkBuffer;
+
+    @Shadow
+    @Nullable
     private ViewArea viewArea;
 
     @Shadow
@@ -137,6 +149,9 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
     private float encantation$skyEndFlashIntensity;
 
     @Unique
+    private boolean encantation$drawingSun;
+
+    @Unique
     private boolean encantation$drawingMoon;
 
     @Unique
@@ -144,6 +159,13 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
 
     @Unique
     private boolean encantation$moonDrawnThisSky;
+
+    @Unique
+    private final TwilightHorizonMath.MutableTwilightState encantation$skyTwilightState =
+            new TwilightHorizonMath.MutableTwilightState();
+
+    @Unique
+    private final float[] encantation$sunTintScratch = new float[3];
 
     @Unique
     private final ArrayList<SectionRenderDispatcher.RenderSection> encantation$pendingWaterSections = new ArrayList<>();
@@ -446,6 +468,7 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
         this.encantation$skyPartialTick = partialTick;
         this.encantation$skyBloodMoonIntensity = BloodMoonManager.getClientIntensity(this.level, partialTick);
         this.encantation$skyEndFlashIntensity = EndFlashManager.getClientSkyFlashIntensity(this.level, partialTick);
+        this.encantation$drawingSun = false;
         this.encantation$drawingMoon = false;
         this.encantation$skyMoonSize = 20.0F;
         this.encantation$moonDrawnThisSky = false;
@@ -466,6 +489,7 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
         this.encantation$skyFogSetup = null;
         this.encantation$skyBloodMoonIntensity = 0.0F;
         this.encantation$skyEndFlashIntensity = 0.0F;
+        this.encantation$drawingSun = false;
         this.encantation$drawingMoon = false;
         this.encantation$skyMoonSize = 20.0F;
         this.encantation$moonDrawnThisSky = false;
@@ -530,6 +554,36 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
         }
     }
 
+    @WrapOperation(
+            method = "renderSky",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/DimensionSpecialEffects;getSunriseColor(FF)[F"
+            )
+    )
+    @Nullable
+    private float[] encantation$renderTwilightHorizonDome(
+            DimensionSpecialEffects effects,
+            float timeOfDay,
+            float partialTick,
+            Operation<float[]> original
+    ) {
+        if (this.level != null
+                && this.encantation$skyFrustumMatrix != null
+                && this.encantation$skyProjectionMatrix != null
+                && TwilightHorizonRenderer.render(
+                        this.level,
+                        this.encantation$skyFrustumMatrix,
+                        this.encantation$skyProjectionMatrix,
+                        this.encantation$skyPartialTick,
+                        this.encantation$skyBloodMoonIntensity,
+                        this.encantation$skyFogSetup
+                )) {
+            return null;
+        }
+        return original.call(effects, timeOfDay, partialTick);
+    }
+
     @ModifyConstant(method = "renderSky", constant = @Constant(floatValue = 20.0F))
     private float encantation$scaleBloodMoonSize(float baseMoonSize) {
         float intensity = this.encantation$skyBloodMoonIntensity;
@@ -547,6 +601,7 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
     )
     private void encantation$trackMoonTextureBinding(int slot, ResourceLocation texture, Operation<Void> original) {
         original.call(slot, texture);
+        this.encantation$drawingSun = (slot == 0 && SUN_LOCATION.equals(texture));
         this.encantation$drawingMoon = (slot == 0 && MOON_LOCATION.equals(texture));
     }
 
@@ -558,6 +613,28 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
             )
     )
     private void encantation$tintBloodMoonDisc(MeshData meshData, Operation<Void> original) {
+        if (this.encantation$drawingSun) {
+            this.encantation$drawingSun = false;
+            if (this.level != null
+                    && TwilightHorizonRenderer.sampleTwilightState(
+                            this.level,
+                            this.encantation$skyPartialTick,
+                            this.encantation$skyBloodMoonIntensity,
+                            this.encantation$skyTwilightState
+                    )) {
+                TwilightHorizonMath.computeSunSpriteTintRgb(this.encantation$skyTwilightState, this.encantation$sunTintScratch);
+                float baseAlpha = 1.0F - this.level.getRainLevel(this.encantation$skyPartialTick);
+                RenderSystem.setShaderColor(
+                        this.encantation$sunTintScratch[0],
+                        this.encantation$sunTintScratch[1],
+                        this.encantation$sunTintScratch[2],
+                        baseAlpha
+                );
+                original.call(meshData);
+                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, baseAlpha);
+                return;
+            }
+        }
         if (this.encantation$drawingMoon) {
             this.encantation$drawingMoon = false;
             this.encantation$moonDrawnThisSky = true;
@@ -593,6 +670,17 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
             ShaderInstance shader,
             Operation<Void> original
     ) {
+        if (instance == this.darkBuffer
+                && this.level != null
+                && TwilightHorizonRenderer.isEnabled()
+                && TwilightHorizonRenderer.isEligibleOverworld(this.level)) {
+            double camY = this.minecraft.gameRenderer.getMainCamera().getPosition().y;
+            double voidScale = (camY - (double) this.level.getMinBuildHeight())
+                    * this.level.getLevelData().getClearColorScale();
+            if (voidScale >= 0.05D) {
+                return;
+            }
+        }
         if (instance == this.starBuffer && this.level != null) {
             float partialTick = this.encantation$skyPartialTick;
             float starBrightness = this.level.getStarBrightness(partialTick) * (1.0F - this.level.getRainLevel(partialTick));
@@ -651,6 +739,8 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
         this.encantation$clearBloodMoonSectionReload();
         GradientCloudRenderer.closeBuffer();
         CelestialStarRenderer.closeBuffer();
+        TwilightHorizonRenderer.closeBuffer();
+        HorizonDepthFogRenderer.closeResources();
     }
 
     @WrapOperation(

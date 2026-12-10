@@ -16,8 +16,11 @@ import com.encantation.client.render.DimensionLightingConfig;
 import com.encantation.client.render.EndFlashManager;
 import com.encantation.client.render.FogControlManager;
 import com.encantation.client.render.GradientCloudRenderer;
+import com.encantation.client.render.HorizonDepthFogRenderer;
 import com.encantation.client.render.MoonPhaseLightHelper;
 import com.encantation.client.render.SpawnAnimationClientHandler;
+import com.encantation.client.render.SunVisibilityTracker;
+import com.encantation.client.render.TwilightHorizonRenderer;
 import com.encantation.client.render.WaterLightFogTracker;
 import com.encantation.client.render.rail.RailPlacementPreviewRenderer;
 import com.encantation.client.render.rail.SplineRailAnchorRenderer;
@@ -103,6 +106,7 @@ public class EncantationClient {
         NeoForge.EVENT_BUS.addListener(EncantationClient::onAddAttributeTooltips);
         NeoForge.EVENT_BUS.addListener(EncantationClient::onItemTooltip);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOW, DurabilityTooltipHelper::onItemTooltip);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, HorizonDepthFogRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(SplineRailAnchorRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(RailPlacementPreviewRenderer::onRenderLevelStage);
         SyncConfigPayload.setClientSyncCallback(EncantationClient::invalidateCreativeTabsCache);
@@ -207,6 +211,34 @@ public class EncantationClient {
             Encantation.LOGGER.error("Failed to register celestial_stars shader; falling back to vanilla stars.", ex);
             CelestialStarRenderer.setShader(null);
         }
+
+        try {
+            event.registerShader(
+                    new ShaderInstance(
+                            event.getResourceProvider(),
+                            TwilightHorizonRenderer.SHADER_LOCATION,
+                            DefaultVertexFormat.POSITION
+                    ),
+                    TwilightHorizonRenderer::setShader
+            );
+        } catch (IOException ex) {
+            Encantation.LOGGER.error("Failed to register twilight_horizon shader; falling back to vanilla sunrise/sunset.", ex);
+            TwilightHorizonRenderer.setShader(null);
+        }
+
+        try {
+            event.registerShader(
+                    new ShaderInstance(
+                            event.getResourceProvider(),
+                            HorizonDepthFogRenderer.SHADER_LOCATION,
+                            DefaultVertexFormat.POSITION
+                    ),
+                    HorizonDepthFogRenderer::setShader
+            );
+        } catch (IOException ex) {
+            Encantation.LOGGER.error("Failed to register horizon_depth_fog shader; falling back to directional horizon fog.", ex);
+            HorizonDepthFogRenderer.setShader(null);
+        }
     }
 
     private static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
@@ -241,6 +273,7 @@ public class EncantationClient {
         CloudNoiseManager.reloadFromConfig();
         FogControlManager.reloadFromConfig();
         CelestialStarRenderer.reloadConfig();
+        TwilightHorizonRenderer.reloadConfig();
         MoonPhaseLightHelper.reloadConfig();
         DimensionLightingConfig.reloadConfig();
         EndFlashManager.reloadConfig();
@@ -255,6 +288,12 @@ public class EncantationClient {
         EndFlashManager.onClientTick(minecraft.level, minecraft.gameRenderer.getMainCamera());
         if (minecraft.level == null || !minecraft.isPaused()) {
             WaterLightFogTracker.onClientTick(minecraft.level, minecraft.gameRenderer.getMainCamera());
+            HorizonDepthFogRenderer.onClientTick(minecraft.level, minecraft.gameRenderer.getMainCamera());
+            SunVisibilityTracker.onClientTick(
+                    minecraft.level,
+                    minecraft.gameRenderer.getMainCamera(),
+                    minecraft.gameRenderer.getRenderDistance()
+            );
             FogControlManager.onClientTick(
                     minecraft.level,
                     minecraft.gameRenderer.getMainCamera(),
@@ -294,6 +333,8 @@ public class EncantationClient {
         CloudNoiseManager.clearSyncedWeather();
         FogControlManager.resetTransientState();
         WaterLightFogTracker.reset();
+        HorizonDepthFogRenderer.reset();
+        SunVisibilityTracker.reset();
         EndFlashManager.reset();
         EndFlashManager.clearServerSyncedDragonAlive();
         BloodMoonManager.clearClientSyncedState();

@@ -71,12 +71,16 @@ public final class EncantationConfig {
     public static final ModConfigSpec.DoubleValue FOG_TERRAIN_END_PERCENT;
     public static final ModConfigSpec.EnumValue<FogShapeMode> FOG_TERRAIN_SHAPE;
     public static final ModConfigSpec.DoubleValue FOG_TERRAIN_HORIZON_BLEND_PERCENT;
+    public static final ModConfigSpec.BooleanValue FOG_SCREEN_SPACE_HORIZON_ENABLED;
+    public static final ModConfigSpec.BooleanValue FOG_DISTANT_WATER_OPACITY_ENABLED;
+    public static final ModConfigSpec.DoubleValue FOG_DISTANT_WATER_FRESNEL_STRENGTH;
     public static final ModConfigSpec.BooleanValue FOG_WEATHER_MULTIPLIERS_ENABLED;
     public static final Map<FogCondition, ModConfigSpec.DoubleValue> FOG_CONDITION_START_MULTIPLIERS;
     public static final Map<FogCondition, ModConfigSpec.DoubleValue> FOG_CONDITION_END_MULTIPLIERS;
     public static final ModConfigSpec.BooleanValue FOG_TIME_OF_DAY_ENABLED;
     public static final ModConfigSpec.DoubleValue FOG_NIGHT_START_OFFSET_PERCENT;
     public static final ModConfigSpec.DoubleValue FOG_NIGHT_END_OFFSET_PERCENT;
+    public static final ModConfigSpec.DoubleValue FOG_MORNING_MIST_SOFTNESS;
     public static final ModConfigSpec.BooleanValue FOG_WATER_ENABLED;
     public static final ModConfigSpec.DoubleValue FOG_WATER_START_BLOCKS;
     public static final ModConfigSpec.DoubleValue FOG_WATER_END_BLOCKS;
@@ -102,6 +106,11 @@ public final class EncantationConfig {
     public static final ModConfigSpec.DoubleValue OBSERVER_LATITUDE;
     public static final ModConfigSpec.DoubleValue OBSERVER_LONGITUDE;
     public static final ModConfigSpec.BooleanValue MOON_PHASE_NIGHT_BRIGHTNESS;
+    public static final ModConfigSpec.BooleanValue TWILIGHT_HORIZON_ENABLED;
+    public static final ModConfigSpec.DoubleValue TWILIGHT_INTENSITY;
+    public static final ModConfigSpec.BooleanValue TWILIGHT_ANTI_SOLAR_GLOW;
+    public static final ModConfigSpec.BooleanValue TWILIGHT_CLOUD_FOG_TINTING;
+    public static final ModConfigSpec.BooleanValue TWILIGHT_GOLDEN_HOUR_LIGHTMAP;
     public static final ModConfigSpec.BooleanValue PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT;
     public static final ModConfigSpec.BooleanValue ENABLE_SLEEP_NIGHTMARES;
     public static final ModConfigSpec.BooleanValue ENABLE_BLOOD_MOON;
@@ -165,6 +174,11 @@ public final class EncantationConfig {
     private static final double DEFAULT_OBSERVER_LATITUDE = 49.9935D;
     private static final double DEFAULT_OBSERVER_LONGITUDE = 36.2304D;
     private static final boolean DEFAULT_MOON_PHASE_NIGHT_BRIGHTNESS = true;
+    private static final boolean DEFAULT_TWILIGHT_HORIZON_ENABLED = true;
+    private static final double DEFAULT_TWILIGHT_INTENSITY = 1.0D;
+    private static final boolean DEFAULT_TWILIGHT_ANTI_SOLAR_GLOW = true;
+    private static final boolean DEFAULT_TWILIGHT_CLOUD_FOG_TINTING = true;
+    private static final boolean DEFAULT_TWILIGHT_GOLDEN_HOUR_LIGHTMAP = true;
     private static final boolean DEFAULT_PREVENT_BEDS_FROM_SETTING_RESPAWN_POINT = false;
     private static final boolean DEFAULT_ENABLE_SLEEP_NIGHTMARES = true;
     private static final boolean DEFAULT_ENABLE_BLOOD_MOON = true;
@@ -410,6 +424,23 @@ public final class EncantationConfig {
                         FogControlSettings.MAX_HORIZON_BLEND_PERCENT
                 );
 
+        FOG_SCREEN_SPACE_HORIZON_ENABLED = builder
+                .comment("If true, renders an Overworld open-air screen-space depth fog post-pass so distant terrain, oceans, and entities dissolve per-pixel into the multi-color sunrise, sunset, and twilight horizon (automatically falls back under Fabulous graphics or shaderpacks).")
+                .define("screen_space_horizon_fog", FogControlSettings.DEFAULT_SCREEN_SPACE_HORIZON_FOG_ENABLED);
+
+        FOG_DISTANT_WATER_OPACITY_ENABLED = builder
+                .comment("If true (when screen_space_horizon_fog is active), smoothly transitions distant ocean surfaces to opaque deep water ahead of render-distance chunk cutoffs so underwater terrain and kelp hide naturally.")
+                .define("distant_water_opacity", FogControlSettings.DEFAULT_DISTANT_WATER_OPACITY_ENABLED);
+
+        FOG_DISTANT_WATER_FRESNEL_STRENGTH = builder
+                .comment("Restrained grazing-angle sky reflection strength on opaque distant water (0.0 = matte vanilla-style opaque water, 1.0 = full atmospheric sky sheen, default 0.50).")
+                .defineInRange(
+                        "distant_water_sky_sheen",
+                        FogControlSettings.DEFAULT_DISTANT_WATER_FRESNEL_STRENGTH,
+                        FogControlSettings.MIN_DISTANT_WATER_FRESNEL_STRENGTH,
+                        FogControlSettings.MAX_DISTANT_WATER_FRESNEL_STRENGTH
+                );
+
         builder.comment("Weather and atmospheric condition multipliers applied to terrain fog start/end distances").push("weather_multipliers");
 
         FOG_WEATHER_MULTIPLIERS_ENABLED = builder
@@ -449,6 +480,15 @@ public final class EncantationConfig {
         FOG_NIGHT_END_OFFSET_PERCENT = builder
                 .comment("Percentage-point shift applied to terrain fog end at night regardless of weather (default 0.0%).")
                 .defineInRange("night_end_offset_percent", FogControlSettings.DEFAULT_NIGHT_END_OFFSET_PERCENT, FogControlSettings.MIN_TIME_OFFSET_PERCENT, FogControlSettings.MAX_TIME_OFFSET_PERCENT);
+
+        FOG_MORNING_MIST_SOFTNESS = builder
+                .comment("Softness (0.0 to 1.0, default 0.65) used to gently diffuse directional sunrise hues into pastel warm-gold and pale blue-lavender morning mist during dense early-morning fog.")
+                .defineInRange(
+                        "morning_mist_softness",
+                        TimeOfDayFogSettings.DEFAULT_MORNING_MIST_SOFTNESS,
+                        TimeOfDayFogSettings.MIN_MORNING_MIST_SOFTNESS,
+                        TimeOfDayFogSettings.MAX_MORNING_MIST_SOFTNESS
+                );
 
         builder.pop();
 
@@ -570,6 +610,30 @@ public final class EncantationConfig {
         ENABLE_BLOOD_MOON = builder
                 .comment("If true, every full moon (excluding day 0) has a 50% chance to trigger a Blood Moon with red night lighting, blocked sleep, and doubled hostile mob spawns.")
                 .define("enable_blood_moon", DEFAULT_ENABLE_BLOOD_MOON);
+
+        builder.comment("Overworld sunrise, sunset, horizon twilight shader, and cross-system atmospheric cohesion settings").push("twilight");
+
+        TWILIGHT_HORIZON_ENABLED = builder
+                .comment("Master toggle. If true, replaces vanilla's flat sunrise/sunset triangle fan with a smooth full-dome atmospheric gradient shader featuring distinct dawn/dusk palettes, lingering afterglow, and soft solar scattering.")
+                .define("twilight_horizon_enabled", DEFAULT_TWILIGHT_HORIZON_ENABLED);
+
+        TWILIGHT_INTENSITY = builder
+                .comment("Multiplier for sunrise/sunset glow saturation, horizon drama, and scattering intensity (0.0 to 2.0, default 1.0).")
+                .defineInRange("twilight_intensity", DEFAULT_TWILIGHT_INTENSITY, 0.0D, 2.0D);
+
+        TWILIGHT_ANTI_SOLAR_GLOW = builder
+                .comment("If true, renders Earth's shadow band and the muted rose-violet Belt of Venus arch rising along the horizon opposite the sun during twilight.")
+                .define("twilight_anti_solar_glow", DEFAULT_TWILIGHT_ANTI_SOLAR_GLOW);
+
+        TWILIGHT_CLOUD_FOG_TINTING = builder
+                .comment("If true, tints volumetric clouds (warm golden/crimson undersides sunward, cool violet-indigo anti-solar) and aligns directional horizon terrain fog with the twilight sky dome.")
+                .define("twilight_cloud_fog_tinting", DEFAULT_TWILIGHT_CLOUD_FOG_TINTING);
+
+        TWILIGHT_GOLDEN_HOUR_LIGHTMAP = builder
+                .comment("If true, adds a restrained warm-amber sky-light bias during low-sun golden hour while keeping pitch-black caves and darker night lighting intact.")
+                .define("twilight_golden_hour_lightmap", DEFAULT_TWILIGHT_GOLDEN_HOUR_LIGHTMAP);
+
+        builder.pop();
 
         builder.pop();
 
@@ -1044,12 +1108,16 @@ public final class EncantationConfig {
                         FOG_TERRAIN_SHAPE.get()
                 ),
                 FOG_TERRAIN_HORIZON_BLEND_PERCENT.get(),
+                FOG_SCREEN_SPACE_HORIZON_ENABLED.get(),
+                FOG_DISTANT_WATER_OPACITY_ENABLED.get(),
+                FOG_DISTANT_WATER_FRESNEL_STRENGTH.get(),
                 FOG_WEATHER_MULTIPLIERS_ENABLED.get(),
                 multipliers,
                 new TimeOfDayFogSettings(
                         FOG_TIME_OF_DAY_ENABLED.get(),
                         FOG_NIGHT_START_OFFSET_PERCENT.get(),
-                        FOG_NIGHT_END_OFFSET_PERCENT.get()
+                        FOG_NIGHT_END_OFFSET_PERCENT.get(),
+                        FOG_MORNING_MIST_SOFTNESS.get()
                 ),
                 new WaterFogSettings(
                         FOG_WATER_ENABLED.get(),
@@ -1099,6 +1167,9 @@ public final class EncantationConfig {
         FOG_TERRAIN_END_PERCENT.set(terrain.endPercent());
         FOG_TERRAIN_SHAPE.set(terrain.shape());
         FOG_TERRAIN_HORIZON_BLEND_PERCENT.set(settings.horizonBlendPercent());
+        FOG_SCREEN_SPACE_HORIZON_ENABLED.set(settings.screenSpaceHorizonFogEnabled());
+        FOG_DISTANT_WATER_OPACITY_ENABLED.set(settings.distantWaterOpacityEnabled());
+        FOG_DISTANT_WATER_FRESNEL_STRENGTH.set(settings.distantWaterFresnelStrength());
         FOG_WEATHER_MULTIPLIERS_ENABLED.set(settings.weatherMultipliersEnabled());
         for (FogCondition condition : FogCondition.cachedValues()) {
             FogMultiplier mult = settings.multiplierFor(condition);
@@ -1109,6 +1180,7 @@ public final class EncantationConfig {
         FOG_TIME_OF_DAY_ENABLED.set(tod.enabled());
         FOG_NIGHT_START_OFFSET_PERCENT.set(tod.nightStartOffsetPercent());
         FOG_NIGHT_END_OFFSET_PERCENT.set(tod.nightEndOffsetPercent());
+        FOG_MORNING_MIST_SOFTNESS.set(tod.morningMistSoftness());
         WaterFogSettings water = settings.water();
         FOG_WATER_ENABLED.set(water.enabled());
         FOG_WATER_START_BLOCKS.set(water.startBlocks());
@@ -1154,6 +1226,26 @@ public final class EncantationConfig {
 
     public static boolean getLocalMoonPhaseNightBrightnessEnabled() {
         return SPEC.isLoaded() ? MOON_PHASE_NIGHT_BRIGHTNESS.get() : DEFAULT_MOON_PHASE_NIGHT_BRIGHTNESS;
+    }
+
+    public static boolean getLocalTwilightHorizonEnabled() {
+        return SPEC.isLoaded() ? TWILIGHT_HORIZON_ENABLED.get() : DEFAULT_TWILIGHT_HORIZON_ENABLED;
+    }
+
+    public static double getLocalTwilightIntensity() {
+        return SPEC.isLoaded() ? TWILIGHT_INTENSITY.get() : DEFAULT_TWILIGHT_INTENSITY;
+    }
+
+    public static boolean getLocalTwilightAntiSolarGlowEnabled() {
+        return SPEC.isLoaded() ? TWILIGHT_ANTI_SOLAR_GLOW.get() : DEFAULT_TWILIGHT_ANTI_SOLAR_GLOW;
+    }
+
+    public static boolean getLocalTwilightCloudFogTintingEnabled() {
+        return SPEC.isLoaded() ? TWILIGHT_CLOUD_FOG_TINTING.get() : DEFAULT_TWILIGHT_CLOUD_FOG_TINTING;
+    }
+
+    public static boolean getLocalTwilightGoldenHourLightmapEnabled() {
+        return SPEC.isLoaded() ? TWILIGHT_GOLDEN_HOUR_LIGHTMAP.get() : DEFAULT_TWILIGHT_GOLDEN_HOUR_LIGHTMAP;
     }
 
     public static boolean getLocalPreventBedsFromSettingRespawnPoint() {

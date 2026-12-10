@@ -48,8 +48,11 @@ public final class EncantationConfigSectionScreen extends ConfigurationScreen.Co
         boolean isCloudsUnderAtmosphere = depth == 1
                 && "atmosphere".equals(this.context.keylist().get(0))
                 && "clouds".equals(key);
+        boolean isSkyUnderAtmosphere = depth == 1
+                && "atmosphere".equals(this.context.keylist().get(0))
+                && "sky".equals(key);
 
-        if (isAtmosphereRoot || isCloudsUnderAtmosphere) {
+        if (isAtmosphereRoot || isCloudsUnderAtmosphere || isSkyUnderAtmosphere) {
             return replaceSectionButton(
                     original,
                     button -> this.minecraft.setScreen(this.sectionCache.computeIfAbsent(

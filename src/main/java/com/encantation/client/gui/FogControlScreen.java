@@ -270,6 +270,51 @@ public final class FogControlScreen extends Screen {
                     FogControlManager.setLiveSettings(cur.withHorizonBlendPercent(roundStep(v, 1.0D)));
                 }
         ));
+        y += sliderH + rowGap;
+
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("encantation.gui.fog_control.screen_space_horizon", onOff(settings.screenSpaceHorizonFogEnabled())),
+                        button -> {
+                            FogControlSettings cur = FogControlManager.getSettings();
+                            FogControlSettings updated = cur.withScreenSpaceHorizonFogEnabled(!cur.screenSpaceHorizonFogEnabled());
+                            FogControlManager.setLiveSettings(updated);
+                            button.setMessage(Component.translatable(
+                                    "encantation.gui.fog_control.screen_space_horizon",
+                                    onOff(updated.screenSpaceHorizonFogEnabled())
+                            ));
+                            refreshStatusLine();
+                        })
+                .bounds(left, y, CONTENT_WIDTH, buttonH)
+                .build());
+        y += buttonH + rowGap;
+
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("encantation.gui.fog_control.distant_water_opacity", onOff(settings.distantWaterOpacityEnabled())),
+                        button -> {
+                            FogControlSettings cur = FogControlManager.getSettings();
+                            FogControlSettings updated = cur.withDistantWaterOpacityEnabled(!cur.distantWaterOpacityEnabled());
+                            FogControlManager.setLiveSettings(updated);
+                            button.setMessage(Component.translatable(
+                                    "encantation.gui.fog_control.distant_water_opacity",
+                                    onOff(updated.distantWaterOpacityEnabled())
+                            ));
+                            refreshStatusLine();
+                        })
+                .bounds(left, y, CONTENT_WIDTH, buttonH)
+                .build());
+        y += buttonH + rowGap;
+
+        this.addRenderableWidget(new LiveSlider(
+                left, y, CONTENT_WIDTH, sliderH,
+                FogControlSettings.MIN_DISTANT_WATER_FRESNEL_STRENGTH,
+                FogControlSettings.MAX_DISTANT_WATER_FRESNEL_STRENGTH,
+                settings.distantWaterFresnelStrength(),
+                v -> Component.translatable("encantation.gui.fog_control.distant_water_fresnel", formatUnitPercent(v)),
+                v -> {
+                    FogControlSettings cur = FogControlManager.getSettings();
+                    FogControlManager.setLiveSettings(cur.withDistantWaterFresnelStrength(roundStep(v, 0.01D)));
+                }
+        ));
         y += sliderH;
 
         return y;
@@ -396,6 +441,17 @@ public final class FogControlScreen extends Screen {
                 v -> {
                     FogControlSettings cur = FogControlManager.getSettings();
                     FogControlManager.setLiveSettings(cur.withTimeOfDay(cur.timeOfDay().withNightEndOffsetPercent(roundStep(v, 1.0D))));
+                }
+        ));
+        y += sliderH + rowGap;
+
+        this.addRenderableWidget(new LiveSlider(
+                left, y, CONTENT_WIDTH, sliderH,
+                TimeOfDayFogSettings.MIN_MORNING_MIST_SOFTNESS, TimeOfDayFogSettings.MAX_MORNING_MIST_SOFTNESS, tod.morningMistSoftness(),
+                v -> Component.translatable("encantation.gui.fog_control.morning_mist_softness", formatUnitPercent(v)),
+                v -> {
+                    FogControlSettings cur = FogControlManager.getSettings();
+                    FogControlManager.setLiveSettings(cur.withTimeOfDay(cur.timeOfDay().withMorningMistSoftness(roundStep(v, 0.01D))));
                 }
         ));
         y += sliderH;
