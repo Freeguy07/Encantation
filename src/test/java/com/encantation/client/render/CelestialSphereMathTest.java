@@ -642,4 +642,27 @@ class CelestialSphereMathTest {
                     "Moon occluder corner must remain strictly inside the star sphere, got " + cornerDist);
         }
     }
+
+    @Test
+    void precisionSafeSiderealOverloadsMatchLegacyAndStayMonotonicAt100MTicks() {
+        double lon = 36.2304D;
+        for (long dayTime : new long[]{0L, 6000L, 18000L, 23999L, 123456L}) {
+            double legacy = CelestialSphereMath.localSiderealTimeRadians(dayTime, 0.5F, lon);
+            double split = CelestialSphereMath.localSiderealTimeRadians(dayTime, 0.5D, lon);
+            assertEquals(legacy, split, 1.0E-12D);
+
+            double legacyEnd = CelestialSphereMath.endLocalSiderealTimeRadians(dayTime, 0.5F, lon);
+            double splitEnd = CelestialSphereMath.endLocalSiderealTimeRadians(dayTime, 0.5D, lon);
+            assertEquals(legacyEnd, splitEnd, 1.0E-12D);
+        }
+
+        long huge = 100_000_000L;
+        double lst0 = CelestialSphereMath.localSiderealTimeRadians(huge, 0.0D, lon);
+        double lstHalf = CelestialSphereMath.localSiderealTimeRadians(huge, 0.5D, lon);
+        double lst1 = CelestialSphereMath.localSiderealTimeRadians(huge, 1.0D, lon);
+        double step1 = ((lstHalf - lst0) % (Math.PI * 2.0D) + Math.PI * 2.0D) % (Math.PI * 2.0D);
+        double step2 = ((lst1 - lstHalf) % (Math.PI * 2.0D) + Math.PI * 2.0D) % (Math.PI * 2.0D);
+        assertTrue(step1 > 0.0D && step2 > 0.0D, "Sidereal time must advance smoothly at 100M ticks");
+        assertEquals(step1, step2, 1.0E-10D, "Equal sub-tick increments must produce equal sidereal steps");
+    }
 }

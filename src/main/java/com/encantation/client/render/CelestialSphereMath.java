@@ -376,17 +376,33 @@ public final class CelestialSphereMath {
         );
     }
 
+    private static final long TICKS_PER_DAY_LONG = 24000L;
+    private static final double SIDEREAL_DRIFT_DEG_PER_SOLAR_DAY = 360.0D / 365.2422D;
+
     /**
      * Computes Local Sidereal Time in radians in {@code [0, 2π)} from Minecraft world day time
      * and observer longitude ({@code +East}, {@code -West} in degrees).
      */
     public static double localSiderealTimeRadians(long dayTime, float partialTick, double longitudeDeg) {
-        double totalDays = ((double) dayTime + (double) partialTick) / TICKS_PER_DAY;
+        return localSiderealTimeRadians(dayTime, (double) partialTick, longitudeDeg);
+    }
+
+    /**
+     * Precision-safe overload computing Local Sidereal Time in radians in {@code [0, 2π)} from
+     * continuous {@code (wholeTicks, fracTicks)} without large-world floating-point drift.
+     */
+    public static double localSiderealTimeRadians(long wholeTicks, double fracTicks, double longitudeDeg) {
+        double cleanFrac = Double.isFinite(fracTicks) ? fracTicks : 0.0D;
+        long carry = (long) Math.floor(cleanFrac);
+        double rem = cleanFrac - carry;
+        long totalWhole = wholeTicks + carry;
+        long wholeDays = Math.floorDiv(totalWhole, TICKS_PER_DAY_LONG);
+        double intraDayTicks = (double) Math.floorMod(totalWhole, TICKS_PER_DAY_LONG) + rem;
+
+        double wholeDayDriftDeg = (wholeDays * SIDEREAL_DRIFT_DEG_PER_SOLAR_DAY) % 360.0D;
         // Minecraft dayTime 6000 is solar noon (0.25 day)
-        double solarDaysSinceDay0Noon = totalDays - 0.25D;
-        double gmstDeg = BASE_GMST_AT_DAY0_NOON_DEG
-                + solarDaysSinceDay0Noon * SIDEREAL_DAYS_PER_SOLAR_DAY * 360.0D;
-        double lstDeg = gmstDeg + clampLongitude(longitudeDeg);
+        double intraDayDeg = (intraDayTicks / TICKS_PER_DAY - 0.25D) * SIDEREAL_DAYS_PER_SOLAR_DAY * 360.0D;
+        double lstDeg = BASE_GMST_AT_DAY0_NOON_DEG + wholeDayDriftDeg + intraDayDeg + clampLongitude(longitudeDeg);
         double wrappedDeg = ((lstDeg % 360.0D) + 360.0D) % 360.0D;
         return Math.toRadians(wrappedDeg);
     }
@@ -397,11 +413,24 @@ public final class CelestialSphereMath {
      * to the Overworld as world time advances.
      */
     public static double endLocalSiderealTimeRadians(long dayTime, float partialTick, double overworldLongitudeDeg) {
-        double totalDays = ((double) dayTime + (double) partialTick) / TICKS_PER_DAY;
-        double solarDaysSinceDay0Noon = totalDays - 0.25D;
-        double gmstDeg = BASE_GMST_AT_DAY0_NOON_DEG
-                - solarDaysSinceDay0Noon * SIDEREAL_DAYS_PER_SOLAR_DAY * 360.0D;
-        double lstDeg = gmstDeg + oppositeLongitude(overworldLongitudeDeg);
+        return endLocalSiderealTimeRadians(dayTime, (double) partialTick, overworldLongitudeDeg);
+    }
+
+    /**
+     * Precision-safe overload computing Local Sidereal Time in radians in {@code [0, 2π)} for
+     * The End's inverted celestial dome from continuous {@code (wholeTicks, fracTicks)}.
+     */
+    public static double endLocalSiderealTimeRadians(long wholeTicks, double fracTicks, double overworldLongitudeDeg) {
+        double cleanFrac = Double.isFinite(fracTicks) ? fracTicks : 0.0D;
+        long carry = (long) Math.floor(cleanFrac);
+        double rem = cleanFrac - carry;
+        long totalWhole = wholeTicks + carry;
+        long wholeDays = Math.floorDiv(totalWhole, TICKS_PER_DAY_LONG);
+        double intraDayTicks = (double) Math.floorMod(totalWhole, TICKS_PER_DAY_LONG) + rem;
+
+        double wholeDayDriftDeg = (wholeDays * SIDEREAL_DRIFT_DEG_PER_SOLAR_DAY) % 360.0D;
+        double intraDayDeg = (intraDayTicks / TICKS_PER_DAY - 0.25D) * SIDEREAL_DAYS_PER_SOLAR_DAY * 360.0D;
+        double lstDeg = BASE_GMST_AT_DAY0_NOON_DEG - wholeDayDriftDeg - intraDayDeg + oppositeLongitude(overworldLongitudeDeg);
         double wrappedDeg = ((lstDeg % 360.0D) + 360.0D) % 360.0D;
         return Math.toRadians(wrappedDeg);
     }

@@ -277,12 +277,40 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
     ) {
         ensureConfigLoaded();
         double endLat = CelestialSphereMath.oppositeLatitude(cachedObserverLatitude);
-        double endLst = CelestialSphereMath.endLocalSiderealTimeRadians(
-                level.getDayTime(),
-                partialTick,
-                cachedObserverLongitude
-        );
+        double endLst = computeEndLocalSiderealTimeRadians(level, partialTick, cachedObserverLongitude);
         CelestialSphereMath.buildCelestialRotation(endLat, endLst, outRotation);
+    }
+
+    private static double computeOverworldLocalSiderealTimeRadians(
+            ClientLevel level,
+            float partialTick,
+            double longitudeDeg
+    ) {
+        if (EncantationConfig.getLocalSmoothCelestialTimeEnabled()
+                && level instanceof SmoothCelestialTimeAccess smoothTime) {
+            return CelestialSphereMath.localSiderealTimeRadians(
+                    smoothTime.encantation$getSmoothDayTimeWhole(partialTick),
+                    smoothTime.encantation$getSmoothDayTimeFraction(partialTick),
+                    longitudeDeg
+            );
+        }
+        return CelestialSphereMath.localSiderealTimeRadians(level.getDayTime(), partialTick, longitudeDeg);
+    }
+
+    private static double computeEndLocalSiderealTimeRadians(
+            ClientLevel level,
+            float partialTick,
+            double overworldLongitudeDeg
+    ) {
+        if (EncantationConfig.getLocalSmoothCelestialTimeEnabled()
+                && level instanceof SmoothCelestialTimeAccess smoothTime) {
+            return CelestialSphereMath.endLocalSiderealTimeRadians(
+                    smoothTime.encantation$getSmoothDayTimeWhole(partialTick),
+                    smoothTime.encantation$getSmoothDayTimeFraction(partialTick),
+                    overworldLongitudeDeg
+            );
+        }
+        return CelestialSphereMath.endLocalSiderealTimeRadians(level.getDayTime(), partialTick, overworldLongitudeDeg);
     }
 
     /**
@@ -321,11 +349,7 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
 
         ensureConfigLoaded();
         double endLat = CelestialSphereMath.oppositeLatitude(cachedObserverLatitude);
-        double endLst = CelestialSphereMath.endLocalSiderealTimeRadians(
-                level.getDayTime(),
-                0.0F,
-                cachedObserverLongitude
-        );
+        double endLst = computeEndLocalSiderealTimeRadians(level, 0.0F, cachedObserverLongitude);
         CelestialSphereMath.zenithInEquatorial(endLat, endLst, this.selectionZenithScratch);
         float zx = this.selectionZenithScratch.x;
         float zy = this.selectionZenithScratch.y;
@@ -551,7 +575,7 @@ public final class CelestialStarRenderer extends SimplePreparableReloadListener<
         ensureConfigLoaded();
         double latitudeDeg = cachedObserverLatitude;
         double longitudeDeg = cachedObserverLongitude;
-        double lstRadians = CelestialSphereMath.localSiderealTimeRadians(level.getDayTime(), partialTick, longitudeDeg);
+        double lstRadians = computeOverworldLocalSiderealTimeRadians(level, partialTick, longitudeDeg);
 
         CelestialSphereMath.buildCelestialRotation(latitudeDeg, lstRadians, this.celestialRotationScratch);
         this.modelViewScratch.set(frustumMatrix).mul(this.celestialRotationScratch);

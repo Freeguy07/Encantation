@@ -102,6 +102,7 @@ public final class EncantationConfig {
     public static final ModConfigSpec.EnumValue<FogShapeMode> FOG_END_SHAPE;
     public static final ModConfigSpec.BooleanValue FOG_END_REMOVE_BOSS_FOG;
     public static final ModConfigSpec.BooleanValue REAL_CELESTIAL_STARS;
+    public static final ModConfigSpec.BooleanValue SMOOTH_CELESTIAL_TIME;
     public static final ModConfigSpec.BooleanValue END_CELESTIAL_SKY;
     public static final ModConfigSpec.DoubleValue OBSERVER_LATITUDE;
     public static final ModConfigSpec.DoubleValue OBSERVER_LONGITUDE;
@@ -170,6 +171,7 @@ public final class EncantationConfig {
     private static final boolean DEFAULT_NOISE_CLOUDS = true;
     private static final boolean DEFAULT_WEATHER_CLOUD_COVERAGE = true;
     private static final boolean DEFAULT_REAL_CELESTIAL_STARS = true;
+    private static final boolean DEFAULT_SMOOTH_CELESTIAL_TIME = true;
     private static final boolean DEFAULT_END_CELESTIAL_SKY = true;
     private static final double DEFAULT_OBSERVER_LATITUDE = 49.9935D;
     private static final double DEFAULT_OBSERVER_LONGITUDE = 36.2304D;
@@ -227,6 +229,7 @@ public final class EncantationConfig {
     private static volatile boolean localCachesLoaded;
     private static volatile boolean cachedBiomeColoredRain = DEFAULT_BIOME_COLORED_RAIN;
     private static volatile boolean cachedSnowAboveClouds = DEFAULT_SNOW_ABOVE_CLOUDS;
+    private static volatile boolean cachedSmoothCelestialTime = DEFAULT_SMOOTH_CELESTIAL_TIME;
     private static volatile boolean cachedDamageReducesOxygen = DEFAULT_DAMAGE_REDUCES_OXYGEN;
     private static volatile boolean cachedBottleRestoresOxygen = DEFAULT_BOTTLE_RESTORES_OXYGEN_UNDERWATER;
     private static volatile boolean cachedTurtleScuteDrops = DEFAULT_TURTLE_SCUTE_DROPS;
@@ -590,6 +593,10 @@ public final class EncantationConfig {
         REAL_CELESTIAL_STARS = builder
                 .comment("If true, replaces vanilla random stars with real stars from the Yale Bright Star Catalog (BSC5), each rendered as an individual shimmering square.")
                 .define("real_celestial_stars", DEFAULT_REAL_CELESTIAL_STARS);
+
+        SMOOTH_CELESTIAL_TIME = builder
+                .comment("If true, smoothly interpolates Overworld sun, moon, star, twilight, cloud, and horizon-fog movement every frame instead of stepping at 20 Hz, while staying frozen when doDaylightCycle is disabled.")
+                .define("smooth_celestial_time", DEFAULT_SMOOTH_CELESTIAL_TIME);
 
         END_CELESTIAL_SKY = builder
                 .comment("If true, replaces The End's vanilla skybox with an inverted, counter-rotating purple/pink/blue celestial dome where End flashes originate from exploding stars.")
@@ -1212,6 +1219,11 @@ public final class EncantationConfig {
         return SPEC.isLoaded() ? REAL_CELESTIAL_STARS.get() : DEFAULT_REAL_CELESTIAL_STARS;
     }
 
+    public static boolean getLocalSmoothCelestialTimeEnabled() {
+        ensureLocalCachesLoaded();
+        return cachedSmoothCelestialTime;
+    }
+
     public static boolean getLocalEndCelestialSkyEnabled() {
         return SPEC.isLoaded() ? END_CELESTIAL_SKY.get() : DEFAULT_END_CELESTIAL_SKY;
     }
@@ -1302,6 +1314,7 @@ public final class EncantationConfig {
         }
         cachedBiomeColoredRain = BIOME_COLORED_RAIN.get();
         cachedSnowAboveClouds = SNOW_ABOVE_CLOUDS.get();
+        cachedSmoothCelestialTime = SMOOTH_CELESTIAL_TIME.get();
         cachedDamageReducesOxygen = DAMAGE_REDUCES_OXYGEN.get();
         cachedBottleRestoresOxygen = BOTTLE_RESTORES_OXYGEN_UNDERWATER.get();
         cachedTurtleScuteDrops = TURTLE_SCUTE_DROPS.get();

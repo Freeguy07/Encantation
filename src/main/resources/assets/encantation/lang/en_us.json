@@ -52,6 +52,8 @@
   "encantation.configuration.sky.tooltip": "Celestial sphere stars, moon-phase night brightness, and Blood Moon settings.",
   "encantation.configuration.real_celestial_stars": "Real Celestial Sphere Stars",
   "encantation.configuration.real_celestial_stars.tooltip": "If true, replaces vanilla random stars with real stars from the Yale Bright Star Catalog (BSC5), each rendered as an individual shimmering square.",
+  "encantation.configuration.smooth_celestial_time": "Smooth Celestial Motion",
+  "encantation.configuration.smooth_celestial_time.tooltip": "If true, smoothly interpolates Overworld sun, moon, star, twilight, cloud, and horizon-fog movement every frame instead of stepping at 20 Hz, while staying frozen when doDaylightCycle is disabled.",
   "encantation.configuration.end_celestial_sky": "End Celestial Dome Sky",
   "encantation.configuration.end_celestial_sky.tooltip": "If true, replaces The End's vanilla skybox with an inverted, counter-rotating purple/pink/blue celestial dome where End flashes originate from exploding stars.",
   "encantation.configuration.observer_latitude": "Observer Latitude",

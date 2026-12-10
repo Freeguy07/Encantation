@@ -397,7 +397,7 @@ public final class FogControlManager {
             float drama = TwilightHorizonMath.sanitizeIntensity(TwilightHorizonRenderer.getIntensity());
             float dramaScale = drama <= 1.0F ? drama : 1.0F + (drama - 1.0F) * 0.14F;
             float twilightEnv = Mth.clamp(rawEnv * dramaScale * (1.0F - overcast * 0.28F), 0.0F, 1.0F);
-            double timeOfDayTicks = (double) BloodMoonHelper.timeOfDay(level.getDayTime()) + clampedPartial;
+            double timeOfDayTicks = resolveSmoothTimeOfDayTicks(level, clampedPartial);
             float morningMist = ScreenSpaceHorizonFogMath.morningMistDiffusion(
                     getSettings().timeOfDay(),
                     timeOfDayTicks,
@@ -408,6 +408,14 @@ public final class FogControlManager {
         } else {
             TERRAIN_FOG_SNAPSHOT.horizonLift = 0.0F;
         }
+    }
+
+    private static double resolveSmoothTimeOfDayTicks(ClientLevel level, float clampedPartial) {
+        if (EncantationConfig.getLocalSmoothCelestialTimeEnabled()
+                && level instanceof SmoothCelestialTimeAccess smoothTime) {
+            return smoothTime.encantation$getSmoothTimeOfDayTicks(clampedPartial);
+        }
+        return (double) BloodMoonHelper.timeOfDay(level.getDayTime()) + clampedPartial;
     }
 
     /**
@@ -492,7 +500,7 @@ public final class FogControlManager {
             sunny = Mth.lerp(clampedPartial, prevSunnyBlend, sunnyBlend);
             cloudy = Mth.lerp(clampedPartial, prevCloudyBlend, cloudyBlend);
             bloodMoon = BloodMoonManager.getClientIntensity(level, clampedPartial);
-            timeOfDayTicks = (double) BloodMoonHelper.timeOfDay(level.getDayTime()) + clampedPartial;
+            timeOfDayTicks = resolveSmoothTimeOfDayTicks(level, clampedPartial);
         }
 
         boolean closerWaterFogBiome = environment == FogEnvironment.WATER
@@ -781,7 +789,7 @@ public final class FogControlManager {
             float drama = TwilightHorizonMath.sanitizeIntensity(TwilightHorizonRenderer.getIntensity());
             float dramaScale = drama <= 1.0F ? drama : 1.0F + (drama - 1.0F) * 0.14F;
             float twilightEnv = Mth.clamp(rawEnv * dramaScale * (1.0F - overcast * 0.28F), 0.0F, 1.0F);
-            double timeOfDayTicks = (double) BloodMoonHelper.timeOfDay(level.getDayTime()) + clampedPartial;
+            double timeOfDayTicks = resolveSmoothTimeOfDayTicks(level, clampedPartial);
             float morningMist = ScreenSpaceHorizonFogMath.morningMistDiffusion(
                     settings.timeOfDay(),
                     timeOfDayTicks,
