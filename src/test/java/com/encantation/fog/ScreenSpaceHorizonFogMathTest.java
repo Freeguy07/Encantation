@@ -331,13 +331,14 @@ class ScreenSpaceHorizonFogMathTest {
     }
 
     @Test
-    void midRangeTerrainFogExcludesTightMieGlareWhileFarHorizonMatchesSkyForAllSunVisibilities() {
-        // farTerrainMieWeight stays strictly 0.0 up to fogFactor = 0.55 and ramps smoothly to 1.0 at fogFactor = 1.0
+    void midRangeTerrainFogExcludesTightMieGlareWhileFarHorizonMatchesSkyAheadOfChunkEdge() {
+        // farTerrainMieWeight stays strictly 0.0 up to fogFactor = 0.45 and finishes ramping to 1.0 by fogFactor = 0.85
         assertEquals(0.0F, ScreenSpaceHorizonFogMath.farTerrainMieWeight(0.0F), EPS);
         assertEquals(0.0F, ScreenSpaceHorizonFogMath.farTerrainMieWeight(0.35F), EPS);
-        assertEquals(0.0F, ScreenSpaceHorizonFogMath.farTerrainMieWeight(0.55F), EPS);
-        float midRamp = ScreenSpaceHorizonFogMath.farTerrainMieWeight(0.775F);
+        assertEquals(0.0F, ScreenSpaceHorizonFogMath.farTerrainMieWeight(0.45F), EPS);
+        float midRamp = ScreenSpaceHorizonFogMath.farTerrainMieWeight(0.65F);
         assertTrue(midRamp > 0.15F && midRamp < 0.35F, "Expected smooth squared ramp at midpoint, got " + midRamp);
+        assertEquals(1.0F, ScreenSpaceHorizonFogMath.farTerrainMieWeight(0.85F), EPS);
         assertEquals(1.0F, ScreenSpaceHorizonFogMath.farTerrainMieWeight(1.0F), EPS);
 
         TwilightHorizonMath.MutableTwilightState dusk = new TwilightHorizonMath.MutableTwilightState();
@@ -345,7 +346,7 @@ class ScreenSpaceHorizonFogMathTest {
         float baseR = 0.24F, baseG = 0.28F, baseB = 0.42F;
 
         // Mid-range mountain ridge directly in front of the setting sun (-1, 0.03, 0):
-        // fogFactor <= 0.55 must suppress tight Mie glare identically regardless of sunVisibility,
+        // fogFactor <= 0.45 must suppress tight Mie glare identically regardless of sunVisibility,
         // keeping the fog color noticeably darker/warmer than full sky glare (preserving mountain silhouette contrast)
         float[] ridgeVis1 = new float[3];
         float[] ridgeVis0 = new float[3];
@@ -354,15 +355,15 @@ class ScreenSpaceHorizonFogMathTest {
         dusk.sunVisibility = 1.0F;
         TwilightHorizonMath.evaluateSkyDirectionRgb(dusk, baseR, baseG, baseB, -1.0F, 0.03F, 0.0F, skyVis1);
         ScreenSpaceHorizonFogMath.evaluatePixelFogColorInto(
-                dusk, baseR, baseG, baseB, 1.0F, 0.0F, 0.0F, 0.50F, -1.0F, 0.03F, 0.0F, ridgeVis1
+                dusk, baseR, baseG, baseB, 1.0F, 0.0F, 0.0F, 0.45F, -1.0F, 0.03F, 0.0F, ridgeVis1
         );
 
         dusk.sunVisibility = 0.0F;
         ScreenSpaceHorizonFogMath.evaluatePixelFogColorInto(
-                dusk, baseR, baseG, baseB, 1.0F, 0.0F, 0.0F, 0.50F, -1.0F, 0.03F, 0.0F, ridgeVis0
+                dusk, baseR, baseG, baseB, 1.0F, 0.0F, 0.0F, 0.45F, -1.0F, 0.03F, 0.0F, ridgeVis0
         );
 
-        // Tight Mie weight is 0 at fogFactor = 0.50, so ridge fog is free of tight solar glare
+        // Tight Mie weight is 0 at fogFactor = 0.45, so ridge fog is free of tight solar glare
         assertEquals(ridgeVis1[0], ridgeVis0[0], EPS);
         assertEquals(ridgeVis1[1], ridgeVis0[1], EPS);
         assertEquals(ridgeVis1[2], ridgeVis0[2], EPS);
@@ -371,7 +372,8 @@ class ScreenSpaceHorizonFogMathTest {
         assertTrue(ridgeVis1[0] > ridgeVis1[2] + 0.35F,
                 "Mid-range terrain fog should still retain warm broad sunset atmospheric haze");
 
-        // At fogFactor = 1.0, pixel fog matches twilight_horizon.fsh identically for both sunVisibility = 0.0 and 1.0
+        // By fogFactor >= 0.88 (ahead of chunk cutoff), pixel fog matches twilight_horizon.fsh identically
+        // across solar, lateral, and anti-solar azimuths even with active morning mist and storm haze
         float[] skyRgb = new float[3];
         float[] fogRgb = new float[3];
         float[][] rays = new float[][]{
@@ -382,16 +384,64 @@ class ScreenSpaceHorizonFogMathTest {
         };
         for (float vis : new float[]{0.0F, 0.5F, 1.0F}) {
             dusk.sunVisibility = vis;
-            for (float[] dir : rays) {
-                TwilightHorizonMath.evaluateSkyDirectionRgb(dusk, baseR, baseG, baseB, dir[0], dir[1], dir[2], skyRgb);
-                ScreenSpaceHorizonFogMath.evaluatePixelFogColorInto(
-                        dusk, baseR, baseG, baseB, 1.0F, 0.0F, 0.0F, 1.0F, dir[0], dir[1], dir[2], fogRgb
-                );
-                assertEquals(skyRgb[0], fogRgb[0], EPS);
-                assertEquals(skyRgb[1], fogRgb[1], EPS);
-                assertEquals(skyRgb[2], fogRgb[2], EPS);
+            for (float factor : new float[]{0.88F, 0.94F, 1.0F}) {
+                for (float[] dir : rays) {
+                    TwilightHorizonMath.evaluateSkyDirectionRgb(dusk, baseR, baseG, baseB, dir[0], dir[1], dir[2], skyRgb);
+                    ScreenSpaceHorizonFogMath.evaluatePixelFogColorInto(
+                            dusk, baseR, baseG, baseB, 1.0F, 0.65F, 0.72F, factor, dir[0], dir[1], dir[2], fogRgb
+                    );
+                    assertEquals(skyRgb[0], fogRgb[0], EPS);
+                    assertEquals(skyRgb[1], fogRgb[1], EPS);
+                    assertEquals(skyRgb[2], fogRgb[2], EPS);
+                }
             }
         }
+    }
+
+    @Test
+    void postPassFogRangePullsRenderDistanceEdgeInsideChunkBorderWithoutBreakingLowDistancesOrCustomFog() {
+        float[] range = new float[2];
+
+        // Standard 12-chunk (192m) and 15-chunk (240m) render distances pull FogEnd 12 blocks inside R*16
+        ScreenSpaceHorizonFogMath.resolvePostPassFogRange(105.6F, 192.0F, 12, range);
+        assertEquals(105.6F, range[0], EPS);
+        assertEquals(180.0F, range[1], EPS);
+
+        ScreenSpaceHorizonFogMath.resolvePostPassFogRange(132.0F, 240.0F, 15, range);
+        assertEquals(132.0F, range[0], EPS);
+        assertEquals(228.0F, range[1], EPS);
+
+        // Low render distances (2..4 chunks) stay safely positive with valid fogStart < fogEnd
+        ScreenSpaceHorizonFogMath.resolvePostPassFogRange(17.6F, 32.0F, 2, range);
+        assertEquals(17.6F, range[0], EPS);
+        assertEquals(20.0F, range[1], EPS);
+        assertTrue(range[1] > range[0] && range[1] > 0.0F);
+
+        ScreenSpaceHorizonFogMath.resolvePostPassFogRange(35.2F, 64.0F, 4, range);
+        assertEquals(35.2F, range[0], EPS);
+        assertEquals(52.0F, range[1], EPS);
+        assertTrue(range[1] > range[0]);
+
+        // High custom FogStart (95%..100% at 15 chunks) shifts start cleanly to preserve positive transition span
+        ScreenSpaceHorizonFogMath.resolvePostPassFogRange(228.0F, 240.0F, 15, range);
+        assertEquals(228.0F, range[1], EPS);
+        assertEquals(216.0F, range[0], EPS);
+        assertTrue(range[1] - range[0] >= 1.0F);
+
+        // Shorter morning mist / storm fog distances are completely untouched
+        ScreenSpaceHorizonFogMath.resolvePostPassFogRange(24.0F, 110.0F, 12, range);
+        assertEquals(24.0F, range[0], EPS);
+        assertEquals(110.0F, range[1], EPS);
+
+        // User configs explicitly pushed far beyond render distance (> 110%) to disable edge fog stay untouched
+        ScreenSpaceHorizonFogMath.resolvePostPassFogRange(180.0F, 300.0F, 12, range);
+        assertEquals(180.0F, range[0], EPS);
+        assertEquals(300.0F, range[1], EPS);
+
+        // Invalid/zero render distance returns inputs safely untouched
+        ScreenSpaceHorizonFogMath.resolvePostPassFogRange(50.0F, 100.0F, 0, range);
+        assertEquals(50.0F, range[0], EPS);
+        assertEquals(100.0F, range[1], EPS);
     }
 
     @Test

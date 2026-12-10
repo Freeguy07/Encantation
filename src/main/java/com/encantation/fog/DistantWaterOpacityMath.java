@@ -1,16 +1,18 @@
 package com.encantation.fog;
 
-import com.encantation.client.render.TwilightHorizonMath;
 import net.minecraft.util.Mth;
+
+import javax.annotation.Nullable;
 
 /**
  * Pure, allocation-free math helper for Encantation's distance-based water opacity in the
  * Overworld screen-space horizon depth fog post-pass ({@code encantation:horizon_depth_fog}).
  *
- * <p>Free of Minecraft client rendering static initialization so distance ramps, water-column
- * thickness attenuation, grazing-angle Fresnel weighting, and time-of-day/weather/Blood Moon
- * deep-water body color can be unit-tested directly with JUnit 5 and kept synchronized with
- * {@code horizon_depth_fog.fsh}.</p>
+ * <p>Syncs water opacity directly to {@link com.encantation.client.render.FogControlManager}'s
+ * live {@code FogStart}, {@code FogEnd}, and {@code FogShape} by evaluating the exact terrain fog
+ * curve from {@link ScreenSpaceHorizonFogMath} at the reconstructed underwater seabed position
+ * ({@code seabedOffset}). Free of Minecraft client rendering static initialization so it can be
+ * unit-tested directly with JUnit 5 and kept synchronized with {@code horizon_depth_fog.fsh}.</p>
  */
 public final class DistantWaterOpacityMath {
     public static final boolean DEFAULT_ENABLED = true;
@@ -26,23 +28,11 @@ public final class DistantWaterOpacityMath {
     public static final float MAX_FRESNEL_REFLECTANCE = 0.45F;
 
     /**
-     * Ray-path water-column thickness range (in blocks) at close-to-mid distance where opacity
-     * transitions from clear shorelines/puddles ({@code <= 1.2}) to opaque deep water ({@code >= 5.0}).
-     * Tightens smoothly with distance toward {@code [0.20, 1.50]} so tall kelp tips near the water
-     * surface in far oceans hide cleanly ahead of chunk cutoffs while beaches stay clear.
+     * Linear world-distance separation (in blocks) required between the water surface and the
+     * reconstructed opaque seabed to filter coplanar depth jitter while preserving translucent
+     * detection at 100-250+ blocks.
      */
-    public static final float MIN_WATER_THICKNESS_BLOCKS = 1.2F;
-    public static final float MAX_WATER_THICKNESS_BLOCKS = 5.0F;
-    public static final float FAR_MIN_WATER_THICKNESS_BLOCKS = 0.20F;
-    public static final float FAR_MAX_WATER_THICKNESS_BLOCKS = 1.50F;
-
-    /**
-     * Distance bounds (in blocks) used to place the water-opacity transition well ahead of
-     * render-distance chunk cutoffs without clouding nearby swimming or coastal builds.
-     */
-    public static final float BASE_START_MAX_BLOCKS = 28.0F;
-    public static final float BASE_END_MAX_BLOCKS = 112.0F;
-    public static final float MIN_RAMP_SPAN_BLOCKS = 24.0F;
+    public static final float MIN_LINEAR_WATER_DEPTH_DIFF = 0.08F;
 
     // Deep-water channel absorption relative to vanilla water biome tint so midday deep oceans
     // match vanilla translucent water over a dark ocean floor without bright or dark seams.
@@ -61,57 +51,57 @@ public final class DistantWaterOpacityMath {
     }
 
     /**
-     * Computes {@code [waterOpacityStart, waterOpacityEnd]} in blocks for the current resolved
-     * terrain fog end distance and writes them into {@code outStartEnd[0..1]}.
+     * Computes fog-matched water opacity in {@code [0, 1]} at the reconstructed underwater seabed
+     * position {@code (seabedDx, seabedDy, seabedDz)} using the exact live terrain fog curve
+     * ({@code fogStart}, {@code fogEnd}, {@code fogShape}).
+     *
+     * <p>When {@code isOpaqueSkyVoid} is {@code true} ({@code opaqueDepth >= 0.99999}, ray exiting
+     * loaded chunks behind water), evaluates the seabed fog factor to {@code 1.0}.</p>
      */
-    public static void computeOpacityRange(float fogEnd, float[] outStartEnd) {
-        if (!Float.isFinite(fogEnd) || fogEnd <= 1.0F) {
-            outStartEnd[0] = 0.0F;
-            outStartEnd[1] = 1.0F;
-            return;
-        }
-        float start = Math.min(BASE_START_MAX_BLOCKS, fogEnd * 0.25F);
-        float desiredEnd = Math.min(Math.max(start + MIN_RAMP_SPAN_BLOCKS, fogEnd * 0.60F), BASE_END_MAX_BLOCKS);
-        float maxBeforeCutoff = Math.max(fogEnd * 0.90F, start + 1.0F);
-        float end = Math.max(Math.min(desiredEnd, maxBeforeCutoff), start + 1.0F);
-        outStartEnd[0] = start;
-        outStartEnd[1] = end;
-    }
-
-    /**
-     * Smooth distance opacity ramp in {@code [0, 1]} from {@code startDist} to {@code endDist}.
-     */
-    public static float distanceOpacityFactor(float surfaceDistance, float startDist, float endDist) {
-        if (!Float.isFinite(surfaceDistance) || !Float.isFinite(startDist) || !Float.isFinite(endDist)) {
+    public static float computeSeabedWaterOpacity(
+            float seabedDx,
+            float seabedDy,
+            float seabedDz,
+            float fogStart,
+            float fogEnd,
+            @Nullable FogShapeMode fogShape,
+            boolean isOpaqueSkyVoid,
+            float horizontalMask,
+            float skyExposure
+    ) {
+        float exposure = clamp01(skyExposure);
+        float horiz = clamp01(horizontalMask);
+        if (exposure <= 1.0E-4F || horiz <= 1.0E-4F) {
             return 0.0F;
         }
-        if (endDist <= startDist + 1.0E-4F) {
-            return surfaceDistance >= endDist ? 1.0F : 0.0F;
+        if (isOpaqueSkyVoid) {
+            return horiz * exposure;
         }
-        return TwilightHorizonMath.smoothstep(startDist, endDist, surfaceDistance);
+        float seabedFogDist = ScreenSpaceHorizonFogMath.computeFogDistance(seabedDx, seabedDy, seabedDz, fogShape);
+        return computeSeabedWaterOpacity(seabedFogDist, fogStart, fogEnd, false, horiz, exposure);
     }
 
     /**
-     * Smooth water-column ray-thickness attenuation in {@code [0, 1]} at near-to-mid distance
-     * ({@code distRamp == 0}) so shallow shorelines, beaches, and 1-block puddles remain clear.
+     * Computes fog-matched water opacity in {@code [0, 1]} from a precomputed {@code seabedFogDist}
+     * (matching the active {@link FogShapeMode}), synchronized with {@code horizon_depth_fog.fsh}.
      */
-    public static float waterColumnThicknessFactor(float rayThicknessBlocks) {
-        return waterColumnThicknessFactor(rayThicknessBlocks, 0.0F);
-    }
-
-    /**
-     * Distance-adaptive water-column ray-thickness attenuation in {@code [0, 1]} synchronized with
-     * {@code horizon_depth_fog.fsh}. Keeps near-to-mid shorelines clear while ensuring tall kelp
-     * tips near the water surface in distant oceans turn fully opaque before chunk cutoffs.
-     */
-    public static float waterColumnThicknessFactor(float rayThicknessBlocks, float distRamp) {
-        if (!Float.isFinite(rayThicknessBlocks) || rayThicknessBlocks <= 0.0F) {
+    public static float computeSeabedWaterOpacity(
+            float seabedFogDist,
+            float fogStart,
+            float fogEnd,
+            boolean isOpaqueSkyVoid,
+            float horizontalMask,
+            float skyExposure
+    ) {
+        float exposure = clamp01(skyExposure);
+        float horiz = clamp01(horizontalMask);
+        if (exposure <= 1.0E-4F || horiz <= 1.0E-4F) {
             return 0.0F;
         }
-        float d = clamp01(distRamp);
-        float minThickness = Mth.lerp(d, MIN_WATER_THICKNESS_BLOCKS, FAR_MIN_WATER_THICKNESS_BLOCKS);
-        float maxThickness = Mth.lerp(d, MAX_WATER_THICKNESS_BLOCKS, FAR_MAX_WATER_THICKNESS_BLOCKS);
-        return TwilightHorizonMath.smoothstep(minThickness, maxThickness, rayThicknessBlocks);
+        float seabedFogFactor = isOpaqueSkyVoid
+                ? 1.0F
+                : ScreenSpaceHorizonFogMath.computeFogFactor(seabedFogDist, fogStart, fogEnd);
+        return clamp01(seabedFogFactor) * horiz * exposure;
     }
 
     /**
@@ -128,38 +118,6 @@ public final class DistantWaterOpacityMath {
         float f2 = oneMinusCos * oneMinusCos;
         float f4 = f2 * f2;
         return clamp01(f4 * MAX_FRESNEL_REFLECTANCE * strength);
-    }
-
-    /**
-     * Computes final water-surface opacity blend factor in {@code [0, 1]}, combining distance ramp,
-     * distance-adaptive water-column depth attenuation, gentle grazing-angle boost, horizontal
-     * surface mask, and cave sky exposure.
-     */
-    public static float computeWaterOpacity(
-            float surfaceDistance,
-            float startDist,
-            float endDist,
-            float rayThicknessBlocks,
-            float absViewDirY,
-            float horizontalMask,
-            float skyExposure
-    ) {
-        float exposure = clamp01(skyExposure);
-        float horiz = clamp01(horizontalMask);
-        if (exposure <= 1.0E-4F || horiz <= 1.0E-4F) {
-            return 0.0F;
-        }
-        float distRamp = distanceOpacityFactor(surfaceDistance, startDist, endDist);
-        if (distRamp <= 1.0E-4F) {
-            return 0.0F;
-        }
-        float thicknessRamp = waterColumnThicknessFactor(rayThicknessBlocks, distRamp);
-        if (thicknessRamp <= 1.0E-4F) {
-            return 0.0F;
-        }
-        float oneMinusCos = 1.0F - clamp01(absViewDirY);
-        float grazingBoost = 1.0F + 0.25F * (oneMinusCos * oneMinusCos * oneMinusCos);
-        return clamp01(distRamp * thicknessRamp * grazingBoost) * horiz * exposure;
     }
 
     /**

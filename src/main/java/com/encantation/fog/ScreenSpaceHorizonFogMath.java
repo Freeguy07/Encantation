@@ -302,17 +302,80 @@ public final class ScreenSpaceHorizonFogMath {
         return TwilightHorizonMath.smoothstep(fogStart, fogEnd, fogDist);
     }
 
-    public static final float FAR_MIE_FOG_START = 0.55F;
-    public static final float FAR_MIE_FOG_END = 1.0F;
+    public static final float FAR_MIE_FOG_START = 0.45F;
+    public static final float FAR_MIE_FOG_END = 0.85F;
+    public static final float MID_RANGE_MIST_FADE_START = 0.50F;
+    public static final float MID_RANGE_MIST_FADE_END = 0.88F;
 
     /**
-     * Suppresses tight solar Mie glare on foreground and midground terrain silhouettes ({@code fogFactor <= 0.55})
-     * and ramps smoothly ({@code smoothstep(0.55, 1.0, fogFactor)^2}) to {@code 1.0} at the far fog boundary so
-     * distant oceans and chunk edges still converge cleanly to {@code twilight_horizon.fsh} with zero seam.
+     * Pulls standard render-distance post-pass {@code FogEnd} inside the guaranteed-loaded chunk
+     * border by 0.75 chunks (12 blocks) when {@code fogEnd} targets the render-distance cutoff,
+     * while leaving shorter weather/mist fog and explicit beyond-render-distance configs untouched.
+     */
+    public static final float CHUNK_EDGE_MARGIN_CHUNKS = 0.75F;
+    public static final float EXPLICIT_BEYOND_RENDER_DISTANCE_RATIO = 1.10F;
+    public static final float MIN_SAFE_CHUNK_EDGE_FOG_END = 8.0F;
+
+    /**
+     * Suppresses tight solar Mie glare on foreground and midground terrain silhouettes ({@code fogFactor <= 0.45})
+     * and completes ramping ({@code smoothstep(0.45, 0.85, fogFactor)^2}) to {@code 1.0} ahead of the far chunk
+     * boundary so outermost ocean and ridge pixels already match full solar horizon brightness before chunks end.
      */
     public static float farTerrainMieWeight(float fogFactor) {
         float ramp = TwilightHorizonMath.smoothstep(FAR_MIE_FOG_START, FAR_MIE_FOG_END, clamp01(fogFactor));
         return ramp * ramp;
+    }
+
+    /**
+     * Resolves the effective post-pass {@code FogEnd} inside the guaranteed-loaded chunk border when
+     * {@code fogEnd} targets the render-distance edge, preserving shorter weather/morning fog and
+     * explicit user configs pushed beyond render distance ({@code > 110%}).
+     */
+    public static float resolvePostPassFogEnd(float fogEnd, int renderDistanceChunks) {
+        if (!Float.isFinite(fogEnd) || renderDistanceChunks <= 0) {
+            return fogEnd;
+        }
+        float renderDistanceBlocks = renderDistanceChunks * 16.0F;
+        if (fogEnd > renderDistanceBlocks * EXPLICIT_BEYOND_RENDER_DISTANCE_RATIO) {
+            return fogEnd;
+        }
+        float chunkEdgeSafeEnd = Math.max(
+                MIN_SAFE_CHUNK_EDGE_FOG_END,
+                (renderDistanceChunks - CHUNK_EDGE_MARGIN_CHUNKS) * 16.0F
+        );
+        return Math.min(fogEnd, chunkEdgeSafeEnd);
+    }
+
+    /**
+     * Resolves effective post-pass {@code [fogStart, fogEnd]} into {@code outStartEnd[0..1]} without
+     * allocating. Pulls standard render-distance {@code FogEnd} inside the loaded chunk border while
+     * preserving a positive transition span if a user configured a very high {@code FogStart}.
+     */
+    public static void resolvePostPassFogRange(
+            float fogStart,
+            float fogEnd,
+            int renderDistanceChunks,
+            float[] outStartEnd
+    ) {
+        if (!Float.isFinite(fogStart) || !Float.isFinite(fogEnd) || renderDistanceChunks <= 0) {
+            outStartEnd[0] = fogStart;
+            outStartEnd[1] = fogEnd;
+            return;
+        }
+        float effectiveEnd = resolvePostPassFogEnd(fogEnd, renderDistanceChunks);
+        float effectiveStart = fogStart;
+        if (effectiveEnd < fogEnd && effectiveStart > effectiveEnd - FogControlMath.MIN_FOG_SPAN) {
+            float originalSpan = Math.max(FogControlMath.MIN_FOG_SPAN, fogEnd - fogStart);
+            float shiftedStart = effectiveEnd - originalSpan;
+            effectiveStart = fogStart >= 0.0F
+                    ? Math.max(0.0F, shiftedStart)
+                    : Math.max(FogControlMath.MIN_FOG_START, shiftedStart);
+            if (effectiveStart > effectiveEnd - FogControlMath.MIN_FOG_SPAN) {
+                effectiveStart = Math.max(FogControlMath.MIN_FOG_START, effectiveEnd - FogControlMath.MIN_FOG_SPAN);
+            }
+        }
+        outStartEnd[0] = effectiveStart;
+        outStartEnd[1] = effectiveEnd;
     }
 
     /**
@@ -426,9 +489,11 @@ public final class ScreenSpaceHorizonFogMath {
         float fogG = Mth.lerp(effDirWeight, safeBaseG, outRgb[1]);
         float fogB = Mth.lerp(effDirWeight, safeBaseB, outRgb[2]);
 
-        // Mid-range haze mask tapers smoothly to 0 as fogFactor -> 1.0 so terrain touching the sky dome
-        // always converges to an exact zero-seam match with twilight_horizon.fsh.
-        float midRangeMask = 1.0F - TwilightHorizonMath.smoothstep(0.60F, 1.0F, clampedFactor);
+        // Mid-range haze mask finishes converging ahead of the chunk edge (fogFactor = 0.88) so
+        // distant oceans and ridges converge to an exact zero-seam match with twilight_horizon.fsh.
+        float midRangeMask = 1.0F - TwilightHorizonMath.smoothstep(
+                MID_RANGE_MIST_FADE_START, MID_RANGE_MIST_FADE_END, clampedFactor
+        );
 
         boolean twilightActive = twilight != null && twilight.isActive();
         if (twilightActive && morningMistDiffusion > 0.001F && effDirWeight > 0.001F && midRangeMask > 0.001F) {

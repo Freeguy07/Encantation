@@ -33,8 +33,8 @@ uniform vec4 ScatteringParams;
 uniform float SunVisibility;
 
 // Distant water opacity uniforms
-// x = startDist, y = endDist, z = fresnelStrength, w = waterOpacitySkyExposure (0 when inactive)
-uniform vec4 WaterOpacityParams;
+// x = fresnelStrength, y = waterOpacitySkyExposure (0 when inactive)
+uniform vec2 WaterOpacityParams;
 uniform vec3 DeepWaterBodyColor;
 
 in vec2 texCoord;
@@ -171,69 +171,96 @@ vec3 reconstructWorldOffset(vec2 uv, float depthValue, out bool valid) {
     return (InvViewRotMat * vec4(viewPos, 0.0)).xyz;
 }
 
-// Quantization-immune multi-pixel surface horizontality test.
-// 1-pixel dFdx/dFdy on a 24-bit hyperbolic depth buffer at 100-240 blocks (especially under spyglass zoom)
-// suffers from depth-step staircase noise that tilts flat water normals away from +Y. Using a 5-pixel
-// closer-depth sided tap suppresses quantization noise and avoids silhouette jumps across boats/shorelines.
-float estimateHorizontalMask(vec2 uv, float centerDepth, vec3 centerOffset, vec3 fallbackCross) {
-    vec2 invRes = 1.0 / max(vec2(textureSize(DepthSampler, 0)), vec2(1.0));
-    vec2 stepX = vec2(invRes.x * 5.0, 0.0);
-    vec2 stepY = vec2(0.0, invRes.y * 5.0);
+// Shared fog distance + curve matching vanilla fog.glsl and ScreenSpaceHorizonFogMath
+// (0 = SPHERE, 1 = CYLINDER) with degenerate-span guard.
+float computeFogFactor(vec3 offset, float fogStart, float fogEnd, int fogShape) {
+    float fogDist = (fogShape == 1)
+            ? max(length(offset.xz), abs(offset.y))
+            : length(offset);
+    if (fogEnd <= fogStart + 0.001) {
+        return fogDist >= fogEnd ? 1.0 : 0.0;
+    }
+    return smoothstep(fogStart, fogEnd, fogDist);
+}
 
-    vec2 uvL = clamp(uv - stepX, vec2(0.0), vec2(1.0));
-    vec2 uvR = clamp(uv + stepX, vec2(0.0), vec2(1.0));
-    vec2 uvD = clamp(uv - stepY, vec2(0.0), vec2(1.0));
-    vec2 uvU = clamp(uv + stepY, vec2(0.0), vec2(1.0));
+// Ultra-low-altitude edge-preserving 1-texel horizontal surface check.
+// Evaluates the 4 immediate DepthSampler neighbors, skips sky pixels and screen-border clamps,
+// and picks the side with smaller |neighbor.y - center.y| along X and Y so flat ocean strips
+// even 0.15-0.5 blocks below the camera stay locked to the water plane up to the horizon/coastline.
+// Validates horizontal flatness via edge-preserving slopes while keeping vertical glass panes/windows
+// and sloped roofs reliably rejected at all distances and FOVs (including spyglass zoom).
+float estimateHorizontalMask(vec2 uv, vec3 centerOffset) {
+    vec2 texelSize = 1.0 / max(vec2(textureSize(DepthSampler, 0)), vec2(1.0));
+    vec2 uvL = uv - vec2(texelSize.x, 0.0);
+    vec2 uvR = uv + vec2(texelSize.x, 0.0);
+    vec2 uvD = uv - vec2(0.0, texelSize.y);
+    vec2 uvU = uv + vec2(0.0, texelSize.y);
 
-    float dL = texture(DepthSampler, uvL).r;
-    float dR = texture(DepthSampler, uvR).r;
-    float dD = texture(DepthSampler, uvD).r;
-    float dU = texture(DepthSampler, uvU).r;
+    bool validL = false;
+    bool validR = false;
+    bool validD = false;
+    bool validU = false;
+    vec3 offL = vec3(0.0);
+    vec3 offR = vec3(0.0);
+    vec3 offD = vec3(0.0);
+    vec3 offU = vec3(0.0);
 
-    bool useL = (dL < 0.99999) && (dR >= 0.99999 || abs(dL - centerDepth) <= abs(dR - centerDepth));
-    bool useD = (dD < 0.99999) && (dU >= 0.99999 || abs(dD - centerDepth) <= abs(dU - centerDepth));
-
-    float dX = useL ? dL : dR;
-    vec2 uvX = useL ? uvL : uvR;
-    float dY = useD ? dD : dU;
-    vec2 uvY = useD ? uvD : uvU;
-
-    vec3 nCross = fallbackCross;
-    if (dX < 0.99999 && dY < 0.99999) {
-        bool validX;
-        bool validY;
-        vec3 offX = reconstructWorldOffset(uvX, dX, validX);
-        vec3 offY = reconstructWorldOffset(uvY, dY, validY);
-        if (validX && validY) {
-            vec3 tX = useL ? (centerOffset - offX) : (offX - centerOffset);
-            vec3 tY = useD ? (centerOffset - offY) : (offY - centerOffset);
-            vec3 wideCross = cross(tX, tY);
-            if (dot(wideCross, wideCross) > 1e-12) {
-                nCross = wideCross;
-            }
+    if (uvL.x >= 0.0) {
+        float dL = texture(DepthSampler, uvL).r;
+        if (dL < 0.99999) {
+            offL = reconstructWorldOffset(uvL, dL, validL);
+        }
+    }
+    if (uvR.x <= 1.0) {
+        float dR = texture(DepthSampler, uvR).r;
+        if (dR < 0.99999) {
+            offR = reconstructWorldOffset(uvR, dR, validR);
+        }
+    }
+    if (uvD.y >= 0.0) {
+        float dD = texture(DepthSampler, uvD).r;
+        if (dD < 0.99999) {
+            offD = reconstructWorldOffset(uvD, dD, validD);
+        }
+    }
+    if (uvU.y <= 1.0) {
+        float dU = texture(DepthSampler, uvU).r;
+        if (dU < 0.99999) {
+            offU = reconstructWorldOffset(uvU, dU, validU);
         }
     }
 
-    float crossLenSq = dot(nCross, nCross);
-    if (crossLenSq <= 1e-12) {
+    if ((!validL && !validR) || (!validD && !validU)) {
         return 0.0;
     }
-    vec3 surfNormal = nCross * inversesqrt(crossLenSq);
-    return smoothstep(0.76, 0.90, abs(surfNormal.y));
+
+    bool pickL = validL && (!validR || abs(offL.y - centerOffset.y) <= abs(offR.y - centerOffset.y));
+    bool pickD = validD && (!validU || abs(offD.y - centerOffset.y) <= abs(offU.y - centerOffset.y));
+
+    vec3 tX = pickL ? (centerOffset - offL) : (offR - centerOffset);
+    vec3 tY = pickD ? (centerOffset - offD) : (offU - centerOffset);
+
+    // 0.05m floor along X absorbs minor 24-bit depth quantization noise at grazing angles & spyglass zoom;
+    // Y floor is capped proportionally to |tY| so vertical glass panes remain strictly rejected at all distances.
+    float slopeX = abs(tX.y) / max(length(tX.xz), 0.05);
+    float yHorizFloor = min(0.05, max(length(tY) * 0.25, 0.002));
+    float slopeY = abs(tY.y) / max(length(tY.xz), yHorizFloor);
+    return 1.0 - smoothstep(0.42, 0.78, max(slopeX, slopeY));
 }
 
 void main() {
     vec4 sceneColor = texture(DiffuseSampler, texCoord);
     float depth = texture(DepthSampler, texCoord).r;
 
-    // Reconstruct worldOffset and evaluate 2x2 quad derivatives UNCONDITIONALLY before any
-    // divergent branch so fallback normals stay artifact-free along shorelines and horizons.
+    // Leave sky dome, sun, moon, and stars untouched
+    if (depth >= 0.99999) {
+        fragColor = sceneColor;
+        return;
+    }
+
     bool validOffset;
     vec3 worldOffset = reconstructWorldOffset(texCoord, depth, validOffset);
-    vec3 rawCross = cross(dFdx(worldOffset), dFdy(worldOffset));
-
-    // Leave sky dome, sun, moon, and stars untouched
-    if (depth >= 0.99999 || !validOffset) {
+    if (!validOffset) {
         fragColor = sceneColor;
         return;
     }
@@ -247,88 +274,62 @@ void main() {
     bool hasViewDir = offsetLenSq > 1e-10;
     vec3 viewDir = hasViewDir ? (worldOffset * inversesqrt(offsetLenSq)) : vec3(0.0, -1.0, 0.0);
 
-    // Distance-based water opacity (evaluated BEFORE distance fog and before fogFactor early return)
-    float waterSkyExposure = WaterOpacityParams.w;
-    if (waterSkyExposure > 0.001 && hasViewDir && viewDir.y <= 0.05) {
+    // Stage 1: Fog-matched seabed water opacity (evaluated BEFORE directional distance fog and
+    // before fogFactor early return so underwater terrain and kelp fade in lockstep with live
+    // FogStart / FogEnd / FogShape at every camera altitude).
+    // Strict viewDir.y < 0.0 guard skips overhead translucent surfaces (e.g. stained-glass skylights).
+    float waterSkyExposure = WaterOpacityParams.y;
+    if (waterSkyExposure > 0.001 && hasViewDir && viewDir.y < 0.0) {
         float opaqueDepth = texture(OpaqueDepthSampler, texCoord).r;
-        // 24-bit hyperbolic depth ULP is ~6e-8; use 1e-7 (~2 ULPs) so distant seabed/kelp at 150-240m
-        // are never dropped by raw depth epsilon while world-space rayThickness performs meter filtering.
-        if (depth < opaqueDepth - 1e-7) {
-            float waterStart = WaterOpacityParams.x;
-            float waterEnd = WaterOpacityParams.y;
-            float distRamp;
-            if (waterEnd <= waterStart + 0.001) {
-                distRamp = surfaceDist >= waterEnd ? 1.0 : 0.0;
+        // Minimal raw inequality paired with a linear world-distance check below to avoid
+        // 24-bit nonlinear depth blind spots at long range.
+        if (depth < opaqueDepth) {
+            bool hasWaterColumn = false;
+            float seabedFogFactor = 0.0;
+            if (opaqueDepth >= 0.99999) {
+                // Chunk-edge sky/void behind detected water is cleanly hidden at full sky exposure
+                hasWaterColumn = true;
+                seabedFogFactor = 1.0;
             } else {
-                distRamp = smoothstep(waterStart, waterEnd, surfaceDist);
+                bool validSeabed;
+                vec3 seabedOffset = reconstructWorldOffset(texCoord, opaqueDepth, validSeabed);
+                if (validSeabed && (length(seabedOffset) - surfaceDist) > 0.08) {
+                    hasWaterColumn = true;
+                    seabedFogFactor = computeFogFactor(
+                            seabedOffset, HorizonFogStart, HorizonFogEnd, HorizonFogShape
+                    );
+                }
             }
-            if (distRamp > 0.0001) {
-                float horizontalMask = estimateHorizontalMask(texCoord, depth, worldOffset, rawCross);
-                if (horizontalMask > 0.001) {
-                    float rayThickness = 0.0;
-                    bool hasThickness = false;
-                    if (opaqueDepth < 0.99999) {
-                        bool validSeabed;
-                        vec3 seabedOffset = reconstructWorldOffset(texCoord, opaqueDepth, validSeabed);
-                        if (validSeabed) {
-                            rayThickness = max(length(seabedOffset) - surfaceDist, 0.0);
-                            hasThickness = true;
-                        }
-                    } else if (surfaceDist >= waterEnd * 0.85 && viewDir.y < 0.0) {
-                        // Far chunk-edge ocean ray exiting into unloaded void beneath the horizon
-                        rayThickness = 16.0;
-                        hasThickness = true;
-                    }
 
-                    if (hasThickness) {
-                        float minThick = mix(1.2, 0.20, distRamp);
-                        float maxThick = mix(5.0, 1.50, distRamp);
-                        float thicknessRamp = smoothstep(minThick, maxThick, rayThickness);
-                        float absY = clamp(abs(viewDir.y), 0.0, 1.0);
-                        float oneMinusCos = 1.0 - absY;
-                        float grazingBoost = 1.0 + 0.25 * (oneMinusCos * oneMinusCos * oneMinusCos);
-                        float waterOpacity = clamp(distRamp * thicknessRamp * grazingBoost, 0.0, 1.0)
-                                * horizontalMask * waterSkyExposure;
-                        if (waterOpacity > 0.0001) {
-                            vec3 opaqueWaterColor = clamp(DeepWaterBodyColor, 0.0, 1.0);
-                            float fresnelStrength = clamp(WaterOpacityParams.z, 0.0, 1.0);
-                            float f2 = oneMinusCos * oneMinusCos;
-                            float fresnel = clamp(
-                                    f2 * f2 * 0.45 * fresnelStrength * clamp(DirectionalWeight, 0.0, 1.0),
-                                    0.0,
-                                    0.45
-                            );
-                            if (fresnel > 0.001) {
-                                vec3 reflectDir = normalize(vec3(viewDir.x, max(-viewDir.y, 0.02), viewDir.z));
-                                float dummySolarSide;
-                                vec3 reflectedSky = evaluateAtmosphericSky(
-                                        reflectDir, baseColor, baseSky, HorizonLift, 0.0, dummySolarSide
-                                );
-                                opaqueWaterColor = mix(opaqueWaterColor, reflectedSky, fresnel);
-                            }
-                            workingRgb = mix(workingRgb, opaqueWaterColor, waterOpacity);
-                        }
+            if (hasWaterColumn && seabedFogFactor > 0.0001) {
+                float horizontalMask = estimateHorizontalMask(texCoord, worldOffset);
+                float waterOpacity = clamp(seabedFogFactor, 0.0, 1.0) * horizontalMask * waterSkyExposure;
+                if (waterOpacity > 0.0001) {
+                    vec3 opaqueWaterColor = clamp(DeepWaterBodyColor, 0.0, 1.0);
+                    float fresnelStrength = clamp(WaterOpacityParams.x, 0.0, 1.0);
+                    float oneMinusCos = 1.0 - clamp(abs(viewDir.y), 0.0, 1.0);
+                    float f2 = oneMinusCos * oneMinusCos;
+                    float fresnel = clamp(
+                            f2 * f2 * 0.45 * fresnelStrength * clamp(DirectionalWeight, 0.0, 1.0),
+                            0.0,
+                            0.45
+                    );
+                    if (fresnel > 0.001) {
+                        vec3 reflectDir = normalize(vec3(viewDir.x, max(-viewDir.y, 0.02), viewDir.z));
+                        float dummySolarSide;
+                        vec3 reflectedSky = evaluateAtmosphericSky(
+                                reflectDir, baseColor, baseSky, HorizonLift, 0.0, dummySolarSide
+                        );
+                        opaqueWaterColor = mix(opaqueWaterColor, reflectedSky, fresnel);
                     }
+                    workingRgb = mix(workingRgb, opaqueWaterColor, waterOpacity);
                 }
             }
         }
     }
 
-    // Match vanilla fog.glsl distance calculation (0 = SPHERE, 1 = CYLINDER)
-    float fogDist;
-    if (HorizonFogShape == 1) {
-        fogDist = max(length(worldOffset.xz), abs(worldOffset.y));
-    } else {
-        fogDist = surfaceDist;
-    }
-
-    // Guard smoothstep against degenerate HorizonFogEnd <= HorizonFogStart
-    float fogFactor;
-    if (HorizonFogEnd <= HorizonFogStart + 0.001) {
-        fogFactor = fogDist >= HorizonFogEnd ? 1.0 : 0.0;
-    } else {
-        fogFactor = smoothstep(HorizonFogStart, HorizonFogEnd, fogDist);
-    }
+    // Stage 2: Directional screen-space horizon distance fog at the surface position (worldOffset)
+    float fogFactor = computeFogFactor(worldOffset, HorizonFogStart, HorizonFogEnd, HorizonFogShape);
 
     if (fogFactor <= 0.0001) {
         fragColor = vec4(workingRgb, sceneColor.a);
@@ -338,8 +339,9 @@ void main() {
     vec3 pixelFogColor = baseColor;
 
     if (DirectionalWeight > 0.001 && hasViewDir) {
-        // Suppress tight solar Mie core on foreground/midground terrain ridges while converging cleanly at fogFactor = 1.0
-        float farMieRamp = smoothstep(0.55, 1.0, fogFactor);
+        // Suppress tight solar Mie core on foreground/midground terrain ridges while finishing
+        // convergence cleanly ahead of the chunk edge (fogFactor = 0.85).
+        float farMieRamp = smoothstep(0.45, 0.85, fogFactor);
         float farMieWeight = farMieRamp * farMieRamp;
 
         float solarSide;
@@ -348,8 +350,9 @@ void main() {
         float effDirWeight = clamp(DirectionalWeight, 0.0, 1.0);
         pixelFogColor = mix(baseColor, skyColor, effDirWeight);
 
-        // Mid-range haze softness tapers cleanly to 0 as fogFactor -> 1.0 for zero horizon seam
-        float midRangeMask = 1.0 - smoothstep(0.60, 1.0, fogFactor);
+        // Mid-range haze softness finishes converging ahead of the chunk edge (fogFactor = 0.88)
+        // for zero luminance seam against twilight_horizon.fsh.
+        float midRangeMask = 1.0 - smoothstep(0.50, 0.88, fogFactor);
 
         float morningMistDiffusion = MorningMistParams.x;
         if (TwilightWeights.x > 0.001 && morningMistDiffusion > 0.001 && effDirWeight > 0.001 && midRangeMask > 0.001) {
@@ -366,9 +369,11 @@ void main() {
         }
     }
 
-    // Subtle triangular-like interleaved gradient noise dithering (~1/255) to prevent 8-bit banding across distant fog
+    // Blend in linear light space so dark navy oceans lift cleanly into bright sunsets without an sRGB dip,
+    // then apply subtle interleaved gradient noise dithering (~1/255) to prevent 8-bit banding.
+    vec3 foggedRgb = mixLinearSrgb(workingRgb, clamp(pixelFogColor, 0.0, 1.0), fogFactor);
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-    vec3 outRgb = clamp(mix(workingRgb, clamp(pixelFogColor, 0.0, 1.0), fogFactor) + dither / 255.0, 0.0, 1.0);
+    vec3 outRgb = clamp(foggedRgb + dither / 255.0, 0.0, 1.0);
 
     fragColor = vec4(outRgb, sceneColor.a);
 }

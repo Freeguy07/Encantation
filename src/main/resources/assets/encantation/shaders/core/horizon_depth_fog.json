@@ -27,7 +27,7 @@
     { "name": "TwilightWeights", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
     { "name": "ScatteringParams", "type": "float", "count": 4, "values": [ 0.0, 16.0, 0.0, 1.0 ] },
     { "name": "SunVisibility", "type": "float", "count": 1, "values": [ 1.0 ] },
-    { "name": "WaterOpacityParams", "type": "float", "count": 4, "values": [ 28.0, 112.0, 0.5, 0.0 ] },
+    { "name": "WaterOpacityParams", "type": "float", "count": 2, "values": [ 0.5, 0.0 ] },
     { "name": "DeepWaterBodyColor", "type": "float", "count": 3, "values": [ 0.13, 0.25, 0.52 ] }
   ]
 }

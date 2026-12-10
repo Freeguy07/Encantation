@@ -429,7 +429,7 @@ public final class EncantationConfig {
                 .define("screen_space_horizon_fog", FogControlSettings.DEFAULT_SCREEN_SPACE_HORIZON_FOG_ENABLED);
 
         FOG_DISTANT_WATER_OPACITY_ENABLED = builder
-                .comment("If true (when screen_space_horizon_fog is active), smoothly transitions distant ocean surfaces to opaque deep water ahead of render-distance chunk cutoffs so underwater terrain and kelp hide naturally.")
+                .comment("If true (when screen_space_horizon_fog is active), smoothly fades underwater terrain and kelp into opaque deep water along the active terrain fog curve (FogStart..FogEnd) so distant ocean cutoffs hide naturally.")
                 .define("distant_water_opacity", FogControlSettings.DEFAULT_DISTANT_WATER_OPACITY_ENABLED);
 
         FOG_DISTANT_WATER_FRESNEL_STRENGTH = builder

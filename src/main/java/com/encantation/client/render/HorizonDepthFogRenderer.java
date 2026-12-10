@@ -102,7 +102,7 @@ public final class HorizonDepthFogRenderer {
             new TwilightHorizonMath.MutableTwilightState();
     private static final ScreenSpaceHorizonFogMath.MutablePostPassParams PARAMS_SCRATCH =
             new ScreenSpaceHorizonFogMath.MutablePostPassParams();
-    private static final float[] WATER_RANGE_SCRATCH = new float[2];
+    private static final float[] POST_PASS_FOG_RANGE_SCRATCH = new float[2];
     private static final float[] WATER_BODY_RGB_SCRATCH = new float[3];
 
     private HorizonDepthFogRenderer() {
@@ -233,7 +233,6 @@ public final class HorizonDepthFogRenderer {
                     && settings.isDistantWaterOpacityActive()
                     && PARAMS_SCRATCH.caveExposure > 0.001F;
 
-            DistantWaterOpacityMath.computeOpacityRange(snapshot.fogEnd, WATER_RANGE_SCRATCH);
             if (waterOpacityActive) {
                 computeDeepWaterBodyColor(camera, level, partialTick, snapshot, WATER_BODY_RGB_SCRATCH);
             } else {
@@ -241,6 +240,16 @@ public final class HorizonDepthFogRenderer {
                 WATER_BODY_RGB_SCRATCH[1] = 0.25F;
                 WATER_BODY_RGB_SCRATCH[2] = 0.52F;
             }
+
+            int effectiveRenderDistanceChunks = snapshot.renderDistanceChunks > 0
+                    ? snapshot.renderDistanceChunks
+                    : minecraft.options.getEffectiveRenderDistance();
+            ScreenSpaceHorizonFogMath.resolvePostPassFogRange(
+                    snapshot.fogStart,
+                    snapshot.fogEnd,
+                    effectiveRenderDistanceChunks,
+                    POST_PASS_FOG_RANGE_SCRATCH
+            );
 
             uploadUniforms(
                     uniforms,
@@ -543,10 +552,10 @@ public final class HorizonDepthFogRenderer {
             u.invViewRotMat.set(INV_VIEW_ROT_SCRATCH);
         }
         if (u.horizonFogStart != null) {
-            u.horizonFogStart.set(snap.fogStart);
+            u.horizonFogStart.set(POST_PASS_FOG_RANGE_SCRATCH[0]);
         }
         if (u.horizonFogEnd != null) {
-            u.horizonFogEnd.set(snap.fogEnd);
+            u.horizonFogEnd.set(POST_PASS_FOG_RANGE_SCRATCH[1]);
         }
         if (u.horizonFogShape != null) {
             u.horizonFogShape.set(snap.fogShape == FogShapeMode.CYLINDER ? 1 : 0);
@@ -602,8 +611,6 @@ public final class HorizonDepthFogRenderer {
         }
         if (u.waterOpacityParams != null) {
             u.waterOpacityParams.set(
-                    WATER_RANGE_SCRATCH[0],
-                    WATER_RANGE_SCRATCH[1],
                     (float) settings.distantWaterFresnelStrength(),
                     waterOpacityActive ? params.caveExposure : 0.0F
             );

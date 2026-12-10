@@ -13,76 +13,98 @@ class DistantWaterOpacityMathTest {
     private static final int BLOOD_MOON_WATER_TINT = 0x5A0D10;
 
     @Test
-    void opacityRangePlacesTransitionWellAheadOfChunkCutoffAcrossRenderDistances() {
-        float[] range = new float[2];
+    void seabedWaterOpacityMatchesExactTerrainFogCurveForSphereAndCylinder() {
+        float fogStart = 88.0F;
+        float fogEnd = 160.0F;
 
-        // 12-chunk render distance (192 blocks)
-        DistantWaterOpacityMath.computeOpacityRange(192.0F, range);
-        assertEquals(28.0F, range[0], 1.0E-4F);
-        assertEquals(112.0F, range[1], 1.0E-4F);
-        assertTrue(range[1] < 192.0F);
+        // Whenever seabedFogDist <= fogStart, water opacity is strictly 0.0 (nearby reefs/beaches stay clear)
+        assertEquals(0.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                0.0F, -2.0F, 40.0F, fogStart, fogEnd, FogShapeMode.SPHERE, false, 1.0F, 1.0F), 1.0E-6F);
+        assertEquals(0.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                88.0F, 0.0F, 0.0F, fogStart, fogEnd, FogShapeMode.SPHERE, false, 1.0F, 1.0F), 1.0E-6F);
+        assertEquals(0.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                88.0F, -25.0F, 0.0F, fogStart, fogEnd, FogShapeMode.CYLINDER, false, 1.0F, 1.0F), 1.0E-6F);
 
-        // 32-chunk render distance (512 blocks) stays capped at 28..112
-        DistantWaterOpacityMath.computeOpacityRange(512.0F, range);
-        assertEquals(28.0F, range[0], 1.0E-4F);
-        assertEquals(112.0F, range[1], 1.0E-4F);
+        // Monotonic exact match with ScreenSpaceHorizonFogMath.computeFogFactor across (fogStart, fogEnd)
+        float prevSphere = 0.0F;
+        float prevCylinder = 0.0F;
+        for (float d = 88.0F; d <= 160.0F; d += 4.0F) {
+            float dy = -30.0F;
+            float sphereDist = ScreenSpaceHorizonFogMath.computeFogDistance(d, dy, 0.0F, FogShapeMode.SPHERE);
+            float expectedSphere = ScreenSpaceHorizonFogMath.computeFogFactor(sphereDist, fogStart, fogEnd);
+            float actualSphere = DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                    d, dy, 0.0F, fogStart, fogEnd, FogShapeMode.SPHERE, false, 1.0F, 1.0F);
+            assertEquals(expectedSphere, actualSphere, 1.0E-6F);
+            assertTrue(actualSphere >= prevSphere - 1.0E-6F);
+            prevSphere = actualSphere;
 
-        // 8-chunk render distance (128 blocks)
-        DistantWaterOpacityMath.computeOpacityRange(128.0F, range);
-        assertEquals(28.0F, range[0], 1.0E-4F);
-        assertEquals(76.8F, range[1], 1.0E-3F);
-
-        // 4-chunk render distance (64 blocks)
-        DistantWaterOpacityMath.computeOpacityRange(64.0F, range);
-        assertEquals(16.0F, range[0], 1.0E-4F);
-        assertEquals(40.0F, range[1], 1.0E-4F);
-        assertTrue(range[1] < 64.0F);
-
-        // Very short stormy fog (32 blocks) still completes before fogEnd
-        DistantWaterOpacityMath.computeOpacityRange(32.0F, range);
-        assertEquals(8.0F, range[0], 1.0E-4F);
-        assertTrue(range[1] > range[0] && range[1] <= 32.0F * 0.90F + 1.0E-3F);
-
-        // Degenerate / non-finite fogEnd stays safe
-        DistantWaterOpacityMath.computeOpacityRange(Float.NaN, range);
-        assertTrue(Float.isFinite(range[0]) && Float.isFinite(range[1]) && range[1] > range[0]);
-    }
-
-    @Test
-    void distanceOpacityRampIsSmoothAndMonotonic() {
-        assertEquals(0.0F, DistantWaterOpacityMath.distanceOpacityFactor(0.0F, 28.0F, 112.0F), 1.0E-5F);
-        assertEquals(0.0F, DistantWaterOpacityMath.distanceOpacityFactor(28.0F, 28.0F, 112.0F), 1.0E-5F);
-        assertEquals(1.0F, DistantWaterOpacityMath.distanceOpacityFactor(112.0F, 28.0F, 112.0F), 1.0E-5F);
-        assertEquals(1.0F, DistantWaterOpacityMath.distanceOpacityFactor(180.0F, 28.0F, 112.0F), 1.0E-5F);
-
-        float prev = 0.0F;
-        for (float d = 30.0F; d <= 112.0F; d += 4.0F) {
-            float cur = DistantWaterOpacityMath.distanceOpacityFactor(d, 28.0F, 112.0F);
-            assertTrue(cur >= prev - 1.0E-6F, "Expected monotonic ramp at d=" + d);
-            prev = cur;
+            float cylDist = ScreenSpaceHorizonFogMath.computeFogDistance(d, dy, 0.0F, FogShapeMode.CYLINDER);
+            float expectedCyl = ScreenSpaceHorizonFogMath.computeFogFactor(cylDist, fogStart, fogEnd);
+            float actualCyl = DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                    d, dy, 0.0F, fogStart, fogEnd, FogShapeMode.CYLINDER, false, 1.0F, 1.0F);
+            assertEquals(expectedCyl, actualCyl, 1.0E-6F);
+            assertTrue(actualCyl >= prevCylinder - 1.0E-6F);
+            prevCylinder = actualCyl;
         }
-        assertEquals(0.5F, DistantWaterOpacityMath.distanceOpacityFactor(70.0F, 28.0F, 112.0F), 1.0E-4F);
-        assertEquals(0.0F, DistantWaterOpacityMath.distanceOpacityFactor(Float.NaN, 28.0F, 112.0F), 1.0E-5F);
+
+        // SPHERE vs CYLINDER difference: at (horiz=96, dy=-40), sphereDist=104 > cylDist=96
+        float sphereOpacity = DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                96.0F, -40.0F, 0.0F, fogStart, fogEnd, FogShapeMode.SPHERE, false, 1.0F, 1.0F);
+        float cylinderOpacity = DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                96.0F, -40.0F, 0.0F, fogStart, fogEnd, FogShapeMode.CYLINDER, false, 1.0F, 1.0F);
+        assertTrue(sphereOpacity > cylinderOpacity && cylinderOpacity > 0.0F);
+
+        // At seabedFogDist >= fogEnd, reaches 1.0 for both shapes
+        assertEquals(1.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                160.0F, -10.0F, 0.0F, fogStart, fogEnd, FogShapeMode.SPHERE, false, 1.0F, 1.0F), 1.0E-6F);
+        assertEquals(1.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                160.0F, -10.0F, 0.0F, fogStart, fogEnd, FogShapeMode.CYLINDER, false, 1.0F, 1.0F), 1.0E-6F);
+        assertEquals(1.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                220.0F, -15.0F, 0.0F, fogStart, fogEnd, FogShapeMode.CYLINDER, false, 1.0F, 1.0F), 1.0E-6F);
+
+        // Degenerate fogEnd <= fogStart stays safe and matches computeFogFactor step behavior
+        assertEquals(0.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                79.0F, 80.0F, 80.0F, false, 1.0F, 1.0F), 1.0E-6F);
+        assertEquals(1.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                80.0F, 80.0F, 80.0F, false, 1.0F, 1.0F), 1.0E-6F);
+        assertEquals(0.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                Float.NaN, fogStart, fogEnd, false, 1.0F, 1.0F), 1.0E-6F);
     }
 
     @Test
-    void waterColumnThicknessKeepsShorelinesClearAndHidesDistantTallKelp() {
-        // Near-to-mid distance (distRamp = 0): shallow 1-block beaches and puddles stay clear
-        assertEquals(0.0F, DistantWaterOpacityMath.waterColumnThicknessFactor(0.0F), 1.0E-5F);
-        assertEquals(0.0F, DistantWaterOpacityMath.waterColumnThicknessFactor(1.0F), 1.0E-5F);
-        assertEquals(0.0F, DistantWaterOpacityMath.waterColumnThicknessFactor(1.2F), 1.0E-5F);
+    void seaLevelGrazingAndChunkEdgeVoidAndTighterWeatherFogSyncAutomatically() {
+        float clearStart = 105.6F;
+        float clearEnd = 192.0F;
 
-        float mid = DistantWaterOpacityMath.waterColumnThicknessFactor(3.1F);
-        assertEquals(0.5F, mid, 1.0E-4F);
+        // Sea-level grazing ray: water surface is only 3.0 blocks ahead (well inside fogStart),
+        // but the ray hits distant underwater seabed/kelp at seabedFogDist >= fogEnd -> 1.0 * skyExposure
+        float skyExposure = 0.85F;
+        float seaLevelOpacity = DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                195.0F, -12.0F, 0.0F, clearStart, clearEnd, FogShapeMode.SPHERE, false, 1.0F, skyExposure);
+        assertEquals(skyExposure, seaLevelOpacity, 1.0E-6F);
 
-        assertEquals(1.0F, DistantWaterOpacityMath.waterColumnThicknessFactor(5.0F), 1.0E-5F);
-        assertEquals(1.0F, DistantWaterOpacityMath.waterColumnThicknessFactor(24.0F), 1.0E-5F);
-        assertEquals(0.0F, DistantWaterOpacityMath.waterColumnThicknessFactor(-2.0F), 1.0E-5F);
+        // Chunk-edge sky/void behind water (opaqueDepth >= 0.99999) evaluates to 1.0 * skyExposure
+        assertEquals(1.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                3.0F, clearStart, clearEnd, true, 1.0F, 1.0F), 1.0E-6F);
+        assertEquals(skyExposure, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                0.0F, 0.0F, 0.0F, clearStart, clearEnd, FogShapeMode.CYLINDER, true, 1.0F, skyExposure), 1.0E-6F);
 
-        // Far ocean (distRamp = 1.0): tall kelp tips 1.5+ blocks along the view ray hide completely
-        assertEquals(0.0F, DistantWaterOpacityMath.waterColumnThicknessFactor(0.15F, 1.0F), 1.0E-5F);
-        assertEquals(1.0F, DistantWaterOpacityMath.waterColumnThicknessFactor(1.5F, 1.0F), 1.0E-5F);
-        assertEquals(1.0F, DistantWaterOpacityMath.waterColumnThicknessFactor(2.5F, 1.0F), 1.0E-5F);
+        // Tighter FogControlManager distances (morning mist / storm fog) automatically pull water opacity closer
+        float clearMidOcean = DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                60.0F, -8.0F, 0.0F, clearStart, clearEnd, FogShapeMode.SPHERE, false, 1.0F, 1.0F);
+        float mistMidOcean = DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                60.0F, -8.0F, 0.0F, 24.0F, 72.0F, FogShapeMode.SPHERE, false, 1.0F, 1.0F);
+        assertEquals(0.0F, clearMidOcean, 1.0E-6F);
+        assertTrue(mistMidOcean > 0.80F && mistMidOcean <= 1.0F,
+                "Expected morning mist/storm fog to pull water opacity closer, got " + mistMidOcean);
+
+        // Vertical glass pane (horizontalMask == 0) and underground caves (skyExposure == 0) stay untouched
+        assertEquals(0.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                200.0F, -10.0F, 0.0F, clearStart, clearEnd, FogShapeMode.SPHERE, false, 0.0F, 1.0F), 1.0E-6F);
+        assertEquals(0.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                200.0F, -10.0F, 0.0F, clearStart, clearEnd, FogShapeMode.SPHERE, true, 0.0F, 1.0F), 1.0E-6F);
+        assertEquals(0.0F, DistantWaterOpacityMath.computeSeabedWaterOpacity(
+                200.0F, -10.0F, 0.0F, clearStart, clearEnd, FogShapeMode.SPHERE, true, 1.0F, 0.0F), 1.0E-6F);
     }
 
     @Test
@@ -107,32 +129,6 @@ class DistantWaterOpacityMathTest {
         float medium = DistantWaterOpacityMath.grazingFresnelFactor(0.35F, 1.0F);
         float shallow = DistantWaterOpacityMath.grazingFresnelFactor(0.08F, 1.0F);
         assertTrue(steep < medium && medium < shallow && shallow <= DistantWaterOpacityMath.MAX_FRESNEL_REFLECTANCE);
-    }
-
-    @Test
-    void waterOpacityRespectsDistanceThicknessHorizonMaskCaveExposureAndGrazingBoost() {
-        // Nearby water (< 28m) stays crystal clear even in deep ocean at grazing angle
-        assertEquals(0.0F, DistantWaterOpacityMath.computeWaterOpacity(20.0F, 28.0F, 112.0F, 15.0F, 0.05F, 1.0F, 1.0F), 1.0E-5F);
-
-        // Shallow shoreline edge stays clear even at mid distance
-        assertEquals(0.0F, DistantWaterOpacityMath.computeWaterOpacity(45.0F, 28.0F, 112.0F, 0.9F, 0.25F, 1.0F, 1.0F), 1.0E-5F);
-
-        // Distant tall kelp tip (2.0 blocks ray thickness at 120m) turns fully opaque
-        assertEquals(1.0F, DistantWaterOpacityMath.computeWaterOpacity(120.0F, 28.0F, 112.0F, 2.0F, 0.30F, 1.0F, 1.0F), 1.0E-5F);
-
-        // Vertical glass pane (horizontalMask == 0) is untouched
-        assertEquals(0.0F, DistantWaterOpacityMath.computeWaterOpacity(90.0F, 28.0F, 112.0F, 12.0F, 0.10F, 0.0F, 1.0F), 1.0E-5F);
-
-        // Deep underground cave (skyExposure == 0) is untouched
-        assertEquals(0.0F, DistantWaterOpacityMath.computeWaterOpacity(90.0F, 28.0F, 112.0F, 12.0F, 0.10F, 1.0F, 0.0F), 1.0E-5F);
-
-        // Deep distant ocean reaches full opacity
-        assertEquals(1.0F, DistantWaterOpacityMath.computeWaterOpacity(112.0F, 28.0F, 112.0F, 10.0F, 0.20F, 1.0F, 1.0F), 1.0E-5F);
-
-        // Grazing angle gently boosts mid-range opacity relative to steep angle
-        float steepMid = DistantWaterOpacityMath.computeWaterOpacity(65.0F, 28.0F, 112.0F, 10.0F, 0.80F, 1.0F, 1.0F);
-        float shallowMid = DistantWaterOpacityMath.computeWaterOpacity(65.0F, 28.0F, 112.0F, 10.0F, 0.08F, 1.0F, 1.0F);
-        assertTrue(shallowMid > steepMid && shallowMid <= 1.0F);
     }
 
     @Test
