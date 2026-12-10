@@ -1,5 +1,7 @@
 package com.encantation.mixin.client;
 
+import com.encantation.client.render.CaveSkyOcclusionMath;
+import com.encantation.client.render.CaveSkyOcclusionTracker;
 import com.encantation.client.render.CloudNoiseManager;
 import com.encantation.client.render.GradientCloudRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -44,6 +46,11 @@ public abstract class LevelRendererCloudMixin {
             CallbackInfo ci
     ) {
         if (this.level == null) {
+            return;
+        }
+        float caveSkyVisibility = CaveSkyOcclusionTracker.sampleSkyVisibility(this.level, partialTick);
+        if (CaveSkyOcclusionMath.isSkyFullyHidden(caveSkyVisibility)) {
+            ci.cancel();
             return;
         }
         boolean useGradientClouds = CloudNoiseManager.isGradientCloudsEnabled();

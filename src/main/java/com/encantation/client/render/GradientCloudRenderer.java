@@ -168,6 +168,11 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             return true;
         }
 
+        float caveSkyVisibility = Mth.clamp(CaveSkyOcclusionTracker.sampleSkyVisibility(level, partialTick), 0.0F, 1.0F);
+        if (CaveSkyOcclusionMath.isSkyFullyHidden(caveSkyVisibility)) {
+            return true;
+        }
+
         Minecraft minecraft = Minecraft.getInstance();
         CloudStatus cloudsType = minecraft.options.getCloudsType();
         if (cloudsType == CloudStatus.OFF) {
@@ -330,7 +335,9 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         RenderSystem.depthFunc(org.lwjgl.opengl.GL11.GL_LEQUAL);
         RenderSystem.depthMask(false);
         org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL32.GL_DEPTH_CLAMP);
-        RenderSystem.setShaderColor((float) cloudColor.x, (float) cloudColor.y, (float) cloudColor.z, 1.0F);
+        float existingAlpha = Mth.clamp(RenderSystem.getShaderColor()[3], 0.0F, 1.0F);
+        float cloudAlpha = existingAlpha * caveSkyVisibility;
+        RenderSystem.setShaderColor((float) cloudColor.x, (float) cloudColor.y, (float) cloudColor.z, cloudAlpha);
 
         try {
             if (uniforms.thickness != null) {

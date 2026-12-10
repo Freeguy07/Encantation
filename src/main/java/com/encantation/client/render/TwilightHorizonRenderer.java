@@ -175,8 +175,30 @@ public final class TwilightHorizonRenderer {
             float bloodMoonIntensity,
             @Nullable Runnable skyFogSetup
     ) {
+        return render(level, frustumMatrix, projectionMatrix, partialTick, bloodMoonIntensity, skyFogSetup, 1.0F);
+    }
+
+    /**
+     * Renders the full-dome Overworld atmospheric horizon-to-zenith gradient pass scaled smoothly by
+     * {@code skyVisibility in [0, 1]} so underground cave transitions blend seamlessly into {@code FogColor}.
+     */
+    public static boolean render(
+            @Nullable ClientLevel level,
+            Matrix4f frustumMatrix,
+            Matrix4f projectionMatrix,
+            float partialTick,
+            float bloodMoonIntensity,
+            @Nullable Runnable skyFogSetup,
+            float skyVisibility
+    ) {
         if (!isEnabled() || !isEligibleOverworld(level)) {
             return false;
+        }
+        float clampedVisibility = Float.isFinite(skyVisibility)
+                ? Math.max(0.0F, Math.min(1.0F, skyVisibility))
+                : 1.0F;
+        if (CaveSkyOcclusionMath.isSkyFullyHidden(clampedVisibility)) {
+            return true;
         }
         ShaderInstance shader = shaderInstance;
         ShaderUniforms uniforms = shaderUniforms;
@@ -223,11 +245,13 @@ public final class TwilightHorizonRenderer {
                 horizonLift
         );
 
+        // Keep standard alpha blending active so ColorModulator.a = clampedVisibility blends the dome
+        // smoothly over the FogColor-cleared framebuffer whenever skyVisibility < 1.0.
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
-        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, clampedVisibility);
         FogRenderer.setupNoFog();
         try {
             buffer.bind();

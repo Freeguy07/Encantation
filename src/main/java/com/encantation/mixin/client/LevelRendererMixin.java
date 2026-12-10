@@ -3,6 +3,8 @@ package com.encantation.mixin.client;
 import com.encantation.bloodmoon.BloodMoonHelper;
 import com.encantation.bloodmoon.BloodMoonManager;
 import com.encantation.client.render.BloodMoonSectionReloader;
+import com.encantation.client.render.CaveSkyOcclusionMath;
+import com.encantation.client.render.CaveSkyOcclusionTracker;
 import com.encantation.client.render.CelestialStarRenderer;
 import com.encantation.client.render.EndFlashManager;
 import com.encantation.client.render.EndFlashRenderer;
@@ -114,6 +116,10 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
 
     @Shadow
     @Nullable
+    private VertexBuffer skyBuffer;
+
+    @Shadow
+    @Nullable
     private VertexBuffer starBuffer;
 
     @Shadow
@@ -143,6 +149,9 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
     private float encantation$skyPartialTick;
 
     @Unique
+    private float encantation$skyCaveVisibility = 1.0F;
+
+    @Unique
     private float encantation$skyBloodMoonIntensity;
 
     @Unique
@@ -166,6 +175,9 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
 
     @Unique
     private final float[] encantation$sunTintScratch = new float[3];
+
+    @Unique
+    private final float[] encantation$sunriseColorScratch = new float[4];
 
     @Unique
     private final ArrayList<SectionRenderDispatcher.RenderSection> encantation$pendingWaterSections = new ArrayList<>();
@@ -400,6 +412,7 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
     @Inject(method = "setLevel", at = @At("HEAD"))
     private void encantation$clearPendingWaterReloadOnSetLevel(@Nullable ClientLevel level, CallbackInfo ci) {
         this.encantation$clearBloodMoonSectionReload();
+        CaveSkyOcclusionTracker.reset();
     }
 
     @Inject(method = "allChanged", at = @At("HEAD"))
@@ -452,7 +465,7 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
         ci.cancel();
     }
 
-    @Inject(method = "renderSky", at = @At("HEAD"))
+    @Inject(method = "renderSky", at = @At("HEAD"), cancellable = true)
     private void encantation$captureSkyRenderState(
             Matrix4f frustumMatrix,
             Matrix4f projectionMatrix,
@@ -462,6 +475,17 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
             Runnable skyFogSetup,
             CallbackInfo ci
     ) {
+        float caveSkyVisibility = CaveSkyOcclusionTracker.sampleSkyVisibility(this.level, partialTick);
+        this.encantation$skyCaveVisibility = caveSkyVisibility;
+        if (CaveSkyOcclusionTracker.isEligibleOverworld(this.level)
+                && CaveSkyOcclusionMath.isSkyFullyHidden(caveSkyVisibility)) {
+            if (skyFogSetup != null) {
+                skyFogSetup.run();
+            }
+            RenderSystem.depthMask(true);
+            ci.cancel();
+            return;
+        }
         this.encantation$skyFrustumMatrix = frustumMatrix;
         this.encantation$skyProjectionMatrix = projectionMatrix;
         this.encantation$skyFogSetup = skyFogSetup;
@@ -487,6 +511,7 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
         this.encantation$skyFrustumMatrix = null;
         this.encantation$skyProjectionMatrix = null;
         this.encantation$skyFogSetup = null;
+        this.encantation$skyCaveVisibility = 1.0F;
         this.encantation$skyBloodMoonIntensity = 0.0F;
         this.encantation$skyEndFlashIntensity = 0.0F;
         this.encantation$drawingSun = false;
@@ -577,11 +602,22 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
                         this.encantation$skyProjectionMatrix,
                         this.encantation$skyPartialTick,
                         this.encantation$skyBloodMoonIntensity,
-                        this.encantation$skyFogSetup
+                        this.encantation$skyFogSetup,
+                        this.encantation$skyCaveVisibility
                 )) {
             return null;
         }
-        return original.call(effects, timeOfDay, partialTick);
+        float[] sunrise = original.call(effects, timeOfDay, partialTick);
+        if (sunrise != null
+                && sunrise.length >= 4
+                && !CaveSkyOcclusionMath.isSkyFullyVisible(this.encantation$skyCaveVisibility)) {
+            this.encantation$sunriseColorScratch[0] = sunrise[0];
+            this.encantation$sunriseColorScratch[1] = sunrise[1];
+            this.encantation$sunriseColorScratch[2] = sunrise[2];
+            this.encantation$sunriseColorScratch[3] = sunrise[3] * this.encantation$skyCaveVisibility;
+            return this.encantation$sunriseColorScratch;
+        }
+        return sunrise;
     }
 
     @ModifyConstant(method = "renderSky", constant = @Constant(floatValue = 20.0F))
@@ -613,44 +649,60 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
             )
     )
     private void encantation$tintBloodMoonDisc(MeshData meshData, Operation<Void> original) {
+        float caveSkyVis = this.encantation$skyCaveVisibility;
         if (this.encantation$drawingSun) {
             this.encantation$drawingSun = false;
-            if (this.level != null
-                    && TwilightHorizonRenderer.sampleTwilightState(
-                            this.level,
-                            this.encantation$skyPartialTick,
-                            this.encantation$skyBloodMoonIntensity,
-                            this.encantation$skyTwilightState
-                    )) {
-                TwilightHorizonMath.computeSunSpriteTintRgb(this.encantation$skyTwilightState, this.encantation$sunTintScratch);
+            if (this.level != null) {
                 float baseAlpha = 1.0F - this.level.getRainLevel(this.encantation$skyPartialTick);
-                RenderSystem.setShaderColor(
-                        this.encantation$sunTintScratch[0],
-                        this.encantation$sunTintScratch[1],
-                        this.encantation$sunTintScratch[2],
-                        baseAlpha
-                );
-                original.call(meshData);
-                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, baseAlpha);
-                return;
+                if (TwilightHorizonRenderer.sampleTwilightState(
+                        this.level,
+                        this.encantation$skyPartialTick,
+                        this.encantation$skyBloodMoonIntensity,
+                        this.encantation$skyTwilightState
+                )) {
+                    TwilightHorizonMath.computeSunSpriteTintRgb(this.encantation$skyTwilightState, this.encantation$sunTintScratch);
+                    RenderSystem.setShaderColor(
+                            this.encantation$sunTintScratch[0],
+                            this.encantation$sunTintScratch[1],
+                            this.encantation$sunTintScratch[2],
+                            baseAlpha * caveSkyVis
+                    );
+                    original.call(meshData);
+                    RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, baseAlpha);
+                    return;
+                }
+                if (!CaveSkyOcclusionMath.isSkyFullyVisible(caveSkyVis)) {
+                    RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, baseAlpha * caveSkyVis);
+                    original.call(meshData);
+                    RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, baseAlpha);
+                    return;
+                }
             }
         }
         if (this.encantation$drawingMoon) {
             this.encantation$drawingMoon = false;
             this.encantation$moonDrawnThisSky = true;
             float intensity = this.encantation$skyBloodMoonIntensity;
-            if (intensity > 0.0F && this.level != null) {
+            if (this.level != null) {
                 float baseAlpha = 1.0F - this.level.getRainLevel(this.encantation$skyPartialTick);
-                float mainAlpha = baseAlpha * BloodMoonHelper.moonAlphaScale(intensity);
-                RenderSystem.setShaderColor(
-                        BloodMoonHelper.moonRed(intensity),
-                        BloodMoonHelper.moonGreen(intensity),
-                        BloodMoonHelper.moonBlue(intensity),
-                        mainAlpha
-                );
-                original.call(meshData);
-                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, baseAlpha);
-                return;
+                if (intensity > 0.0F) {
+                    float mainAlpha = baseAlpha * BloodMoonHelper.moonAlphaScale(intensity) * caveSkyVis;
+                    RenderSystem.setShaderColor(
+                            BloodMoonHelper.moonRed(intensity),
+                            BloodMoonHelper.moonGreen(intensity),
+                            BloodMoonHelper.moonBlue(intensity),
+                            mainAlpha
+                    );
+                    original.call(meshData);
+                    RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, baseAlpha);
+                    return;
+                }
+                if (!CaveSkyOcclusionMath.isSkyFullyVisible(caveSkyVis)) {
+                    RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, baseAlpha * caveSkyVis);
+                    original.call(meshData);
+                    RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, baseAlpha);
+                    return;
+                }
             }
         }
         original.call(meshData);
@@ -670,25 +722,69 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
             ShaderInstance shader,
             Operation<Void> original
     ) {
-        if (instance == this.darkBuffer
-                && this.level != null
-                && TwilightHorizonRenderer.isEnabled()
-                && TwilightHorizonRenderer.isEligibleOverworld(this.level)) {
-            double camY = this.minecraft.gameRenderer.getMainCamera().getPosition().y;
-            double voidScale = (camY - (double) this.level.getMinBuildHeight())
-                    * this.level.getLevelData().getClearColorScale();
-            if (voidScale >= 0.05D) {
+        float caveSkyVis = this.encantation$skyCaveVisibility;
+        boolean caveSkyFading = !CaveSkyOcclusionMath.isSkyFullyVisible(caveSkyVis);
+        if (instance == this.skyBuffer && this.level != null && caveSkyFading) {
+            if (TwilightHorizonRenderer.isEnabled() && TwilightHorizonRenderer.isEligibleOverworld(this.level)) {
+                // Skip vanilla skyBuffer while fading underground so TwilightHorizonRenderer
+                // alpha-blends cleanly over the FogColor-cleared framebuffer.
+                return;
+            }
+            float[] cur = RenderSystem.getShaderColor();
+            float[] fog = RenderSystem.getShaderFogColor();
+            float prevR = cur[0];
+            float prevG = cur[1];
+            float prevB = cur[2];
+            float prevA = cur[3];
+            RenderSystem.setShaderColor(
+                    Mth.lerp(caveSkyVis, fog[0], prevR),
+                    Mth.lerp(caveSkyVis, fog[1], prevG),
+                    Mth.lerp(caveSkyVis, fog[2], prevB),
+                    prevA
+            );
+            original.call(instance, modelViewMatrix, projectionMatrix, shader);
+            RenderSystem.setShaderColor(prevR, prevG, prevB, prevA);
+            return;
+        }
+        if (instance == this.darkBuffer && this.level != null) {
+            if (TwilightHorizonRenderer.isEnabled() && TwilightHorizonRenderer.isEligibleOverworld(this.level)) {
+                double camY = this.minecraft.gameRenderer.getMainCamera().getPosition().y;
+                double voidScale = (camY - (double) this.level.getMinBuildHeight())
+                        * this.level.getLevelData().getClearColorScale();
+                if (voidScale >= 0.05D) {
+                    return;
+                }
+            }
+            if (caveSkyFading) {
+                float[] cur = RenderSystem.getShaderColor();
+                float[] fog = RenderSystem.getShaderFogColor();
+                float prevR = cur[0];
+                float prevG = cur[1];
+                float prevB = cur[2];
+                float prevA = cur[3];
+                RenderSystem.setShaderColor(
+                        Mth.lerp(caveSkyVis, fog[0], prevR),
+                        Mth.lerp(caveSkyVis, fog[1], prevG),
+                        Mth.lerp(caveSkyVis, fog[2], prevB),
+                        prevA
+                );
+                original.call(instance, modelViewMatrix, projectionMatrix, shader);
+                RenderSystem.setShaderColor(prevR, prevG, prevB, prevA);
                 return;
             }
         }
         if (instance == this.starBuffer && this.level != null) {
             float partialTick = this.encantation$skyPartialTick;
-            float starBrightness = this.level.getStarBrightness(partialTick) * (1.0F - this.level.getRainLevel(partialTick));
+            float starBrightness = this.level.getStarBrightness(partialTick)
+                    * (1.0F - this.level.getRainLevel(partialTick))
+                    * caveSkyVis;
             float bloodMoonIntensity = this.encantation$skyBloodMoonIntensity;
-            // Keep the physical normal Moon opaque to stars, while allowing surviving crimson stars
-            // to faintly show through the semi-transparent Blood Moon mirage.
+            // Keep the physical normal Moon opaque to stars when sky is fully visible, while
+            // suppressing the depth occluder during cave sky fade-out so no dark cutout square
+            // appears while 0.001F < caveSkyVis < 0.999F (and letting crimson stars show through Blood Moon).
             boolean moonOccluded = this.encantation$moonDrawnThisSky
                     && bloodMoonIntensity <= 0.05F
+                    && caveSkyVis >= 0.95F
                     && CelestialStarRenderer.drawMoonDepthOccluder(
                             modelViewMatrix,
                             projectionMatrix,
@@ -719,6 +815,9 @@ public abstract class LevelRendererMixin implements BloodMoonSectionReloader {
                     original.call(instance, modelViewMatrix, projectionMatrix, shader);
                     RenderSystem.setShaderColor(starBrightness, starBrightness, starBrightness, starBrightness);
                     return;
+                }
+                if (caveSkyFading) {
+                    RenderSystem.setShaderColor(starBrightness, starBrightness, starBrightness, starBrightness);
                 }
                 original.call(instance, modelViewMatrix, projectionMatrix, shader);
                 return;
