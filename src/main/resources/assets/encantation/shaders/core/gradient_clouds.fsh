@@ -33,6 +33,8 @@ uniform float SunVisibility;
 uniform vec3 BaseSkyColor;
 uniform float HorizonLift;
 uniform float AtmosphereActive;
+// x = active (0.0 or 1.0), y = fogStart, z = fogEnd, w = fogShape (0.0 = SPHERE, 1.0 = CYLINDER)
+uniform vec4 MediumFogParams;
 
 in float vertexDistance;
 in vec4 vertexColor;
@@ -163,16 +165,40 @@ void main() {
     float moonStrength = clamp(MoonHighlightStrength, 0.0, 1.0);
     float twilightStrength = clamp(TwilightStrength, 0.0, 1.0);
     float twilightEnvelope = clamp(TwilightWeights.x, 0.0, 1.0);
-    float atmoActive = clamp(AtmosphereActive, 0.0, 1.0);
+    float rawAtmoActive = clamp(AtmosphereActive, 0.0, 1.0);
+    float atmoActive = rawAtmoActive;
 
     float relLen = length(worldRelPos);
     vec3 viewDir = relLen > 0.0001 ? (worldRelPos / relLen) : vec3(0.0, 1.0, 0.0);
 
+    float mediumFogFactor = 0.0;
+    if (MediumFogParams.x > 0.5) {
+        float mediumFogDist = MediumFogParams.w >= 0.5
+                ? max(length(worldRelPos.xz), abs(worldRelPos.y))
+                : relLen;
+        float mediumSpan = MediumFogParams.z - MediumFogParams.y;
+        if (mediumSpan <= 1e-4) {
+            mediumFogFactor = mediumFogDist >= MediumFogParams.z ? 1.0 : 0.0;
+        } else {
+            float t = clamp((mediumFogDist - MediumFogParams.y) / mediumSpan, 0.0, 1.0);
+            mediumFogFactor = t * t * (3.0 - 2.0 * t);
+        }
+        if (mediumFogFactor >= 0.999) {
+            discard;
+        }
+        float mediumClearWeight = 1.0 - mediumFogFactor;
+        sunStrength *= mediumClearWeight;
+        moonStrength *= mediumClearWeight;
+        twilightStrength *= mediumClearWeight;
+        twilightEnvelope *= mediumClearWeight;
+        atmoActive *= mediumClearWeight;
+    }
+
     vec3 baseFogRgb = clamp(FogColor.rgb, 0.0, 1.0);
     vec3 baseSkyRgb = clamp(BaseSkyColor, 0.0, 1.0);
     vec3 skyBehindCloud = baseFogRgb;
-    if ((atmoActive > 0.5 || twilightEnvelope > 0.001) && relLen > 0.0001) {
-        vec3 effectiveZenith = atmoActive > 0.5 ? baseSkyRgb : baseFogRgb;
+    if ((atmoActive > 0.001 || twilightEnvelope > 0.001) && relLen > 0.0001) {
+        vec3 effectiveZenith = rawAtmoActive > 0.5 ? baseSkyRgb : baseFogRgb;
         skyBehindCloud = evaluateAtmosphericSky(viewDir, baseFogRgb, effectiveZenith, HorizonLift);
     }
 
@@ -293,6 +319,15 @@ void main() {
         float fadeFinal = mix(1.0, fadeHeight, fadeIntensity);
 
         color.a *= fadeFinal;
+    }
+
+    // Dissolve clouds cleanly into underwater, lava, powder snow, Blindness, or Darkness medium fog
+    if (MediumFogParams.x > 0.5 && mediumFogFactor > 0.0) {
+        color.rgb = mix(color.rgb, baseFogRgb, mediumFogFactor);
+        color.a *= (1.0 - mediumFogFactor);
+        if (color.a <= 0.001) {
+            discard;
+        }
     }
 
     // Rendered back-to-front with depth testing enabled and depth writes disabled so soft gradients blend smoothly

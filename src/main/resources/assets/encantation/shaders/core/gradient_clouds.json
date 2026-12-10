@@ -35,6 +35,7 @@
     { "name": "SunVisibility", "type": "float", "count": 1, "values": [ 1.0 ] },
     { "name": "BaseSkyColor", "type": "float", "count": 3, "values": [ 0.47, 0.65, 1.0 ] },
     { "name": "HorizonLift", "type": "float", "count": 1, "values": [ 0.0 ] },
-    { "name": "AtmosphereActive", "type": "float", "count": 1, "values": [ 0.0 ] }
+    { "name": "AtmosphereActive", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "MediumFogParams", "type": "float", "count": 4, "values": [ 0.0, 0.0, 1.0, 0.0 ] }
   ]
 }

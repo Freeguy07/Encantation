@@ -16,6 +16,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.client.Camera;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -29,7 +30,11 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
@@ -172,6 +177,38 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             return true;
         }
 
+        boolean fancy = cloudsType == CloudStatus.FANCY;
+        float thickness = useGradientStyle ? GradientCloudMath.CLOUD_THICKNESS : GradientCloudMath.VANILLA_CLOUD_THICKNESS;
+        float highCloudHeight = (float) level.getMaxBuildHeight();
+        boolean renderHighLayer = GradientCloudMath.shouldRenderHighLayer(cloudHeight, highCloudHeight);
+
+        Camera camera = minecraft.gameRenderer.getMainCamera();
+        FogType fluidInCamera = camera != null ? camera.getFluidInCamera() : FogType.NONE;
+        boolean opaqueMedium = fluidInCamera == FogType.LAVA || fluidInCamera == FogType.POWDER_SNOW;
+        boolean mediumFogActive = fluidInCamera != FogType.NONE || hasObscuringFogEffect(camera);
+        float mediumFogStart = 0.0F;
+        float mediumFogEnd = 1.0F;
+        float mediumFogShape = 0.0F;
+        boolean renderPrimaryLayer = true;
+
+        if (mediumFogActive) {
+            mediumFogStart = RenderSystem.getShaderFogStart();
+            mediumFogEnd = RenderSystem.getShaderFogEnd();
+            mediumFogShape = (float) RenderSystem.getShaderFogShape().getIndex();
+            double layerTopOffset = (fancy ? (double) thickness : 0.0D) + 0.33D;
+            if (GradientCloudMath.shouldCullCloudLayerInMediumFog(
+                    camY, cloudHeight, (double) cloudHeight + layerTopOffset, mediumFogEnd, opaqueMedium)) {
+                renderPrimaryLayer = false;
+            }
+            if (renderHighLayer && GradientCloudMath.shouldCullCloudLayerInMediumFog(
+                    camY, highCloudHeight, (double) highCloudHeight + layerTopOffset, mediumFogEnd, opaqueMedium)) {
+                renderHighLayer = false;
+            }
+            if (!renderPrimaryLayer && !renderHighLayer) {
+                return true;
+            }
+        }
+
         CloudPattern textureGrid = null;
         CloudNoiseSettings noiseSettings = null;
         long noiseVersion = 0L;
@@ -206,35 +243,34 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         int desiredGridRadius = GradientCloudMath.cloudGridRadiusForRenderDistance(clientRenderDistanceChunks, effectiveRenderDistanceChunks);
 
         ResourceKey<Level> dimension = level.dimension();
-        boolean fancy = cloudsType == CloudStatus.FANCY;
         boolean weatherCloudless = !useNoiseClouds
                 && CloudNoiseManager.isWeatherCoverageEnabled()
                 && CloudNoiseManager.getEffectiveCoverage(level) <= CloudNoiseSettings.MIN_COVERAGE;
 
-        this.primaryLayer.update(
-                dimension,
-                cloudsType,
-                fancy,
-                useGradientStyle,
-                useNoiseClouds,
-                weatherCloudless,
-                textureGrid,
-                noiseSettings,
-                noiseVersion,
-                morphStep,
-                timeSlice,
-                ticks,
-                partialTick,
-                camX,
-                camY,
-                camZ,
-                cloudHeight,
-                desiredGridRadius,
-                dtSeconds
-        );
+        if (renderPrimaryLayer) {
+            this.primaryLayer.update(
+                    dimension,
+                    cloudsType,
+                    fancy,
+                    useGradientStyle,
+                    useNoiseClouds,
+                    weatherCloudless,
+                    textureGrid,
+                    noiseSettings,
+                    noiseVersion,
+                    morphStep,
+                    timeSlice,
+                    ticks,
+                    partialTick,
+                    camX,
+                    camY,
+                    camZ,
+                    cloudHeight,
+                    desiredGridRadius,
+                    dtSeconds
+            );
+        }
 
-        float highCloudHeight = (float) level.getMaxBuildHeight();
-        boolean renderHighLayer = GradientCloudMath.shouldRenderHighLayer(cloudHeight, highCloudHeight);
         if (renderHighLayer) {
             this.highLayer.update(
                     dimension,
@@ -257,18 +293,17 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
                     desiredGridRadius,
                     dtSeconds
             );
-        } else {
+        } else if (!mediumFogActive) {
             this.highLayer.onHidden();
         }
 
-        boolean primaryReady = this.primaryLayer.hasGeometry();
+        boolean primaryReady = renderPrimaryLayer && this.primaryLayer.hasGeometry();
         boolean highReady = renderHighLayer && this.highLayer.hasGeometry();
         if (!primaryReady && !highReady) {
             return true;
         }
 
         Vec3 cloudColor = level.getCloudColor(partialTick);
-        float thickness = useGradientStyle ? GradientCloudMath.CLOUD_THICKNESS : GradientCloudMath.VANILLA_CLOUD_THICKNESS;
         float fogBlend = useGradientStyle ? GradientCloudMath.GRADIENT_FOG_BLEND : GradientCloudMath.VANILLA_FOG_BLEND;
 
         FogRenderer.levelFogColor();
@@ -473,6 +508,13 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             if (uniforms.atmosphereActive != null) {
                 uniforms.atmosphereActive.set(atmosphereActive ? 1.0F : 0.0F);
             }
+            if (uniforms.mediumFogParams != null) {
+                if (mediumFogActive) {
+                    uniforms.mediumFogParams.set(1.0F, mediumFogStart, mediumFogEnd, mediumFogShape);
+                } else {
+                    uniforms.mediumFogParams.set(0.0F, 0.0F, 1.0F, 0.0F);
+                }
+            }
 
             boolean drawHighFirst = GradientCloudMath.drawHighLayerFirst(camY, cloudHeight, highCloudHeight);
             if (drawHighFirst) {
@@ -505,6 +547,15 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         }
 
         return true;
+    }
+
+    private static boolean hasObscuringFogEffect(@Nullable Camera camera) {
+        if (camera == null) {
+            return false;
+        }
+        Entity entity = camera.getEntity();
+        return entity instanceof LivingEntity living
+                && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS));
     }
 
     private static void fillTextureOccupancyGrid(
@@ -603,6 +654,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
         @Nullable final Uniform baseSkyColor;
         @Nullable final Uniform horizonLift;
         @Nullable final Uniform atmosphereActive;
+        @Nullable final Uniform mediumFogParams;
 
         private ShaderUniforms(ShaderInstance shader) {
             this.offsetXZ = shader.getUniform("CloudOffsetXZ");
@@ -634,6 +686,7 @@ public final class GradientCloudRenderer implements ResourceManagerReloadListene
             this.baseSkyColor = shader.getUniform("BaseSkyColor");
             this.horizonLift = shader.getUniform("HorizonLift");
             this.atmosphereActive = shader.getUniform("AtmosphereActive");
+            this.mediumFogParams = shader.getUniform("MediumFogParams");
         }
     }
 

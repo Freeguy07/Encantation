@@ -555,4 +555,74 @@ class GradientCloudMathTest {
         assertTrue(Math.abs(farCloudRgb[1] - skyHorizon[1]) < 0.10F);
         assertTrue(Math.abs(farCloudRgb[2] - skyHorizon[2]) < 0.10F);
     }
+
+    @Test
+    void seaLevelSubmergedCameraCullsCloudLayerOnceFogEndDropsAtOrBelowVerticalGap() {
+        double cameraY = 62.0D;
+        double layerMinY = 192.0D;
+        double layerMaxY = 196.0D;
+
+        // Vertical gap is 130 blocks: culled for all fogEnd <= 130 (typical settled underwater fog)
+        assertTrue(GradientCloudMath.shouldCullCloudLayerInMediumFog(cameraY, layerMinY, layerMaxY, 48.0F, false));
+        assertTrue(GradientCloudMath.shouldCullCloudLayerInMediumFog(cameraY, layerMinY, layerMaxY, 96.0F, false));
+        assertTrue(GradientCloudMath.shouldCullCloudLayerInMediumFog(cameraY, layerMinY, layerMaxY, 130.0F, false));
+        assertTrue(GradientCloudMath.shouldCullCloudLayerInMediumFog(cameraY, layerMinY, layerMaxY, 0.0F, false));
+        assertTrue(GradientCloudMath.shouldCullCloudLayerInMediumFog(cameraY, layerMinY, layerMaxY, -4.0F, false));
+        assertTrue(GradientCloudMath.shouldCullCloudLayerInMediumFog(cameraY, layerMinY, layerMaxY, Float.NaN, false));
+
+        // Stays active when fogEnd > 130 (e.g., initial WaterFogTransition frames or very clear water)
+        assertFalse(GradientCloudMath.shouldCullCloudLayerInMediumFog(cameraY, layerMinY, layerMaxY, 130.5F, false));
+        assertFalse(GradientCloudMath.shouldCullCloudLayerInMediumFog(cameraY, layerMinY, layerMaxY, 220.0F, false));
+
+        // Symmetric check when camera is submerged above a cloud layer (e.g., sky-island lake at Y=250)
+        assertTrue(GradientCloudMath.shouldCullCloudLayerInMediumFog(250.0D, layerMinY, layerMaxY, 54.0F, false));
+        assertFalse(GradientCloudMath.shouldCullCloudLayerInMediumFog(250.0D, layerMinY, layerMaxY, 60.0F, false));
+    }
+
+    @Test
+    void lavaAndPowderSnowOpaqueMediaAlwaysCullCloudLayersImmediately() {
+        // Culled at sea level, right below clouds, and even when camera is physically inside the cloud band
+        assertTrue(GradientCloudMath.shouldCullCloudLayerInMediumFog(62.0D, 192.0D, 205.0D, 500.0F, true));
+        assertTrue(GradientCloudMath.shouldCullCloudLayerInMediumFog(190.0D, 192.0D, 205.0D, 500.0F, true));
+        assertTrue(GradientCloudMath.shouldCullCloudLayerInMediumFog(198.0D, 192.0D, 205.0D, 500.0F, true));
+    }
+
+    @Test
+    void mountainLakeNearCloudLayerSmoothlyFadesCloudsAcrossMediumFogRange() {
+        // Shallow high-altitude mountain lake at Y=185 just below clouds at Y=192..205
+        double cameraY = 185.0D;
+        float fogStart = -8.0F;
+        float fogEnd = 48.0F;
+
+        assertFalse(GradientCloudMath.shouldCullCloudLayerInMediumFog(cameraY, 192.0D, 205.0D, fogEnd, false),
+                "Nearby clouds inside mountain lake FogEnd must not hard-cull");
+
+        float overheadSphereDist = GradientCloudMath.computeMediumFogDistance(0.0F, 7.0F, 0.0F, false);
+        float midSphereDist = GradientCloudMath.computeMediumFogDistance(20.0F, 7.0F, 0.0F, false);
+        float farSphereDist = GradientCloudMath.computeMediumFogDistance(50.0F, 7.0F, 0.0F, false);
+
+        float overheadFog = GradientCloudMath.computeMediumFogFactor(overheadSphereDist, fogStart, fogEnd);
+        float midFog = GradientCloudMath.computeMediumFogFactor(midSphereDist, fogStart, fogEnd);
+        float farFog = GradientCloudMath.computeMediumFogFactor(farSphereDist, fogStart, fogEnd);
+
+        assertTrue(overheadFog > 0.0F && overheadFog < 0.35F, "Overhead clouds should remain faintly visible in shallow clear water");
+        assertTrue(midFog > overheadFog && midFog < 1.0F, "Medium fog factor must ramp smoothly with distance");
+        assertEquals(1.0F, farFog, EPS, "Clouds at or past FogEnd must reach full medium fog");
+
+        float overheadAlpha = GradientCloudMath.applyMediumFogAlpha(0.95F, overheadFog);
+        float midAlpha = GradientCloudMath.applyMediumFogAlpha(0.95F, midFog);
+        float farAlpha = GradientCloudMath.applyMediumFogAlpha(0.95F, farFog);
+        assertTrue(overheadAlpha > midAlpha && midAlpha > 0.0F);
+        assertEquals(0.0F, farAlpha, EPS, "Cloud alpha must dissolve completely to 0 at FogEnd");
+
+        // Verify cylindrical distance metric and degenerate fogEnd <= fogStart handling
+        assertEquals(20.0F, GradientCloudMath.computeMediumFogDistance(12.0F, 7.0F, 16.0F, true), EPS);
+        assertEquals(30.0F, GradientCloudMath.computeMediumFogDistance(12.0F, -30.0F, 16.0F, true), EPS);
+        assertEquals(0.0F, GradientCloudMath.computeMediumFogFactor(10.0F, 20.0F, 20.0F), EPS);
+        assertEquals(1.0F, GradientCloudMath.computeMediumFogFactor(20.0F, 20.0F, 20.0F), EPS);
+        assertEquals(1.0F, GradientCloudMath.computeMediumFogFactor(25.0F, 30.0F, 20.0F), EPS);
+
+        // Open-air baseline (mediumFogFactor = 0.0) leaves cloud alpha completely untouched
+        assertEquals(0.95F, GradientCloudMath.applyMediumFogAlpha(0.95F, 0.0F), EPS);
+    }
 }

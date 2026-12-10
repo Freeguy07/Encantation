@@ -667,4 +667,81 @@ public final class GradientCloudMath {
         int requiredRadius = Mth.ceil(maxDistance / CLOUD_CELL_SIZE);
         return Mth.clamp(requiredRadius, MIN_CLOUD_GRID_RADIUS, MAX_CLOUD_GRID_RADIUS);
     }
+
+    /**
+     * Returns {@code true} when a cloud layer spanning {@code [layerMinY, layerMaxY]} lies completely
+     * beyond active medium fog ({@code FogEnd}) or is fully obscured by an opaque medium (lava or
+     * powder snow) and can be skipped entirely on the CPU.
+     *
+     * <p>Because both spherical ({@code length(relPos)}) and cylindrical
+     * ({@code max(length(relPos.xz), |relPos.y|)}) fog distances are always {@code >= |relPos.y|},
+     * any layer whose minimum vertical distance from {@code cameraY} is at least {@code fogEnd} is
+     * guaranteed to have every fragment at or beyond {@code fogEnd}.</p>
+     */
+    public static boolean shouldCullCloudLayerInMediumFog(
+            double cameraY,
+            double layerMinY,
+            double layerMaxY,
+            float fogEnd,
+            boolean opaqueMedium
+    ) {
+        if (opaqueMedium || !Float.isFinite(fogEnd) || fogEnd <= 0.0F) {
+            return true;
+        }
+        if (!Double.isFinite(cameraY) || !Double.isFinite(layerMinY) || !Double.isFinite(layerMaxY)) {
+            return false;
+        }
+        double minY = Math.min(layerMinY, layerMaxY);
+        double maxY = Math.max(layerMinY, layerMaxY);
+        double minVerticalDistance;
+        if (cameraY < minY) {
+            minVerticalDistance = minY - cameraY;
+        } else if (cameraY > maxY) {
+            minVerticalDistance = cameraY - maxY;
+        } else {
+            minVerticalDistance = 0.0D;
+        }
+        return minVerticalDistance >= (double) fogEnd;
+    }
+
+    /**
+     * Computes camera-relative medium fog distance matching vanilla {@code fog.glsl} and
+     * {@code gradient_clouds.fsh} ({@code length} for spherical fog, {@code max(hypotXZ, |y|)}
+     * for cylindrical fog).
+     */
+    public static float computeMediumFogDistance(float relX, float relY, float relZ, boolean cylindrical) {
+        if (cylindrical) {
+            float horiz = (float) Math.hypot(relX, relZ);
+            return Math.max(horiz, Math.abs(relY));
+        }
+        return (float) Math.sqrt((double) relX * relX + (double) relY * relY + (double) relZ * relZ);
+    }
+
+    /**
+     * Computes the smooth medium-fog blend factor in {@code [0.0, 1.0]} across {@code [fogStart, fogEnd]},
+     * matching vanilla {@code fog.glsl}'s {@code smoothstep(fogStart, fogEnd, distance)} while handling
+     * degenerate {@code fogEnd <= fogStart} ranges safely.
+     */
+    public static float computeMediumFogFactor(float distance, float fogStart, float fogEnd) {
+        if (!Float.isFinite(distance) || !Float.isFinite(fogEnd)) {
+            return 1.0F;
+        }
+        if (!Float.isFinite(fogStart) || fogEnd - fogStart <= 1.0E-4F) {
+            return distance >= fogEnd ? 1.0F : 0.0F;
+        }
+        float t = Mth.clamp((distance - fogStart) / (fogEnd - fogStart), 0.0F, 1.0F);
+        return t * t * (3.0F - 2.0F * t);
+    }
+
+    /**
+     * Attenuates cloud alpha cleanly to {@code 0.0} as {@code mediumFogFactor} approaches {@code 1.0}
+     * so clouds dissolve seamlessly behind underwater/medium fog without leaving tinted silhouettes.
+     */
+    public static float applyMediumFogAlpha(float baseAlpha, float mediumFogFactor) {
+        if (!Float.isFinite(baseAlpha) || baseAlpha <= 0.0F) {
+            return 0.0F;
+        }
+        float clampedFog = Float.isFinite(mediumFogFactor) ? Mth.clamp(mediumFogFactor, 0.0F, 1.0F) : 1.0F;
+        return baseAlpha * (1.0F - clampedFog);
+    }
 }
